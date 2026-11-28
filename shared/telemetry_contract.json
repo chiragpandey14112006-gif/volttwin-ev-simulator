@@ -1,0 +1,270 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://volttwin.local/schemas/telemetry_contract.json",
+  "title": "VoltTwinTelemetryFrame",
+  "description": "20 Hz (50 ms interval) WebSocket telemetry payload emitted by the VoltTwin EV HIL simulator.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "timestamp",
+    "speed_kmh",
+    "grade_pct",
+    "motor_power_kw",
+    "regen_power_kw",
+    "torque_nm",
+    "motor_rpm",
+    "pack_voltage_v",
+    "pack_current_a",
+    "soc_pct",
+    "remaining_range_km",
+    "thermal_risk_score",
+    "active_faults",
+    "modules",
+    "environment",
+    "parts",
+    "vehicle_health_score",
+    "active_dtc_alerts"
+  ],
+  "properties": {
+    "timestamp": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Simulation timestamp in seconds."
+    },
+    "speed_kmh": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Vehicle longitudinal speed in km/h."
+    },
+    "grade_pct": {
+      "type": "number",
+      "minimum": -45,
+      "maximum": 45,
+      "description": "Road grade percentage (positive uphill, negative downhill)."
+    },
+    "motor_power_kw": {
+      "type": "number",
+      "description": "Traction motor power in kW."
+    },
+    "regen_power_kw": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Regenerative braking power recovered to pack in kW."
+    },
+    "torque_nm": {
+      "type": "number",
+      "description": "Motor shaft torque in N*m."
+    },
+    "motor_rpm": {
+      "type": "number",
+      "description": "Traction motor rotational speed in RPM."
+    },
+    "pack_voltage_v": {
+      "type": "number",
+      "minimum": 0,
+      "description": "High-voltage battery pack terminal voltage in V."
+    },
+    "pack_current_a": {
+      "type": "number",
+      "description": "High-voltage battery pack current in A (positive discharge, negative charge)."
+    },
+    "soc_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Pack state of charge percentage [0, 100]."
+    },
+    "remaining_range_km": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Estimated remaining driving range in km."
+    },
+    "thermal_risk_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "ML-inferred pack thermal risk score [0.0, 1.0]."
+    },
+    "active_faults": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Active diagnostic fault identifiers."
+    },
+    "modules": {
+      "type": "array",
+      "minItems": 16,
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/ModuleTelemetry"
+      },
+      "description": "16-element array of battery pack module telemetry states."
+    },
+    "environment": {
+      "$ref": "#/$defs/EnvironmentTelemetry",
+      "description": "Live environmental, altitude, road friction, and cabin HVAC boundary conditions."
+    },
+    "parts": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 12,
+      "items": {
+        "$ref": "#/$defs/PartTelemetry"
+      },
+      "description": "12-element array of interactive EV component health and wear telemetry."
+    },
+    "vehicle_health_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Weighted aggregate vehicle health score [0, 100]."
+    },
+    "active_dtc_alerts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Active automotive diagnostic trouble code alerts."
+    }
+  },
+  "$defs": {
+    "ModuleTelemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "temp_c",
+        "voltage_v",
+        "resistance_mohm"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15,
+          "description": "Zero-indexed battery module identifier (0-15)."
+        },
+        "temp_c": {
+          "type": "number",
+          "description": "Module core/surface temperature in degrees Celsius."
+        },
+        "voltage_v": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Module terminal voltage in V."
+        },
+        "resistance_mohm": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Module internal equivalent series resistance in mOhm."
+        }
+      }
+    },
+    "EnvironmentTelemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ambient_temp_c",
+        "humidity_pct",
+        "wind_speed_kmh",
+        "wind_heading_deg",
+        "road_surface",
+        "friction_mu",
+        "precipitation_mmh",
+        "altitude_m",
+        "air_density_kgm3",
+        "hvac_setpoint_c",
+        "solar_load_wm2",
+        "hvac_mode",
+        "hvac_power_kw"
+      ],
+      "properties": {
+        "ambient_temp_c": { "type": "number" },
+        "humidity_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "wind_speed_kmh": { "type": "number" },
+        "wind_heading_deg": { "type": "number", "minimum": 0, "maximum": 360 },
+        "road_surface": {
+          "type": "string",
+          "enum": ["dry_asphalt", "wet_monsoon", "gravel_rough", "snow_ice"]
+        },
+        "friction_mu": { "type": "number", "minimum": 0 },
+        "precipitation_mmh": { "type": "number", "minimum": 0 },
+        "altitude_m": { "type": "number", "minimum": 0 },
+        "air_density_kgm3": { "type": "number", "minimum": 0 },
+        "hvac_setpoint_c": { "type": "number" },
+        "solar_load_wm2": { "type": "number", "minimum": 0 },
+        "hvac_mode": {
+          "type": "string",
+          "enum": ["off", "eco", "comfort", "defrost"]
+        },
+        "hvac_power_kw": { "type": "number", "minimum": 0 }
+      }
+    },
+    "PartTelemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "part_id",
+        "name",
+        "subsystem",
+        "health_pct",
+        "temp_c",
+        "stress_pct",
+        "wear_rate",
+        "status",
+        "efficiency_pct",
+        "active_spec",
+        "dtc_codes",
+        "metrics"
+      ],
+      "properties": {
+        "part_id": {
+          "type": "string",
+          "enum": [
+            "battery_pack",
+            "bms_controller",
+            "obc_charger",
+            "traction_inverter",
+            "dcdc_converter",
+            "hv_busbar_harness",
+            "pmsm_motor",
+            "cooling_loop",
+            "hvac_heat_pump",
+            "brake_system",
+            "suspension_struts",
+            "tyres_hubs"
+          ]
+        },
+        "name": { "type": "string" },
+        "subsystem": {
+          "type": "string",
+          "enum": [
+            "Energy Storage",
+            "Power Electronics",
+            "Drivetrain & Thermal",
+            "Chassis & Friction"
+          ]
+        },
+        "health_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "temp_c": { "type": "number" },
+        "stress_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "wear_rate": { "type": "number", "minimum": 0 },
+        "status": {
+          "type": "string",
+          "enum": ["NOMINAL", "ELEVATED", "DEGRADED", "CRITICAL"]
+        },
+        "efficiency_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "active_spec": { "type": "string" },
+        "dtc_codes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        }
+      }
+    }
+  }
+}

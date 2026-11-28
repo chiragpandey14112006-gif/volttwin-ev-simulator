@@ -1,0 +1,123 @@
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+VehiclePresetId = Literal["compact_suv_30", "compact_suv_45", "custom"]
+
+CELSIUS_TO_KELVIN_OFFSET = 273.15
+
+
+class CustomVehicleOverrides(BaseModel):
+    """User-overridable vehicle and environment parameters for custom profiles."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mass_kg: float | None = Field(default=None, ge=600.0, le=4500.0)
+    drag_coefficient: float | None = Field(default=None, ge=0.15, le=0.65)
+    frontal_area_m2: float | None = Field(default=None, ge=1.2, le=4.5)
+    pack_capacity_kwh: float | None = Field(default=None, ge=10.0, le=200.0)
+    nominal_voltage_v: float | None = Field(default=None, ge=150.0, le=900.0)
+    peak_power_kw: float | None = Field(default=None, ge=25.0, le=500.0)
+    peak_torque_nm: float | None = Field(default=None, ge=80.0, le=1200.0)
+    ambient_temp_c: float | None = Field(default=None, ge=-20.0, le=55.0)
+    initial_soc_pct: float | None = Field(default=None, ge=5.0, le=100.0)
+
+
+class VehicleProfile(BaseModel):
+    """Physical vehicle and powertrain specification stored in SI units."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: VehiclePresetId
+    label: str
+    mass_kg: float = Field(ge=600.0, le=4500.0)
+    drag_coefficient: float = Field(ge=0.15, le=0.65)
+    frontal_area_m2: float = Field(ge=1.2, le=4.5)
+    rolling_resistance_coeff: float = Field(default=0.0095, ge=0.004, le=0.03)
+    wheel_radius_m: float = Field(default=0.345, ge=0.20, le=0.55)
+    gear_ratio: float = Field(default=9.6, ge=2.0, le=20.0)
+    drivetrain_mechanical_efficiency: float = Field(default=0.97, ge=0.80, le=0.995)
+    pack_capacity_j: float = Field(gt=0.0)
+    nominal_voltage_v: float = Field(ge=150.0, le=900.0)
+    peak_power_w: float = Field(ge=25_000.0, le=500_000.0)
+    peak_torque_nm: float = Field(ge=80.0, le=1200.0)
+    max_speed_mps: float = Field(default=140.0 / 3.6, ge=15.0, le=90.0)
+    auxiliary_load_w: float = Field(default=650.0, ge=0.0, le=10_000.0)
+    ambient_temp_k: float = Field(default=25.0 + CELSIUS_TO_KELVIN_OFFSET, ge=253.15, le=328.15)
+    initial_soc: float = Field(default=0.85, ge=0.05, le=1.0)
+
+    @property
+    def pack_capacity_kwh(self) -> float:
+        return self.pack_capacity_j / 3_600_000.0
+
+    @property
+    def pack_charge_capacity_coulombs(self) -> float:
+        return self.pack_capacity_j / self.nominal_voltage_v
+
+    @property
+    def ambient_temp_c(self) -> float:
+        return self.ambient_temp_k - CELSIUS_TO_KELVIN_OFFSET
+
+
+VEHICLE_PRESETS: dict[Literal["compact_suv_30", "compact_suv_45"], VehicleProfile] = {
+    "compact_suv_30": VehicleProfile(
+        id="compact_suv_30",
+        label="Compact SUV 30.2 kWh LFP",
+        mass_kg=1350.0,
+        drag_coefficient=0.31,
+        frontal_area_m2=2.38,
+        pack_capacity_j=30.2 * 3_600_000.0,
+        nominal_voltage_v=320.0,
+        peak_power_w=95_000.0,
+        peak_torque_nm=215.0,
+    ),
+    "compact_suv_45": VehicleProfile(
+        id="compact_suv_45",
+        label="Compact SUV 45.0 kWh LFP",
+        mass_kg=1480.0,
+        drag_coefficient=0.31,
+        frontal_area_m2=2.38,
+        pack_capacity_j=45.0 * 3_600_000.0,
+        nominal_voltage_v=355.0,
+        peak_power_w=106_000.0,
+        peak_torque_nm=215.0,
+    ),
+}
+
+
+def build_vehicle_profile(
+    preset_id: VehiclePresetId = "compact_suv_45",
+    overrides: CustomVehicleOverrides | None = None,
+) -> VehicleProfile:
+    """Construct an immutable SI VehicleProfile from a preset and optional overrides."""
+    base_key: Literal["compact_suv_30", "compact_suv_45"] = (
+        "compact_suv_30" if preset_id == "compact_suv_30" else "compact_suv_45"
+    )
+    base = VEHICLE_PRESETS[base_key]
+    updates: dict[str, object] = {"id": preset_id}
+
+    if preset_id == "custom":
+        updates["label"] = "Custom EV Profile"
+
+    if overrides is not None:
+        if preset_id == "custom":
+            if overrides.mass_kg is not None:
+                updates["mass_kg"] = overrides.mass_kg
+            if overrides.drag_coefficient is not None:
+                updates["drag_coefficient"] = overrides.drag_coefficient
+            if overrides.frontal_area_m2 is not None:
+                updates["frontal_area_m2"] = overrides.frontal_area_m2
+            if overrides.pack_capacity_kwh is not None:
+                updates["pack_capacity_j"] = overrides.pack_capacity_kwh * 3_600_000.0
+            if overrides.nominal_voltage_v is not None:
+                updates["nominal_voltage_v"] = overrides.nominal_voltage_v
+            if overrides.peak_power_kw is not None:
+                updates["peak_power_w"] = overrides.peak_power_kw * 1000.0
+            if overrides.peak_torque_nm is not None:
+                updates["peak_torque_nm"] = overrides.peak_torque_nm
+        if overrides.ambient_temp_c is not None:
+            updates["ambient_temp_k"] = overrides.ambient_temp_c + CELSIUS_TO_KELVIN_OFFSET
+        if overrides.initial_soc_pct is not None:
+            updates["initial_soc"] = overrides.initial_soc_pct / 100.0
+
+    return base.model_copy(update=updates)

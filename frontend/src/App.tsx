@@ -1,0 +1,556 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CenterViewport } from './components/CenterViewport'
+import {
+  DesignStudioLeftBuilderPanel,
+  DesignStudioRightScorecardPanel,
+} from './components/DesignStudioPanels'
+import {
+  EnvironmentLeftPresetsPanel,
+  EnvironmentRightControlsPanel,
+} from './components/EnvironmentPanels'
+import {
+  FaultLabLeftSwitchesPanel,
+  FaultLabRightDiagnosticsPanel,
+} from './components/FaultLabPanels'
+import { OverviewLeftPanel, OverviewRightPanel } from './components/OverviewPanels'
+import {
+  PartsLeftTreePanel,
+  PartsRightInspectorPanel,
+} from './components/PartsHealthPanels'
+import { TopCommandBar } from './components/TopCommandBar'
+import type { ViewportDisplayMode, ViewportEngine } from './engine/ViewportEngine'
+import { type EnvironmentPatch, useVoltTwinSocket } from './hooks/useVoltTwinSocket'
+import type {
+  CustomVehicleParams,
+  DesignCatalogResponse,
+  DesignPartCatalogItem,
+  DriveMode,
+  EnvironmentOptionsResponse,
+  EnvironmentPresetId,
+  EnvironmentPresetInfo,
+  EnvironmentPresetsResponse,
+  FaultName,
+  PartId,
+  PresetSpec,
+  PresetsResponse,
+  RegenLevel,
+  RouteId,
+  RouteSpec,
+  RoutesResponse,
+  SpeedMultiplier,
+  VehiclePresetId,
+  WorkbenchTab,
+} from './types/telemetry'
+
+const DEFAULT_API_BASE = 'http://localhost:8000'
+
+function getApiBase(): string {
+  const configured = import.meta.env.VITE_API_URL
+  return typeof configured === 'string' && configured.length > 0 ? configured : DEFAULT_API_BASE
+}
+
+export function App() {
+  const viewportRef = useRef<ViewportEngine | null>(null)
+  const { status, latestFrame, history, partTempHistory, distanceM, eventLog, commands } =
+    useVoltTwinSocket(viewportRef)
+
+  const [activeTab, setActiveTab] = useState<WorkbenchTab>('overview')
+  const [playing, setPlaying] = useState<boolean>(true)
+  const [speedMultiplier, setSpeedMultiplier] = useState<SpeedMultiplier>(1)
+  const [presetId, setPresetId] = useState<VehiclePresetId>('compact_suv_45')
+  const [mode, setMode] = useState<DriveMode>('route')
+  const [routeId, setRouteId] = useState<RouteId>('urban_stop_go')
+  const [regenLevel, setRegenLevel] = useState<RegenLevel>(2)
+  const [explodedFactor, setExplodedFactor] = useState<number>(0)
+  const [displayMode, setDisplayMode] = useState<ViewportDisplayMode>('thermal')
+  const [selectedModuleId, setSelectedModuleId] = useState<number | null>(null)
+  const [selectedPartId, setSelectedPartId] = useState<PartId>('battery_pack')
+  const [isolatedPartId, setIsolatedPartId] = useState<PartId | null>(null)
+
+  const [envState, setEnvState] = useState<Required<EnvironmentPatch>>({
+    ambient_temp_c: 25,
+    humidity_pct: 45,
+    wind_speed_kmh: 0,
+    wind_heading_deg: 0,
+    road_surface: 'dry_asphalt',
+    precipitation_mmh: 0,
+    altitude_m: 0,
+    hvac_setpoint_c: 22,
+    solar_load_wm2: 0,
+    hvac_mode: 'off',
+  })
+
+  const [partSpecs, setPartSpecs] = useState<Partial<Record<PartId, string>>>({})
+  const [draftSpecs, setDraftSpecs] = useState<Partial<Record<PartId, string>>>({})
+  const [customParams, setCustomParams] = useState<CustomVehicleParams>({
+    mass_kg: 1480,
+    drag_coefficient: 0.31,
+    frontal_area_m2: 2.38,
+    pack_capacity_kwh: 45.0,
+    nominal_voltage_v: 355,
+    peak_power_kw: 106,
+    peak_torque_nm: 215,
+    initial_soc_pct: 85,
+  })
+
+  const [presets, setPresets] = useState<PresetSpec[]>([])
+  const [routes, setRoutes] = useState<RouteSpec[]>([])
+  const [partsCatalog, setPartsCatalog] = useState<DesignPartCatalogItem[]>([])
+  const [envOptions, setEnvOptions] = useState<EnvironmentOptionsResponse | null>(null)
+  const [envPresets, setEnvPresets] = useState<EnvironmentPresetInfo[]>([])
+
+  const apiBase = useMemo(() => getApiBase(), [])
+  const hasConnectedRef = useRef<boolean>(false)
+  const wasDisconnectedRef = useRef<boolean>(false)
+
+  useEffect(() => {
+    viewportRef.current?.setIsolatedPart(isolatedPartId)
+  }, [isolatedPartId])
+
+  useEffect(() => {
+    if (status === 'RECONNECTING') {
+      if (hasConnectedRef.current) {
+        wasDisconnectedRef.current = true
+      }
+      return
+    }
+    hasConnectedRef.current = true
+    if (wasDisconnectedRef.current) {
+      wasDisconnectedRef.current = false
+      if (presetId === 'custom') {
+        commands.updateCustomParams(customParams)
+      } else {
+        commands.setPreset(presetId)
+      }
+      commands.setRoute(routeId)
+      commands.setSpeedMult(speedMultiplier)
+      commands.setRegen(regenLevel)
+      commands.setEnvironment(envState)
+      for (const [pId, sId] of Object.entries(partSpecs)) {
+        if (sId) {
+          commands.swapPartSpec(pId as PartId, sId)
+        }
+      }
+      commands.setDriveInput({ mode, throttle: 0, brake: 0 })
+      if (!playing) {
+        commands.pause()
+      }
+    }
+  }, [
+    status,
+    presetId,
+    customParams,
+    routeId,
+    speedMultiplier,
+    regenLevel,
+    envState,
+    partSpecs,
+    mode,
+    playing,
+    commands,
+  ])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    const fetchInitialMetadata = async () => {
+      try {
+        const [presetsRes, routesRes, catalogRes, envRes, envPresetsRes] = await Promise.all([
+          fetch(`${apiBase}/api/presets`, { signal: controller.signal }),
+          fetch(`${apiBase}/api/routes`, { signal: controller.signal }),
+          fetch(`${apiBase}/api/design/catalog`, { signal: controller.signal }),
+          fetch(`${apiBase}/api/environment`, { signal: controller.signal }),
+          fetch(`${apiBase}/api/environment/presets`, { signal: controller.signal }),
+        ])
+
+        if (presetsRes.ok) {
+          const data = (await presetsRes.json()) as PresetsResponse
+          setPresets(data.presets)
+        }
+        if (routesRes.ok) {
+          const data = (await routesRes.json()) as RoutesResponse
+          setRoutes(data.routes)
+        }
+        if (catalogRes.ok) {
+          const data = (await catalogRes.json()) as DesignCatalogResponse
+          setPartsCatalog(data.parts)
+        }
+        if (envRes.ok) {
+          const data = (await envRes.json()) as EnvironmentOptionsResponse
+          setEnvOptions(data)
+        }
+        if (envPresetsRes.ok) {
+          const data = (await envPresetsRes.json()) as EnvironmentPresetsResponse
+          setEnvPresets(data.presets)
+        }
+      } catch {
+        // Metadata panels fall back cleanly until backend HTTP is reachable.
+      }
+    }
+
+    void fetchInitialMetadata()
+    return () => controller.abort()
+  }, [apiBase])
+
+  const activePackSpecs = useMemo(() => {
+    if (presetId === 'custom') {
+      return {
+        packCapacityKwh: customParams.pack_capacity_kwh,
+        nominalVoltageV: customParams.nominal_voltage_v,
+      }
+    }
+    const matched = presets.find((p) => p.id === presetId)
+    if (matched) {
+      return {
+        packCapacityKwh: matched.pack_capacity_kwh,
+        nominalVoltageV: matched.nominal_voltage_v,
+      }
+    }
+    if (presetId === 'compact_suv_30') {
+      return { packCapacityKwh: 30.2, nominalVoltageV: 320 }
+    }
+    return { packCapacityKwh: 45.0, nominalVoltageV: 355 }
+  }, [presetId, presets, customParams])
+
+  const handleTogglePlay = useCallback(() => {
+    if (playing) {
+      commands.pause()
+      setPlaying(false)
+    } else {
+      commands.play()
+      setPlaying(true)
+    }
+  }, [playing, commands])
+
+  const handleReset = useCallback(() => {
+    commands.reset()
+  }, [commands])
+
+  const handleSpeedMultChange = useCallback(
+    (mult: SpeedMultiplier) => {
+      setSpeedMultiplier(mult)
+      commands.setSpeedMult(mult)
+    },
+    [commands],
+  )
+
+  const handleModeChange = useCallback(
+    (nextMode: DriveMode) => {
+      setMode(nextMode)
+      commands.setDriveInput({ mode: nextMode, throttle: 0, brake: 0 })
+    },
+    [commands],
+  )
+
+  const handleRouteChange = useCallback(
+    (nextRoute: RouteId) => {
+      setRouteId(nextRoute)
+      commands.setRoute(nextRoute)
+    },
+    [commands],
+  )
+
+  const handleRegenChange = useCallback(
+    (level: RegenLevel) => {
+      setRegenLevel(level)
+      commands.setRegen(level)
+    },
+    [commands],
+  )
+
+  const handleUpdateEnv = useCallback(
+    (patch: EnvironmentPatch) => {
+      setEnvState((prev) => ({ ...prev, ...patch }))
+      commands.setEnvironment(patch)
+    },
+    [commands],
+  )
+
+  const handleApplyEnvPreset = useCallback(
+    (nextPresetId: EnvironmentPresetId, config: EnvironmentPresetInfo['config']) => {
+      setEnvState(config)
+      commands.applyEnvPreset(nextPresetId)
+    },
+    [commands],
+  )
+
+  const handleTriggerPartFault = useCallback(
+    (partId: PartId, enabled: boolean) => {
+      commands.triggerPartFault(partId, enabled)
+    },
+    [commands],
+  )
+
+  const handleToggleLegacyFault = useCallback(
+    (fault: FaultName, enabled: boolean) => {
+      commands.toggleFault(fault, enabled)
+    },
+    [commands],
+  )
+
+  const handleRepairPart = useCallback(
+    (partId: PartId) => {
+      commands.repairPart(partId)
+    },
+    [commands],
+  )
+
+  const handleApplyStressScenario = useCallback(
+    (
+      nextPresetId: EnvironmentPresetId,
+      config: EnvironmentPresetInfo['config'] | undefined,
+      overload: boolean,
+    ) => {
+      if (config) {
+        setEnvState(config)
+      }
+      commands.applyEnvPreset(nextPresetId)
+      commands.toggleFault('aggressive_thermal_load', overload)
+    },
+    [commands],
+  )
+
+  const handleSelectModule = useCallback((moduleId: number | null) => {
+    setSelectedModuleId(moduleId)
+    viewportRef.current?.selectModule(moduleId)
+  }, [])
+
+  const handleSelectPart = useCallback((partId: PartId) => {
+    setSelectedPartId(partId)
+    viewportRef.current?.selectPart(partId)
+    setIsolatedPartId((prev) => (prev !== null ? partId : null))
+  }, [])
+
+  const handleToggleIsolateSelected = useCallback(() => {
+    setIsolatedPartId((prev) => (prev !== null ? null : selectedPartId))
+  }, [selectedPartId])
+
+  const handleInspectPart = useCallback((partId: PartId) => {
+    setSelectedPartId(partId)
+    viewportRef.current?.selectPart(partId)
+    setExplodedFactor(0.75)
+    setActiveTab('parts')
+  }, [])
+
+  const handleDriveInput = useCallback(
+    (input: { throttle?: number; brake?: number }) => {
+      commands.setDriveInput(input)
+    },
+    [commands],
+  )
+
+  const handleStageSpec = useCallback((partId: PartId, specId: string) => {
+    setDraftSpecs((prev) => ({ ...prev, [partId]: specId }))
+  }, [])
+
+  const handleSelectPlatform = useCallback(
+    (nextPreset: VehiclePresetId) => {
+      setPresetId(nextPreset)
+      if (nextPreset === 'custom') {
+        commands.updateCustomParams(customParams)
+      } else {
+        const matched = presets.find((p) => p.id === nextPreset)
+        if (matched) {
+          setCustomParams((prev) => ({
+            ...prev,
+            mass_kg: matched.mass_kg,
+            drag_coefficient: matched.drag_coefficient,
+            frontal_area_m2: matched.frontal_area_m2,
+            pack_capacity_kwh: matched.pack_capacity_kwh,
+            nominal_voltage_v: matched.nominal_voltage_v,
+          }))
+        }
+        commands.setPreset(nextPreset)
+      }
+    },
+    [commands, customParams, presets],
+  )
+
+  const handleChangeCustomDraft = useCallback((next: CustomVehicleParams) => {
+    setCustomParams(next)
+  }, [])
+
+  const handleAppliedBuild = useCallback(
+    (appliedSpecs: Partial<Record<PartId, string>>) => {
+      setPartSpecs(appliedSpecs)
+      setDraftSpecs(appliedSpecs)
+      for (const [pId, sId] of Object.entries(appliedSpecs)) {
+        if (sId) {
+          commands.swapPartSpec(pId as PartId, sId)
+        }
+      }
+    },
+    [commands],
+  )
+
+  const handleSyncWsBuild = useCallback(() => {
+    if (presetId === 'custom') {
+      commands.updateCustomParams(customParams)
+    } else {
+      commands.setPreset(presetId)
+    }
+  }, [commands, customParams, presetId])
+
+  const handleSelectTab = useCallback((tab: WorkbenchTab) => {
+    setActiveTab(tab)
+    if (tab !== 'parts') {
+      setIsolatedPartId(null)
+    }
+  }, [])
+
+  const liveParts = latestFrame?.parts ?? []
+  const selectedPartTelemetry = liveParts.find((p) => p.part_id === selectedPartId)
+
+  return (
+    <div className="h-screen w-screen overflow-hidden grid grid-rows-[56px_44px_minmax(0,1fr)] bg-[#0B0E11] text-[#E6EDF3]">
+      <TopCommandBar
+        activeTab={activeTab}
+        status={status}
+        playing={playing}
+        speedMultiplier={speedMultiplier}
+        mode={mode}
+        vehicleHealthPct={latestFrame?.vehicle_health_score ?? 100}
+        activeDtcCount={latestFrame?.active_dtc_alerts.length ?? 0}
+        onSelectTab={handleSelectTab}
+        onTogglePlay={handleTogglePlay}
+        onReset={handleReset}
+        onSpeedMultChange={handleSpeedMultChange}
+        onModeChange={handleModeChange}
+      />
+
+      <main className="min-h-0 flex w-full overflow-hidden divide-x divide-[#222933]">
+        {activeTab === 'overview' && (
+          <OverviewLeftPanel
+            frame={latestFrame}
+            history={history}
+            presetId={presetId}
+            packCapacityKwh={activePackSpecs.packCapacityKwh}
+            nominalVoltageV={activePackSpecs.nominalVoltageV}
+            regenLevel={regenLevel}
+            onRegenChange={handleRegenChange}
+          />
+        )}
+
+        {activeTab === 'parts' && (
+          <PartsLeftTreePanel
+            parts={liveParts}
+            selectedPartId={selectedPartId}
+            explodedFactor={explodedFactor}
+            isolatedPartId={isolatedPartId}
+            onSelectPart={handleSelectPart}
+            onToggleExplode={() => setExplodedFactor((prev) => (prev >= 0.5 ? 0 : 1))}
+            onToggleIsolate={handleToggleIsolateSelected}
+          />
+        )}
+
+        {activeTab === 'environment' && (
+          <EnvironmentLeftPresetsPanel
+            envState={envState}
+            envPresets={envPresets}
+            onApplyPreset={handleApplyEnvPreset}
+          />
+        )}
+
+        {activeTab === 'faults' && (
+          <FaultLabLeftSwitchesPanel
+            frame={latestFrame}
+            catalog={partsCatalog}
+            envPresets={envPresets}
+            onSelectPart={handleSelectPart}
+            onTriggerPartFault={handleTriggerPartFault}
+            onToggleLegacyFault={handleToggleLegacyFault}
+            onApplyStressScenario={handleApplyStressScenario}
+          />
+        )}
+
+        {activeTab === 'design' && (
+          <DesignStudioLeftBuilderPanel
+            frame={latestFrame}
+            catalog={partsCatalog}
+            presetId={presetId}
+            presets={presets}
+            customParams={customParams}
+            selectedPartId={selectedPartId}
+            draftSpecs={draftSpecs}
+            onSelectPart={handleSelectPart}
+            onSelectPlatform={handleSelectPlatform}
+            onChangeCustomDraft={handleChangeCustomDraft}
+            onStageSpec={handleStageSpec}
+          />
+        )}
+
+        <CenterViewport
+          viewportRef={viewportRef}
+          frame={latestFrame}
+          mode={mode}
+          explodedFactor={explodedFactor}
+          displayMode={displayMode}
+          selectedModuleId={selectedModuleId}
+          selectedPartId={selectedPartId}
+          onExplodedFactorChange={setExplodedFactor}
+          onDisplayModeChange={setDisplayMode}
+          onSelectModule={handleSelectModule}
+          onSelectPart={handleSelectPart}
+          onDriveInput={handleDriveInput}
+        />
+
+        {activeTab === 'overview' && (
+          <OverviewRightPanel
+            frame={latestFrame}
+            routes={routes}
+            activeRouteId={routeId}
+            distanceM={distanceM}
+            onRouteChange={handleRouteChange}
+            onNavigateTab={handleSelectTab}
+          />
+        )}
+
+        {activeTab === 'parts' && (
+          <PartsRightInspectorPanel
+            part={selectedPartTelemetry}
+            catalog={partsCatalog}
+            tempHistory={partTempHistory[selectedPartId] ?? []}
+            apiBase={apiBase}
+            onRepairPart={handleRepairPart}
+          />
+        )}
+
+        {activeTab === 'environment' && (
+          <EnvironmentRightControlsPanel
+            frame={latestFrame}
+            envState={envState}
+            envOptions={envOptions}
+            onUpdateEnv={handleUpdateEnv}
+            onInspectPart={handleInspectPart}
+          />
+        )}
+
+        {activeTab === 'faults' && (
+          <FaultLabRightDiagnosticsPanel
+            frame={latestFrame}
+            catalog={partsCatalog}
+            eventLog={eventLog}
+            onInspectFailingPart={handleInspectPart}
+            onRepairAllParts={() => commands.repairAllParts()}
+          />
+        )}
+
+        {activeTab === 'design' && (
+          <DesignStudioRightScorecardPanel
+            frame={latestFrame}
+            catalog={partsCatalog}
+            presetId={presetId}
+            presets={presets}
+            customParams={customParams}
+            draftSpecs={draftSpecs}
+            apiBase={apiBase}
+            onAppliedBuild={handleAppliedBuild}
+            onSyncWsBuild={handleSyncWsBuild}
+          />
+        )}
+      </main>
+    </div>
+  )
+}
+
+export default App

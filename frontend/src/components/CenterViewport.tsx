@@ -1,0 +1,439 @@
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { X } from 'lucide-react'
+import {
+  type CameraPreset,
+  type ViewportDisplayMode,
+  ViewportEngine,
+} from '../engine/ViewportEngine'
+import type { DriveMode, PartId, TelemetryFrame } from '../types/telemetry'
+
+interface CenterViewportProps {
+  viewportRef: React.RefObject<ViewportEngine | null>
+  frame: TelemetryFrame | null
+  mode: DriveMode
+  explodedFactor: number
+  displayMode: ViewportDisplayMode
+  selectedModuleId: number | null
+  selectedPartId: PartId
+  onExplodedFactorChange: (factor: number) => void
+  onDisplayModeChange: (mode: ViewportDisplayMode) => void
+  onSelectModule: (moduleId: number | null) => void
+  onSelectPart: (partId: PartId) => void
+  onDriveInput: (input: { throttle?: number; brake?: number }) => void
+}
+
+const CAMERA_VIEWS: ReadonlyArray<{ id: CameraPreset; label: string }> = [
+  { id: 'iso', label: 'Iso' },
+  { id: 'battery', label: 'Pack' },
+  { id: 'drivetrain', label: 'Drivetrain' },
+]
+
+const ThreeCanvasMount = memo(function ThreeCanvasMount({
+  viewportRef,
+  onSelectModule,
+  onSelectPart,
+  onHoverPart,
+  calloutElRef,
+  viewportBoxRef,
+}: {
+  viewportRef: React.RefObject<ViewportEngine | null>
+  onSelectModule: (moduleId: number | null) => void
+  onSelectPart: (partId: PartId) => void
+  onHoverPart: (partId: PartId | null) => void
+  calloutElRef: React.RefObject<HTMLDivElement | null>
+  viewportBoxRef: React.RefObject<HTMLDivElement | null>
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const onSelectModuleRef = useRef(onSelectModule)
+  const onSelectPartRef = useRef(onSelectPart)
+  const onHoverPartRef = useRef(onHoverPart)
+
+  useEffect(() => {
+    onSelectModuleRef.current = onSelectModule
+  }, [onSelectModule])
+
+  useEffect(() => {
+    onSelectPartRef.current = onSelectPart
+  }, [onSelectPart])
+
+  useEffect(() => {
+    onHoverPartRef.current = onHoverPart
+  }, [onHoverPart])
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+
+    const engine = new ViewportEngine()
+    viewportRef.current = engine
+    engine.mount(el)
+    engine.setXRayOpacity(0.18)
+
+    const unsubMod = engine.onModuleSelect((moduleId) => {
+      onSelectModuleRef.current(moduleId)
+    })
+    const unsubPart = engine.onPartSelect((partId) => {
+      if (partId !== null) {
+        onSelectPartRef.current(partId)
+      }
+    })
+    const unsubHover = engine.onPartHover((partId) => {
+      onHoverPartRef.current(partId)
+    })
+    const unsubCallout = engine.onCalloutUpdate((coords) => {
+      const callout = calloutElRef.current
+      const box = viewportBoxRef.current
+      if (!callout || !box) return
+      if (coords === null) {
+        callout.style.opacity = '0'
+        return
+      }
+      const w = box.clientWidth
+      const h = box.clientHeight
+      const clampedX = Math.min(Math.max(coords.x, 120), Math.max(120, w - 180))
+      const clampedY = Math.min(Math.max(coords.y - 32, 86), Math.max(86, h - 72))
+      callout.style.opacity = '1'
+      callout.style.transform = `translate3d(${clampedX.toFixed(0)}px, ${clampedY.toFixed(0)}px, 0) translate(-50%, -100%)`
+    })
+
+    return () => {
+      unsubMod()
+      unsubPart()
+      unsubHover()
+      unsubCallout()
+      engine.dispose()
+      viewportRef.current = null
+    }
+  }, [viewportRef, calloutElRef, viewportBoxRef])
+
+  return <div ref={containerRef} className="h-full w-full" />
+})
+
+export function CenterViewport({
+  viewportRef,
+  frame,
+  mode,
+  explodedFactor,
+  displayMode,
+  selectedModuleId,
+  selectedPartId,
+  onExplodedFactorChange,
+  onDisplayModeChange,
+  onSelectModule,
+  onSelectPart,
+  onDriveInput,
+}: CenterViewportProps) {
+  const [activeView, setActiveView] = useState<CameraPreset>('iso')
+  const [hoveredPartId, setHoveredPartId] = useState<PartId | null>(null)
+  const [throttleActive, setThrottleActive] = useState<boolean>(false)
+  const [brakeActive, setBrakeActive] = useState<boolean>(false)
+
+  const pedalsRef = useRef({ throttle: false, brake: false })
+  const onDriveInputRef = useRef(onDriveInput)
+  const calloutElRef = useRef<HTMLDivElement | null>(null)
+  const viewportBoxRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    onDriveInputRef.current = onDriveInput
+  }, [onDriveInput])
+
+  useEffect(() => {
+    viewportRef.current?.setExplodedFactor(explodedFactor)
+  }, [explodedFactor, viewportRef])
+
+  useEffect(() => {
+    viewportRef.current?.setDisplayMode(displayMode)
+  }, [displayMode, viewportRef])
+
+  const pushPedals = useCallback((throttleDown: boolean, brakeDown: boolean) => {
+    if (
+      pedalsRef.current.throttle === throttleDown &&
+      pedalsRef.current.brake === brakeDown
+    ) {
+      return
+    }
+    pedalsRef.current = { throttle: throttleDown, brake: brakeDown }
+    setThrottleActive(throttleDown)
+    setBrakeActive(brakeDown)
+    onDriveInputRef.current({
+      throttle: throttleDown ? 1.0 : 0.0,
+      brake: brakeDown ? 1.0 : 0.0,
+    })
+  }, [])
+
+  useEffect(() => {
+    if (mode !== 'manual') {
+      pushPedals(false, false)
+      return
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+      ) {
+        return
+      }
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+        e.preventDefault()
+        pushPedals(true, pedalsRef.current.brake)
+      } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
+        e.preventDefault()
+        pushPedals(pedalsRef.current.throttle, true)
+      }
+    }
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+        pushPedals(false, pedalsRef.current.brake)
+      } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
+        pushPedals(pedalsRef.current.throttle, false)
+      }
+    }
+
+    const handleBlur = () => {
+      pushPedals(false, false)
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('keyup', handleKeyUp)
+    window.addEventListener('blur', handleBlur)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keyup', handleKeyUp)
+      window.removeEventListener('blur', handleBlur)
+      pushPedals(false, false)
+    }
+  }, [mode, pushPedals])
+
+  const handleCameraPreset = (preset: CameraPreset) => {
+    setActiveView(preset)
+    viewportRef.current?.setCameraView(preset)
+  }
+
+  const selectedModule =
+    selectedModuleId !== null && frame !== null
+      ? frame.modules.find((m) => m.id === selectedModuleId)
+      : undefined
+
+  const calloutPartId = hoveredPartId ?? selectedPartId
+  const calloutPart =
+    frame !== null ? frame.parts.find((p) => p.part_id === calloutPartId) : undefined
+
+  const modTempColor =
+    selectedModule !== undefined
+      ? selectedModule.temp_c >= 50
+        ? '#EF4444'
+        : selectedModule.temp_c >= 40
+          ? '#F59E0B'
+          : '#38BDF8'
+      : '#E6EDF3'
+
+  const calloutStatusColor =
+    calloutPart === undefined
+      ? '#38BDF8'
+      : calloutPart.status === 'CRITICAL'
+        ? '#EF4444'
+        : calloutPart.status === 'DEGRADED' || calloutPart.status === 'ELEVATED'
+          ? '#F59E0B'
+          : '#38BDF8'
+
+  return (
+    <section
+      ref={viewportBoxRef}
+      className="flex-1 min-w-0 h-full relative bg-[#0B0E11] overflow-hidden"
+    >
+      <ThreeCanvasMount
+        viewportRef={viewportRef}
+        onSelectModule={onSelectModule}
+        onSelectPart={onSelectPart}
+        onHoverPart={setHoveredPartId}
+        calloutElRef={calloutElRef}
+        viewportBoxRef={viewportBoxRef}
+      />
+
+      <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-175px)] border border-[#222933] bg-[#12161C] px-2 py-1 flex items-center gap-2 overflow-x-auto">
+        <div className="flex items-center gap-0.5 shrink-0">
+          {CAMERA_VIEWS.map((view) => (
+            <button
+              key={view.id}
+              type="button"
+              onClick={() => handleCameraPreset(view.id)}
+              className={`px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider border transition-colors ${
+                activeView === view.id
+                  ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                  : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
+              }`}
+            >
+              {view.label}
+            </button>
+          ))}
+        </div>
+
+        <label className="flex items-center gap-1.5 border-l border-[#222933] pl-2 text-[10px] font-mono uppercase text-[#8B949E] shrink-0">
+          <span>Explode</span>
+          <input
+            type="range"
+            aria-label="Explode Slider"
+            min={0}
+            max={1}
+            step={0.05}
+            value={explodedFactor}
+            onChange={(e) => onExplodedFactorChange(Number(e.target.value))}
+            className="w-14 accent-[#38BDF8]"
+          />
+          <span className="w-7 text-right tabular-nums text-[#E6EDF3]">
+            {explodedFactor.toFixed(2)}
+          </span>
+        </label>
+
+        <div className="flex items-center border-l border-[#222933] pl-2 gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onDisplayModeChange('thermal')}
+            className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border transition-colors ${
+              displayMode === 'thermal'
+                ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
+            }`}
+          >
+            Thermal
+          </button>
+          <button
+            type="button"
+            onClick={() => onDisplayModeChange('health')}
+            className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border transition-colors ${
+              displayMode === 'health'
+                ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
+            }`}
+          >
+            Health
+          </button>
+        </div>
+      </div>
+
+      <div className="pointer-events-none absolute top-3 right-3 z-10 border border-[#222933] bg-[#12161C] px-3 py-1 flex items-baseline gap-2.5">
+        <div className="flex items-baseline gap-1">
+          <span className="text-lg font-mono font-semibold tabular-nums text-[#E6EDF3]">
+            {(frame?.speed_kmh ?? 0).toFixed(1)}
+          </span>
+          <span className="text-[10px] font-mono uppercase text-[#8B949E]">KM/H</span>
+        </div>
+        <span className="text-[#222933]">|</span>
+        <div className="flex items-baseline gap-1">
+          <span className="text-xs font-mono tabular-nums text-[#E6EDF3]">
+            {(frame?.grade_pct ?? 0) >= 0 ? '+' : ''}
+            {(frame?.grade_pct ?? 0).toFixed(1)}%
+          </span>
+        </div>
+      </div>
+
+      {calloutPart !== undefined && (
+        <div
+          ref={calloutElRef}
+          className="pointer-events-none absolute top-0 left-0 z-10 border border-[#222933] bg-[#12161C] px-2.5 py-1 flex items-center gap-2 transition-opacity duration-75"
+          style={{ opacity: 0 }}
+        >
+          <span
+            className="h-2 w-2 shrink-0"
+            style={{ backgroundColor: calloutStatusColor }}
+          />
+          <div className="flex flex-col leading-tight">
+            <span className="text-[10px] font-mono font-semibold uppercase tracking-wide text-[#E6EDF3] whitespace-nowrap">
+              {calloutPart.name}
+            </span>
+            <span className="text-[9px] font-mono tabular-nums text-[#8B949E] whitespace-nowrap">
+              {calloutPart.status} | {calloutPart.temp_c.toFixed(1)}°C |{' '}
+              {calloutPart.health_pct.toFixed(0)}%
+            </span>
+          </div>
+        </div>
+      )}
+
+      {selectedModule !== undefined && mode !== 'manual' && (
+        <div className="absolute bottom-3 left-3 z-10 w-56 border border-[#222933] bg-[#12161C] p-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between border-b border-[#222933] pb-1.5">
+            <div className="flex flex-col">
+              <span className="text-xs font-mono font-semibold text-[#E6EDF3]">
+                MODULE M{String(selectedModule.id).padStart(2, '0')}
+              </span>
+              <span className="text-[10px] font-mono text-[#8B949E]">
+                GRID R{Math.floor(selectedModule.id / 8)} / C{selectedModule.id % 8}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectModule(null)}
+              className="border border-[#222933] bg-[#0B0E11] p-1 text-[#8B949E] hover:text-[#E6EDF3]"
+              title="Close module inspector"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono tabular-nums">
+            <div className="bg-[#171C24] border border-[#222933] p-1.5">
+              <div className="text-[9px] text-[#8B949E]">TEMP</div>
+              <div className="font-semibold" style={{ color: modTempColor }}>
+                {selectedModule.temp_c.toFixed(1)}°C
+              </div>
+            </div>
+            <div className="bg-[#171C24] border border-[#222933] p-1.5">
+              <div className="text-[9px] text-[#8B949E]">VOLT</div>
+              <div className="text-[#E6EDF3] font-semibold">
+                {selectedModule.voltage_v.toFixed(2)}V
+              </div>
+            </div>
+            <div className="bg-[#171C24] border border-[#222933] p-1.5">
+              <div className="text-[9px] text-[#8B949E]">ESR</div>
+              <div className="text-[#E6EDF3] font-semibold">
+                {selectedModule.resistance_mohm.toFixed(1)}mΩ
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mode === 'manual' && (
+        <div className="absolute bottom-3 left-3 z-10 border border-[#222933] bg-[#12161C] px-3 py-2 flex items-center gap-2.5">
+          <div className="flex flex-col text-[10px] font-mono text-[#8B949E] pr-2 border-r border-[#222933]">
+            <span className="text-[#E6EDF3] uppercase tracking-wider">LIVE DRIVE</span>
+            <span>W / S KEYS</span>
+          </div>
+
+          <button
+            type="button"
+            onPointerDown={() => pushPedals(true, pedalsRef.current.brake)}
+            onPointerUp={() => pushPedals(false, pedalsRef.current.brake)}
+            onPointerLeave={() => pushPedals(false, pedalsRef.current.brake)}
+            onPointerCancel={() => pushPedals(false, pedalsRef.current.brake)}
+            className={`px-2.5 py-1.5 border text-[10px] font-mono uppercase tracking-wider select-none transition-colors ${
+              throttleActive
+                ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                : 'border-[#222933] bg-[#0B0E11] text-[#E6EDF3]'
+            }`}
+          >
+            [W] THROTTLE {throttleActive ? '100%' : '0%'}
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={() => pushPedals(pedalsRef.current.throttle, true)}
+            onPointerUp={() => pushPedals(pedalsRef.current.throttle, false)}
+            onPointerLeave={() => pushPedals(pedalsRef.current.throttle, false)}
+            onPointerCancel={() => pushPedals(pedalsRef.current.throttle, false)}
+            className={`px-2.5 py-1.5 border text-[10px] font-mono uppercase tracking-wider select-none transition-colors ${
+              brakeActive
+                ? 'border-[#F59E0B] bg-[#171C24] text-[#F59E0B]'
+                : 'border-[#222933] bg-[#0B0E11] text-[#E6EDF3]'
+            }`}
+          >
+            [S] BRAKE {brakeActive ? '100%' : '0%'}
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}

@@ -1,0 +1,27 @@
+{
+  "feature_names": [
+    "pack_temp_max_c",
+    "pack_temp_mean_c",
+    "ambient_temp_c",
+    "temp_above_ambient_c",
+    "pack_dt_dt_c_per_min",
+    "max_mod_dt_dt_c_per_min",
+    "delta_t_spread_c",
+    "voltage_sag_ratio_ohm",
+    "mod_sag_spread_ohm",
+    "pack_current_a",
+    "pack_power_kw",
+    "current_rms_10s_a",
+    "speed_kmh",
+    "soc_pct",
+    "remaining_energy_kwh",
+    "rolling_wh_per_km",
+    "naive_range_km",
+    "grade_pct",
+    "upcoming_grade_delta_pct",
+    "upcoming_grade_mean_pct",
+    "upcoming_grade_mean_2km_pct",
+    "upcoming_grade_abs_2km_pct",
+    "vehicle_mass_kg"
+  ]
+}

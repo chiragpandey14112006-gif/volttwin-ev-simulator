@@ -1,0 +1,441 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ViewportEngine } from '../../engine/ViewportEngine'
+import type { DesignCategoryId, DesignPartId } from '../../types/telemetry'
+import type {
+  DesignV2ApplyResponse,
+  DesignV2CatalogResponse,
+  DesignV2CategoryMeta,
+  DesignV2PartItem,
+  DesignV2Prototype,
+  DesignV2PrototypesResponse,
+  DesignV2SimulatorProfile,
+  DesignV2StateResponse,
+  DesignV2TestBenchResult,
+  DesignV2ValidationResult,
+} from './types'
+
+export interface DesignV2LoadResponseExt extends DesignV2StateResponse {
+  status: string
+  name: string
+  manufacturer: string
+  platform: string
+}
+
+export interface UseDesignStudioV2Result {
+  categories: readonly DesignV2CategoryMeta[]
+  parts: readonly DesignV2PartItem[]
+  prototypes: readonly DesignV2Prototype[]
+  activePrototypeId: string
+  selectedParts: Partial<Record<DesignPartId, string>>
+  expandedCategory: DesignCategoryId | null
+  selectedPartId: DesignPartId | null
+  simpleMode: boolean
+  showBodyShell: boolean
+  validation: DesignV2ValidationResult | null
+  testBenchResult: DesignV2TestBenchResult | null
+  showTestModal: boolean
+  loading: boolean
+  validating: boolean
+  applying: boolean
+  testing: boolean
+  errorMsg: string | null
+  appliedStatusMsg: string | null
+  setSimpleMode: (simple: boolean) => void
+  toggleCategory: (categoryId: DesignCategoryId) => void
+  selectPart: (partId: DesignPartId) => void
+  selectPrototype: (prototypeId: string) => Promise<void>
+  swapPartOption: (partId: DesignPartId, specId: string) => Promise<void>
+  autoFixMismatch: () => Promise<void>
+  applyAndDrive: () => Promise<void>
+  runAutomatedTest: () => Promise<void>
+  closeTestModal: () => void
+  toggleBodyShell: () => void
+  resetCamera: () => void
+  exportBuildJson: () => void
+}
+
+export function useDesignStudioV2({
+  apiBase,
+  activeTabIsDesign,
+  viewportRef,
+  onSyncLiveSimulator,
+}: {
+  apiBase: string
+  activeTabIsDesign: boolean
+  viewportRef: React.RefObject<ViewportEngine | null>
+  onSyncLiveSimulator: (
+    simulatorProfile: DesignV2SimulatorProfile,
+    appliedLegacySpecs?: Record<string, string>,
+  ) => void
+}): UseDesignStudioV2Result {
+  const [categories, setCategories] = useState<DesignV2CategoryMeta[]>([])
+  const [parts, setParts] = useState<DesignV2PartItem[]>([])
+  const [prototypes, setPrototypes] = useState<DesignV2Prototype[]>([])
+
+  const [activePrototypeId, setActivePrototypeId] = useState<string>('tata_nexon_ev_45')
+  const [selectedParts, setSelectedParts] = useState<Partial<Record<DesignPartId, string>>>({})
+  const [expandedCategory, setExpandedCategory] = useState<DesignCategoryId | null>(null)
+  const [selectedPartId, setSelectedPartId] = useState<DesignPartId | null>('battery_pack')
+  const [simpleMode, setSimpleMode] = useState<boolean>(true)
+  const [showBodyShell, setShowBodyShell] = useState<boolean>(true)
+
+  const [validation, setValidation] = useState<DesignV2ValidationResult | null>(null)
+  const [testBenchResult, setTestBenchResult] = useState<DesignV2TestBenchResult | null>(null)
+  const [showTestModal, setShowTestModal] = useState<boolean>(false)
+
+  const [loading, setLoading] = useState<boolean>(true)
+  const [validating, setValidating] = useState<boolean>(false)
+  const [applying, setApplying] = useState<boolean>(false)
+  const [testing, setTesting] = useState<boolean>(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [appliedStatusMsg, setAppliedStatusMsg] = useState<string | null>(null)
+
+  const selectedPartsRef = useRef(selectedParts)
+  const activePrototypeIdRef = useRef(activePrototypeId)
+
+  useEffect(() => {
+    selectedPartsRef.current = selectedParts
+  }, [selectedParts])
+
+  useEffect(() => {
+    activePrototypeIdRef.current = activePrototypeId
+  }, [activePrototypeId])
+
+  const runValidate = useCallback(
+    async (nextParts: Partial<Record<DesignPartId, string>>, protoId: string) => {
+      setValidating(true)
+      try {
+        const res = await fetch(`${apiBase}/api/design/v2/validate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            selected_parts: nextParts,
+            prototype_id: protoId,
+          }),
+        })
+        if (!res.ok) {
+          setErrorMsg(`Validation failed (HTTP ${res.status})`)
+          return null
+        }
+        const data = (await res.json()) as DesignV2ValidationResult
+        setValidation(data)
+        setErrorMsg(null)
+        return data
+      } catch {
+        setErrorMsg('Unable to reach Design Studio validation API')
+        return null
+      } finally {
+        setValidating(false)
+      }
+    },
+    [apiBase],
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const loadInitial = async () => {
+      setLoading(true)
+      try {
+        const [catRes, protoRes, stateRes] = await Promise.all([
+          fetch(`${apiBase}/api/design/v2/catalog`, { signal: controller.signal }),
+          fetch(`${apiBase}/api/design/v2/prototypes`, { signal: controller.signal }),
+          fetch(`${apiBase}/api/design/v2/state`, { signal: controller.signal }),
+        ])
+        if (catRes.ok) {
+          const catData = (await catRes.json()) as DesignV2CatalogResponse
+          setCategories(catData.categories)
+          setParts(catData.parts)
+        }
+        if (protoRes.ok) {
+          const protoData = (await protoRes.json()) as DesignV2PrototypesResponse
+          setPrototypes(protoData.prototypes)
+        }
+        if (stateRes.ok) {
+          const stData = (await stateRes.json()) as DesignV2StateResponse
+          if (stData.prototype_id) {
+            setActivePrototypeId(stData.prototype_id)
+          }
+          setSelectedParts(stData.selected_parts)
+          setValidation(stData.validation)
+          viewportRef.current?.setVehicleProportions(stData.proportions)
+        }
+        setErrorMsg(null)
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setErrorMsg('Unable to load Design Studio v2 catalog from backend')
+      } finally {
+        setLoading(false)
+      }
+    }
+    void loadInitial()
+    return () => controller.abort()
+  }, [apiBase, viewportRef])
+
+  useEffect(() => {
+    const vp = viewportRef.current
+    if (!vp) return
+    if (activeTabIsDesign) {
+      if (validation?.proportions) {
+        vp.setVehicleProportions(validation.proportions)
+      }
+      vp.setCategoryFocus(expandedCategory)
+      vp.setPartVisibility('body_shell', showBodyShell)
+    } else {
+      vp.setCategoryFocus(null)
+      vp.setPartVisibility('body_shell', true)
+    }
+  }, [activeTabIsDesign, expandedCategory, showBodyShell, validation?.proportions, viewportRef])
+
+  useEffect(() => {
+    const vp = viewportRef.current
+    if (!vp || !activeTabIsDesign) return
+    return vp.onDesignPartSelect((partId) => {
+      if (partId === null) return
+      setSelectedPartId(partId)
+      const owner = parts.find((p) => p.part_id === partId)
+      if (owner) {
+        setExpandedCategory(owner.category_id)
+        vp.setCategoryFocus(owner.category_id)
+      }
+    })
+  }, [activeTabIsDesign, parts, viewportRef])
+
+  const toggleCategory = useCallback(
+    (categoryId: DesignCategoryId) => {
+      setExpandedCategory((prev) => {
+        const next = prev === categoryId ? null : categoryId
+        viewportRef.current?.setCategoryFocus(next)
+        return next
+      })
+    },
+    [viewportRef],
+  )
+
+  const selectPart = useCallback(
+    (partId: DesignPartId) => {
+      setSelectedPartId(partId)
+      viewportRef.current?.selectPart(partId)
+    },
+    [viewportRef],
+  )
+
+  const selectPrototype = useCallback(
+    async (prototypeId: string) => {
+      setAppliedStatusMsg(null)
+      setErrorMsg(null)
+      setTestBenchResult(null)
+      try {
+        const res = await fetch(`${apiBase}/api/design/v2/prototypes/${prototypeId}/load`, {
+          method: 'POST',
+        })
+        if (!res.ok) {
+          setErrorMsg(`Failed to load prototype (HTTP ${res.status})`)
+          return
+        }
+        const data = (await res.json()) as DesignV2LoadResponseExt
+        setActivePrototypeId(data.prototype_id ?? prototypeId)
+        setSelectedParts(data.selected_parts)
+        setValidation(data.validation)
+        onSyncLiveSimulator(data.simulator_profile)
+        viewportRef.current?.setVehicleProportions(data.proportions)
+        viewportRef.current?.highlightPartSwap('battery_pack', false)
+      } catch {
+        setErrorMsg('Unable to connect to prototype loader endpoint')
+      }
+    },
+    [apiBase, onSyncLiveSimulator, viewportRef],
+  )
+
+  const swapPartOption = useCallback(
+    async (partId: DesignPartId, specId: string) => {
+      setAppliedStatusMsg(null)
+      setTestBenchResult(null)
+      const nextParts: Partial<Record<DesignPartId, string>> = {
+        ...selectedPartsRef.current,
+        [partId]: specId,
+      }
+      setSelectedParts(nextParts)
+      setSelectedPartId(partId)
+      viewportRef.current?.highlightPartSwap(partId, false)
+      await runValidate(nextParts, activePrototypeIdRef.current)
+    },
+    [runValidate, viewportRef],
+  )
+
+  const autoFixMismatch = useCallback(async () => {
+    const patch = validation?.auto_fix_patch
+    if (!patch || Object.keys(patch).length === 0) return
+    const nextParts: Partial<Record<DesignPartId, string>> = {
+      ...selectedPartsRef.current,
+      ...patch,
+    }
+    setSelectedParts(nextParts)
+    const firstFixed = Object.keys(patch)[0]
+    if (firstFixed) {
+      viewportRef.current?.highlightPartSwap(firstFixed, false)
+    }
+    await runValidate(nextParts, activePrototypeIdRef.current)
+  }, [runValidate, validation?.auto_fix_patch, viewportRef])
+
+  const applyAndDrive = useCallback(async () => {
+    setApplying(true)
+    setErrorMsg(null)
+    setAppliedStatusMsg(null)
+    try {
+      const res = await fetch(`${apiBase}/api/design/v2/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          selected_parts: selectedPartsRef.current,
+          prototype_id: activePrototypeIdRef.current,
+        }),
+      })
+      if (!res.ok) {
+        setErrorMsg(`Apply failed (HTTP ${res.status})`)
+        return
+      }
+      const data = (await res.json()) as DesignV2ApplyResponse
+      setSelectedParts(data.selected_parts)
+      setValidation(data.validation)
+      viewportRef.current?.setVehicleProportions(data.proportions)
+      onSyncLiveSimulator(data.simulator_profile, data.applied_legacy_specs)
+      setAppliedStatusMsg(
+        `Synced to Twin :: ${data.simulator_profile.pack_capacity_kwh} kWh | ${data.simulator_profile.peak_power_kw} kW | ${data.simulator_profile.mass_kg} kg`,
+      )
+    } catch {
+      setErrorMsg('Unable to apply build to Digital Twin')
+    } finally {
+      setApplying(false)
+    }
+  }, [apiBase, onSyncLiveSimulator, viewportRef])
+
+  const runAutomatedTest = useCallback(async () => {
+    setTesting(true)
+    setErrorMsg(null)
+    try {
+      const res = await fetch(`${apiBase}/api/design/v2/test-bench`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          selected_parts: selectedPartsRef.current,
+          prototype_id: activePrototypeIdRef.current,
+        }),
+      })
+      if (!res.ok) {
+        setErrorMsg(`Automated car test failed (HTTP ${res.status})`)
+        return
+      }
+      const data = (await res.json()) as DesignV2TestBenchResult
+      setTestBenchResult(data)
+      setShowTestModal(true)
+    } catch {
+      setErrorMsg('Unable to run automated car test bench')
+    } finally {
+      setTesting(false)
+    }
+  }, [apiBase])
+
+  const closeTestModal = useCallback(() => {
+    setShowTestModal(false)
+  }, [])
+
+  const toggleBodyShell = useCallback(() => {
+    setShowBodyShell((prev) => {
+      const next = !prev
+      viewportRef.current?.setPartVisibility('body_shell', next)
+      return next
+    })
+  }, [viewportRef])
+
+  const resetCamera = useCallback(() => {
+    const vp = viewportRef.current
+    if (!vp) return
+    vp.setIsolatedPart(null)
+    vp.setCameraView('iso')
+  }, [viewportRef])
+
+  const exportBuildJson = useCallback(() => {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      prototype_id: activePrototypeIdRef.current,
+      selected_parts: selectedPartsRef.current,
+      validation,
+      test_bench: testBenchResult,
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `volttwin-${activePrototypeIdRef.current}-build.json`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }, [testBenchResult, validation])
+
+  return useMemo(
+    () => ({
+      categories,
+      parts,
+      prototypes,
+      activePrototypeId,
+      selectedParts,
+      expandedCategory,
+      selectedPartId,
+      simpleMode,
+      showBodyShell,
+      validation,
+      testBenchResult,
+      showTestModal,
+      loading,
+      validating,
+      applying,
+      testing,
+      errorMsg,
+      appliedStatusMsg,
+      setSimpleMode,
+      toggleCategory,
+      selectPart,
+      selectPrototype,
+      swapPartOption,
+      autoFixMismatch,
+      applyAndDrive,
+      runAutomatedTest,
+      closeTestModal,
+      toggleBodyShell,
+      resetCamera,
+      exportBuildJson,
+    }),
+    [
+      categories,
+      parts,
+      prototypes,
+      activePrototypeId,
+      selectedParts,
+      expandedCategory,
+      selectedPartId,
+      simpleMode,
+      showBodyShell,
+      validation,
+      testBenchResult,
+      showTestModal,
+      loading,
+      validating,
+      applying,
+      testing,
+      errorMsg,
+      appliedStatusMsg,
+      toggleCategory,
+      selectPart,
+      selectPrototype,
+      swapPartOption,
+      autoFixMismatch,
+      applyAndDrive,
+      runAutomatedTest,
+      closeTestModal,
+      toggleBodyShell,
+      resetCamera,
+      exportBuildJson,
+    ],
+  )
+}

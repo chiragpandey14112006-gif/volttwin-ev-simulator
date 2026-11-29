@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CenterViewport } from './components/CenterViewport'
 import {
-  DesignStudioLeftBuilderPanel,
-  DesignStudioRightScorecardPanel,
-} from './components/DesignStudioPanels'
+  DesignLeftBuilderPanel,
+  DesignRightScorecardPanel,
+  DesignTestReportModal,
+  DesignViewportOverlay,
+  type DesignV2SimulatorProfile,
+  useDesignStudioV2,
+} from './components/design'
 import {
   EnvironmentLeftPresetsPanel,
   EnvironmentRightControlsPanel,
@@ -81,7 +85,6 @@ export function App() {
   })
 
   const [partSpecs, setPartSpecs] = useState<Partial<Record<PartId, string>>>({})
-  const [draftSpecs, setDraftSpecs] = useState<Partial<Record<PartId, string>>>({})
   const [customParams, setCustomParams] = useState<CustomVehicleParams>({
     mass_kg: 1480,
     drag_coefficient: 0.31,
@@ -100,6 +103,36 @@ export function App() {
   const [envPresets, setEnvPresets] = useState<EnvironmentPresetInfo[]>([])
 
   const apiBase = useMemo(() => getApiBase(), [])
+
+  const handleSyncLiveSimulatorFromDesign = useCallback(
+    (
+      prof: DesignV2SimulatorProfile,
+      appliedLegacySpecs?: Record<string, string>,
+    ) => {
+      setPresetId('custom')
+      setCustomParams({
+        mass_kg: prof.mass_kg,
+        drag_coefficient: prof.drag_coefficient,
+        frontal_area_m2: prof.frontal_area_m2,
+        pack_capacity_kwh: prof.pack_capacity_kwh,
+        nominal_voltage_v: prof.nominal_voltage_v,
+        peak_power_kw: prof.peak_power_kw,
+        peak_torque_nm: prof.peak_torque_nm,
+        initial_soc_pct: prof.soc_pct,
+      })
+      if (appliedLegacySpecs) {
+        setPartSpecs(appliedLegacySpecs as Partial<Record<PartId, string>>)
+      }
+    },
+    [],
+  )
+
+  const designStudio = useDesignStudioV2({
+    apiBase,
+    activeTabIsDesign: activeTab === 'design',
+    viewportRef,
+    onSyncLiveSimulator: handleSyncLiveSimulatorFromDesign,
+  })
   const hasConnectedRef = useRef<boolean>(false)
   const wasDisconnectedRef = useRef<boolean>(false)
 
@@ -339,58 +372,6 @@ export function App() {
     [commands],
   )
 
-  const handleStageSpec = useCallback((partId: PartId, specId: string) => {
-    setDraftSpecs((prev) => ({ ...prev, [partId]: specId }))
-  }, [])
-
-  const handleSelectPlatform = useCallback(
-    (nextPreset: VehiclePresetId) => {
-      setPresetId(nextPreset)
-      if (nextPreset === 'custom') {
-        commands.updateCustomParams(customParams)
-      } else {
-        const matched = presets.find((p) => p.id === nextPreset)
-        if (matched) {
-          setCustomParams((prev) => ({
-            ...prev,
-            mass_kg: matched.mass_kg,
-            drag_coefficient: matched.drag_coefficient,
-            frontal_area_m2: matched.frontal_area_m2,
-            pack_capacity_kwh: matched.pack_capacity_kwh,
-            nominal_voltage_v: matched.nominal_voltage_v,
-          }))
-        }
-        commands.setPreset(nextPreset)
-      }
-    },
-    [commands, customParams, presets],
-  )
-
-  const handleChangeCustomDraft = useCallback((next: CustomVehicleParams) => {
-    setCustomParams(next)
-  }, [])
-
-  const handleAppliedBuild = useCallback(
-    (appliedSpecs: Partial<Record<PartId, string>>) => {
-      setPartSpecs(appliedSpecs)
-      setDraftSpecs(appliedSpecs)
-      for (const [pId, sId] of Object.entries(appliedSpecs)) {
-        if (sId) {
-          commands.swapPartSpec(pId as PartId, sId)
-        }
-      }
-    },
-    [commands],
-  )
-
-  const handleSyncWsBuild = useCallback(() => {
-    if (presetId === 'custom') {
-      commands.updateCustomParams(customParams)
-    } else {
-      commands.setPreset(presetId)
-    }
-  }, [commands, customParams, presetId])
-
   const handleSelectTab = useCallback((tab: WorkbenchTab) => {
     setActiveTab(tab)
     if (tab !== 'parts') {
@@ -464,18 +445,26 @@ export function App() {
         )}
 
         {activeTab === 'design' && (
-          <DesignStudioLeftBuilderPanel
-            frame={latestFrame}
-            catalog={partsCatalog}
-            presetId={presetId}
-            presets={presets}
-            customParams={customParams}
-            selectedPartId={selectedPartId}
-            draftSpecs={draftSpecs}
-            onSelectPart={handleSelectPart}
-            onSelectPlatform={handleSelectPlatform}
-            onChangeCustomDraft={handleChangeCustomDraft}
-            onStageSpec={handleStageSpec}
+          <DesignLeftBuilderPanel
+            categories={designStudio.categories}
+            parts={designStudio.parts}
+            prototypes={designStudio.prototypes}
+            activePrototypeId={designStudio.activePrototypeId}
+            selectedParts={designStudio.selectedParts}
+            expandedCategory={designStudio.expandedCategory}
+            selectedPartId={designStudio.selectedPartId}
+            simpleMode={designStudio.simpleMode}
+            validation={designStudio.validation}
+            loading={designStudio.loading}
+            onToggleMode={designStudio.setSimpleMode}
+            onSelectPrototype={(pid) => {
+              void designStudio.selectPrototype(pid)
+            }}
+            onToggleCategory={designStudio.toggleCategory}
+            onSelectPart={designStudio.selectPart}
+            onSwapOption={(partId, specId) => {
+              void designStudio.swapPartOption(partId, specId)
+            }}
           />
         )}
 
@@ -492,6 +481,27 @@ export function App() {
           onSelectModule={handleSelectModule}
           onSelectPart={handleSelectPart}
           onDriveInput={handleDriveInput}
+          designOverlay={
+            activeTab === 'design' ? (
+              <DesignViewportOverlay
+                prototypeLabel={
+                  designStudio.prototypes.find(
+                    (p) => p.prototype_id === designStudio.activePrototypeId,
+                  )?.name ?? 'Custom Starter EV'
+                }
+                installedCount={
+                  designStudio.validation?.bom.installed_parts_count ??
+                  Object.keys(designStudio.selectedParts).length
+                }
+                totalCount={designStudio.validation?.bom.total_parts_count ?? 24}
+                showBodyShell={designStudio.showBodyShell}
+                explodedFactor={explodedFactor}
+                onToggleBodyShell={designStudio.toggleBodyShell}
+                onExplodedFactorChange={setExplodedFactor}
+                onResetCamera={designStudio.resetCamera}
+              />
+            ) : undefined
+          }
         />
 
         {activeTab === 'overview' && (
@@ -536,19 +546,40 @@ export function App() {
         )}
 
         {activeTab === 'design' && (
-          <DesignStudioRightScorecardPanel
-            frame={latestFrame}
-            catalog={partsCatalog}
-            presetId={presetId}
-            presets={presets}
-            customParams={customParams}
-            draftSpecs={draftSpecs}
-            apiBase={apiBase}
-            onAppliedBuild={handleAppliedBuild}
-            onSyncWsBuild={handleSyncWsBuild}
+          <DesignRightScorecardPanel
+            parts={designStudio.parts}
+            selectedParts={designStudio.selectedParts}
+            simpleMode={designStudio.simpleMode}
+            validation={designStudio.validation}
+            testBenchResult={designStudio.testBenchResult}
+            validating={designStudio.validating}
+            applying={designStudio.applying}
+            testing={designStudio.testing}
+            errorMsg={designStudio.errorMsg}
+            appliedStatusMsg={designStudio.appliedStatusMsg}
+            onAutoFixMismatch={() => {
+              void designStudio.autoFixMismatch()
+            }}
+            onApplyAndDrive={() => {
+              void designStudio.applyAndDrive()
+            }}
+            onRunAutomatedTest={() => {
+              void designStudio.runAutomatedTest()
+            }}
+            onNavigateTab={handleSelectTab}
           />
         )}
       </main>
+
+      {activeTab === 'design' &&
+        designStudio.showTestModal &&
+        designStudio.testBenchResult !== null && (
+          <DesignTestReportModal
+            result={designStudio.testBenchResult}
+            onClose={designStudio.closeTestModal}
+            onExportJson={designStudio.exportBuildJson}
+          />
+        )}
     </div>
   )
 }

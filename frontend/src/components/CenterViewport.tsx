@@ -5,7 +5,35 @@ import {
   type ViewportDisplayMode,
   ViewportEngine,
 } from '../engine/ViewportEngine'
-import type { DriveMode, PartId, TelemetryFrame } from '../types/telemetry'
+import type {
+  DesignCategoryId,
+  DesignPartId,
+  DriveMode,
+  PartId,
+  TelemetryFrame,
+} from '../types/telemetry'
+
+interface CalloutMeta {
+  partId: DesignPartId
+  partName: string
+  category: DesignCategoryId
+  isLegacyPart: boolean
+}
+
+const CATEGORY_DISPLAY_LABELS: Record<DesignCategoryId, string> = {
+  energy_charging: 'ENERGY & CHARGING',
+  powertrain_drive: 'POWERTRAIN & DRIVE',
+  power_electronics: 'POWER ELECTRONICS',
+  thermal_cabin: 'THERMAL & CABIN',
+  chassis_brakes: 'CHASSIS & BRAKES',
+  body_safety: 'BODY & SAFETY',
+}
+
+declare global {
+  interface Window {
+    __VOLTTWIN_VIEWPORT__?: ViewportEngine | null
+  }
+}
 
 interface CenterViewportProps {
   viewportRef: React.RefObject<ViewportEngine | null>
@@ -20,6 +48,7 @@ interface CenterViewportProps {
   onSelectModule: (moduleId: number | null) => void
   onSelectPart: (partId: PartId) => void
   onDriveInput: (input: { throttle?: number; brake?: number }) => void
+  designOverlay?: React.ReactNode
 }
 
 const CAMERA_VIEWS: ReadonlyArray<{ id: CameraPreset; label: string }> = [
@@ -33,6 +62,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   onSelectModule,
   onSelectPart,
   onHoverPart,
+  onCalloutMeta,
   calloutElRef,
   viewportBoxRef,
 }: {
@@ -40,6 +70,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   onSelectModule: (moduleId: number | null) => void
   onSelectPart: (partId: PartId) => void
   onHoverPart: (partId: PartId | null) => void
+  onCalloutMeta: (meta: CalloutMeta | null) => void
   calloutElRef: React.RefObject<HTMLDivElement | null>
   viewportBoxRef: React.RefObject<HTMLDivElement | null>
 }) {
@@ -47,6 +78,8 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   const onSelectModuleRef = useRef(onSelectModule)
   const onSelectPartRef = useRef(onSelectPart)
   const onHoverPartRef = useRef(onHoverPart)
+  const onCalloutMetaRef = useRef(onCalloutMeta)
+  const lastCalloutKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
     onSelectModuleRef.current = onSelectModule
@@ -61,11 +94,18 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   }, [onHoverPart])
 
   useEffect(() => {
+    onCalloutMetaRef.current = onCalloutMeta
+  }, [onCalloutMeta])
+
+  useEffect(() => {
     const el = containerRef.current
     if (!el) return
 
     const engine = new ViewportEngine()
     viewportRef.current = engine
+    if (import.meta.env.DEV) {
+      window.__VOLTTWIN_VIEWPORT__ = engine
+    }
     engine.mount(el)
     engine.setXRayOpacity(0.18)
 
@@ -86,7 +126,20 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       if (!callout || !box) return
       if (coords === null) {
         callout.style.opacity = '0'
+        if (lastCalloutKeyRef.current !== null) {
+          lastCalloutKeyRef.current = null
+          onCalloutMetaRef.current(null)
+        }
         return
+      }
+      if (lastCalloutKeyRef.current !== coords.partId) {
+        lastCalloutKeyRef.current = coords.partId
+        onCalloutMetaRef.current({
+          partId: coords.partId,
+          partName: coords.partName,
+          category: coords.category,
+          isLegacyPart: coords.isLegacyPart,
+        })
       }
       const w = box.clientWidth
       const h = box.clientHeight
@@ -103,6 +156,9 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       unsubCallout()
       engine.dispose()
       viewportRef.current = null
+      if (import.meta.env.DEV) {
+        window.__VOLTTWIN_VIEWPORT__ = null
+      }
     }
   }, [viewportRef, calloutElRef, viewportBoxRef])
 
@@ -122,9 +178,11 @@ export function CenterViewport({
   onSelectModule,
   onSelectPart,
   onDriveInput,
+  designOverlay,
 }: CenterViewportProps) {
   const [activeView, setActiveView] = useState<CameraPreset>('iso')
   const [hoveredPartId, setHoveredPartId] = useState<PartId | null>(null)
+  const [calloutMeta, setCalloutMeta] = useState<CalloutMeta | null>(null)
   const [throttleActive, setThrottleActive] = useState<boolean>(false)
   const [brakeActive, setBrakeActive] = useState<boolean>(false)
 
@@ -217,7 +275,7 @@ export function CenterViewport({
       ? frame.modules.find((m) => m.id === selectedModuleId)
       : undefined
 
-  const calloutPartId = hoveredPartId ?? selectedPartId
+  const calloutPartId = calloutMeta?.partId ?? hoveredPartId ?? selectedPartId
   const calloutPart =
     frame !== null ? frame.parts.find((p) => p.part_id === calloutPartId) : undefined
 
@@ -249,6 +307,7 @@ export function CenterViewport({
         onSelectModule={onSelectModule}
         onSelectPart={onSelectPart}
         onHoverPart={setHoveredPartId}
+        onCalloutMeta={setCalloutMeta}
         calloutElRef={calloutElRef}
         viewportBoxRef={viewportBoxRef}
       />
@@ -330,7 +389,7 @@ export function CenterViewport({
         </div>
       </div>
 
-      {calloutPart !== undefined && (
+      {(calloutPart !== undefined || calloutMeta !== null) && (
         <div
           ref={calloutElRef}
           className="pointer-events-none absolute top-0 left-0 z-10 border border-[#222933] bg-[#12161C] px-2.5 py-1 flex items-center gap-2 transition-opacity duration-75"
@@ -342,18 +401,23 @@ export function CenterViewport({
           />
           <div className="flex flex-col leading-tight">
             <span className="text-[10px] font-mono font-semibold uppercase tracking-wide text-[#E6EDF3] whitespace-nowrap">
-              {calloutPart.name}
+              {calloutPart !== undefined ? calloutPart.name : calloutMeta?.partName}
             </span>
             <span className="text-[9px] font-mono tabular-nums text-[#8B949E] whitespace-nowrap">
-              {calloutPart.status} | {calloutPart.temp_c.toFixed(1)}°C |{' '}
-              {calloutPart.health_pct.toFixed(0)}%
+              {calloutPart !== undefined
+                ? `${calloutPart.status} | ${calloutPart.temp_c.toFixed(1)}°C | ${calloutPart.health_pct.toFixed(0)}%`
+                : calloutMeta !== null
+                  ? `${CATEGORY_DISPLAY_LABELS[calloutMeta.category]} | CAD HARDWARE`
+                  : ''}
             </span>
           </div>
         </div>
       )}
 
       {selectedModule !== undefined && mode !== 'manual' && (
-        <div className="absolute bottom-3 left-3 z-10 w-56 border border-[#222933] bg-[#12161C] p-3 flex flex-col gap-2">
+        <div
+          className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 w-56 border border-[#222933] bg-[#12161C] p-3 flex flex-col gap-2`}
+        >
           <div className="flex items-center justify-between border-b border-[#222933] pb-1.5">
             <div className="flex flex-col">
               <span className="text-xs font-mono font-semibold text-[#E6EDF3]">
@@ -397,7 +461,9 @@ export function CenterViewport({
       )}
 
       {mode === 'manual' && (
-        <div className="absolute bottom-3 left-3 z-10 border border-[#222933] bg-[#12161C] px-3 py-2 flex items-center gap-2.5">
+        <div
+          className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 border border-[#222933] bg-[#12161C] px-3 py-2 flex items-center gap-2.5`}
+        >
           <div className="flex flex-col text-[10px] font-mono text-[#8B949E] pr-2 border-r border-[#222933]">
             <span className="text-[#E6EDF3] uppercase tracking-wider">LIVE DRIVE</span>
             <span>W / S KEYS</span>
@@ -434,6 +500,8 @@ export function CenterViewport({
           </button>
         </div>
       )}
+
+      {designOverlay}
     </section>
   )
 }

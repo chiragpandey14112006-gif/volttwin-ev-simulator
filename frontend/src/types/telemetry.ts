@@ -19,6 +19,59 @@ export type PartId =
   | 'suspension_struts'
   | 'tyres_hubs'
 
+export type DesignCategoryId =
+  | 'energy_charging'
+  | 'powertrain_drive'
+  | 'power_electronics'
+  | 'thermal_cabin'
+  | 'chassis_brakes'
+  | 'body_safety'
+
+export type DesignPartId =
+  | PartId
+  | 'ccs2_charge_port'
+  | 'reduction_gearbox'
+  | 'vcu_controller'
+  | 'hv_pdu_junction'
+  | 'aux_12v_battery'
+  | 'radiator_fan_module'
+  | 'battery_thermal_plate'
+  | 'abs_esp_module'
+  | 'body_safety_cage'
+  | 'underbody_skid_plate'
+  | 'eps_steering_rack'
+  | 'adas_tcu_suite'
+
+export type BodyStyle = 'micro_suv' | 'compact_suv' | 'midsize_suv'
+
+export interface VehicleProportions {
+  body_style: BodyStyle
+  length_mm: number
+  width_mm: number
+  height_mm: number
+  wheelbase_mm: number
+  ground_clearance_mm: number
+}
+
+export const LEGACY_PART_IDS: ReadonlySet<PartId> = new Set<PartId>([
+  'battery_pack',
+  'bms_controller',
+  'obc_charger',
+  'traction_inverter',
+  'dcdc_converter',
+  'hv_busbar_harness',
+  'pmsm_motor',
+  'cooling_loop',
+  'hvac_heat_pump',
+  'brake_system',
+  'suspension_struts',
+  'tyres_hubs',
+])
+
+export function isLegacyPartId(id: string): id is PartId {
+  return LEGACY_PART_IDS.has(id as PartId)
+}
+
 export type SubsystemGroup =
   | 'Energy Storage'
   | 'Power Electronics'

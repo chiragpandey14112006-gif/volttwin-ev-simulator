@@ -6,8 +6,10 @@ from typing import TypeGuard
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.websockets import WebSocketState
 from pydantic import ValidationError
 
+from app.api.design_routes import router as design_v2_router
 from app.api.schemas import (
     DesignApplyRequest,
     DesignApplyResponse,
@@ -133,6 +135,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(design_v2_router)
 
 
 def _build_route_points(
@@ -642,7 +646,7 @@ async def websocket_telemetry(websocket: WebSocket) -> None:
 
     async def send_telemetry() -> None:
         last_tick = time.perf_counter()
-        while True:
+        while websocket.client_state == WebSocketState.CONNECTED:
             now = time.perf_counter()
             wall_dt = min(max(now - last_tick, 0.0), 0.25)
             last_tick = now
@@ -652,7 +656,10 @@ async def websocket_telemetry(websocket: WebSocket) -> None:
             else:
                 payload = session.sim.to_telemetry_dict()
 
-            await websocket.send_json(payload)
+            try:
+                await websocket.send_json(payload)
+            except (WebSocketDisconnect, RuntimeError, ConnectionResetError, OSError):
+                break
             await asyncio.sleep(FIXED_DT_S)
 
     receiver_task = asyncio.create_task(receive_commands())
@@ -665,13 +672,18 @@ async def websocket_telemetry(websocket: WebSocket) -> None:
         )
         for task in pending:
             task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
         for task in done:
             exc = task.exception()
-            if exc is not None and not isinstance(exc, WebSocketDisconnect):
+            if exc is not None and not isinstance(
+                exc, (WebSocketDisconnect, RuntimeError, ConnectionResetError, OSError)
+            ):
                 raise exc
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError, ConnectionResetError, OSError):
         pass
     finally:
         ws_sessions.discard(session)
         receiver_task.cancel()
         sender_task.cancel()
+        await asyncio.gather(receiver_task, sender_task, return_exceptions=True)

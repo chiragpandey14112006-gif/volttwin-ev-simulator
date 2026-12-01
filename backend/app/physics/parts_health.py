@@ -13,6 +13,7 @@ from app.physics.environment import (
     compute_hvac_power_w,
     compute_moist_air_density,
 )
+from app.physics.profiles import BatteryChemistry, CELSIUS_TO_KELVIN_OFFSET
 
 PartId = Literal[
     "battery_pack",
@@ -242,6 +243,14 @@ PART_DEFINITIONS: tuple[PartDefinition, ...] = (
         specs=(
             PartSpecOption("dual_loop_liquid", "Dual-Loop Liquid Chiller", "Active 16 L/min liquid pump & chiller"),
             PartSpecOption(
+                "single_circuit_liquid",
+                "Single-Circuit Liquid Chiller",
+                "Shared 11 L/min liquid chiller (-22% thermal rejection vs dual-loop)",
+                cooling_mult=0.78,
+                wear_rate_mult=1.10,
+                cost_delta_usd=-220.0,
+            ),
+            PartSpecOption(
                 "air_cooled",
                 "Passive Air Cooling Only",
                 "-24 kg mass saving, 28% thermal rejection capacity",
@@ -286,6 +295,14 @@ PART_DEFINITIONS: tuple[PartDefinition, ...] = (
         max_safe_temp_c=190.0,
         specs=(
             PartSpecOption("cast_iron", "Cast-Iron Vented Discs", "Standard vented cast-iron discs & 12 mm pads"),
+            PartSpecOption(
+                "front_disc_rear_drum",
+                "Front Disc / Rear Drum",
+                "Ventilated front discs with sealed rear drums (-20% thermal capacity)",
+                thermal_cap_mult=0.80,
+                wear_rate_mult=1.20,
+                cost_delta_usd=-180.0,
+            ),
             PartSpecOption(
                 "carbon_ceramic",
                 "Carbon-Ceramic Rotors",
@@ -417,6 +434,8 @@ class SubsystemModifiers:
     hvac_power_w: float
     mass_delta_kg: float
     extra_drag_force_n: float
+    has_active_chiller: bool
+    battery_chemistry: BatteryChemistry
 
 
 class PartsHealthManager:
@@ -504,7 +523,13 @@ class PartsHealthManager:
     def get_part_faults(self) -> dict[PartId, bool]:
         return dict(self._faults)
 
-    def get_modifiers(self, env: EnvironmentConfig) -> SubsystemModifiers:
+    def get_modifiers(
+        self,
+        env: EnvironmentConfig,
+        *,
+        apply_mass_deltas: bool = True,
+        air_density_kg_m3: float | None = None,
+    ) -> SubsystemModifiers:
         pack_spec = PartDesignCatalog.resolve_spec("battery_pack", self._specs["battery_pack"])
         inv_spec = PartDesignCatalog.resolve_spec("traction_inverter", self._specs["traction_inverter"])
         mot_spec = PartDesignCatalog.resolve_spec("pmsm_motor", self._specs["pmsm_motor"])
@@ -513,8 +538,17 @@ class PartsHealthManager:
         tire_spec = PartDesignCatalog.resolve_spec("tyres_hubs", self._specs["tyres_hubs"])
         hvac_spec = PartDesignCatalog.resolve_spec("hvac_heat_pump", self._specs["hvac_heat_pump"])
 
-        rho_ratio = compute_moist_air_density(env.altitude_m, env.ambient_temp_c, env.humidity_pct) / 1.184
+        air_density = (
+            air_density_kg_m3
+            if air_density_kg_m3 is not None
+            else compute_moist_air_density(env.altitude_m, env.ambient_temp_c, env.humidity_pct)
+        )
+        rho_ratio = air_density / 1.184
         effective_cool_mult = cool_spec.cooling_mult * max(0.65, min(1.10, rho_ratio))
+        has_active_chiller = cool_spec.spec_id != "air_cooled"
+        battery_chemistry: BatteryChemistry = (
+            "nmc" if pack_spec.spec_id == "nmc_high_density" else "lfp"
+        )
 
         hvac_cop = 0.85 if self._faults["hvac_heat_pump"] else hvac_spec.hvac_cop
         hvac_w = compute_hvac_power_w(
@@ -530,7 +564,11 @@ class PartsHealthManager:
         mot_eff_delta = mot_spec.efficiency_delta - (0.06 if self._faults["pmsm_motor"] else 0.0)
         tire_crr_mult = tire_spec.crr_mult * (1.45 if self._faults["tyres_hubs"] else 1.0)
         tire_grip_mult = tire_spec.grip_mult * (0.75 if self._faults["tyres_hubs"] else 1.0)
-        mass_delta = pack_spec.mass_delta_kg + cool_spec.mass_delta_kg + brk_spec.mass_delta_kg
+        mass_delta = (
+            (pack_spec.mass_delta_kg + cool_spec.mass_delta_kg + brk_spec.mass_delta_kg)
+            if apply_mass_deltas
+            else 0.0
+        )
         extra_drag_n = 280.0 if self._faults["brake_system"] else 0.0
 
         return SubsystemModifiers(
@@ -543,6 +581,8 @@ class PartsHealthManager:
             hvac_power_w=hvac_w,
             mass_delta_kg=mass_delta,
             extra_drag_force_n=extra_drag_n,
+            has_active_chiller=has_active_chiller,
+            battery_chemistry=battery_chemistry,
         )
 
     def step(
@@ -556,6 +596,10 @@ class PartsHealthManager:
         faults: FaultFlags,
         pack_capacity_kwh: float,
         nominal_voltage_v: float,
+        air_density_kg_m3: float | None = None,
+        wind_speed_mps: float | None = None,
+        hvac_power_w: float | None = None,
+        effective_mu: float | None = None,
     ) -> None:
         """Advance coupled thermal, efficiency, and degradation physics for all 12 EV components."""
         self._faults["battery_pack"] = faults.hot_cell_mod04
@@ -563,30 +607,45 @@ class PartsHealthManager:
 
         t_amb = env.ambient_temp_c
         solar_soak_c = 0.004 * env.solar_load_wm2
-        rho_ratio = compute_moist_air_density(env.altitude_m, t_amb, env.humidity_pct) / 1.184
-        wind_mps = compute_effective_wind_mps(env.wind_speed_kmh, env.wind_heading_deg)
+        air_density = (
+            air_density_kg_m3
+            if air_density_kg_m3 is not None
+            else compute_moist_air_density(env.altitude_m, t_amb, env.humidity_pct)
+        )
+        rho_ratio = air_density / 1.184
+        wind_mps = (
+            wind_speed_mps
+            if wind_speed_mps is not None
+            else compute_effective_wind_mps(env.wind_speed_kmh, env.wind_heading_deg)
+        )
 
-        snap = battery.snapshot()
-        pack_i = snap.pack_current_a
+        pack_v = battery.pack_voltage_v
+        pack_i = battery.pack_current_a
         pack_i_abs = abs(pack_i)
         pack_ah = (pack_capacity_kwh * 1000.0) / max(nominal_voltage_v, 1.0)
         c_rate = pack_i_abs / max(pack_ah, 1.0)
 
-        mods_temp = np.array(snap.module_temps_c, dtype=np.float64)
+        mods_temp = battery.temps_k - CELSIUS_TO_KELVIN_OFFSET
         mean_pack_c = float(np.mean(mods_temp))
         max_pack_c = float(np.max(mods_temp))
-        cell_delta_c = float(max_pack_c - np.min(mods_temp))
-        mods_r0 = np.array(snap.module_resistances_mohm, dtype=np.float64)
-        mean_r0_mohm = float(np.mean(mods_r0))
+        cell_delta_c = max_pack_c - float(np.min(mods_temp))
+        mean_r0_mohm = float(np.mean(battery.module_resistances_ohm)) * 1000.0
 
         # 8. Cooling Loop
         cool_spec = PartDesignCatalog.resolve_spec("cooling_loop", self._specs["cooling_loop"])
         pump_fault = self._faults["cooling_loop"] or faults.coolant_pump_failure
         is_air_cooled = cool_spec.spec_id == "air_cooled"
+        is_single_circuit = cool_spec.spec_id == "single_circuit_liquid"
         pump_factor = 0.0 if is_air_cooled else (0.15 if pump_fault else 1.0)
-        flow_l_min = 0.0 if is_air_cooled else 16.0 * (0.15 if pump_fault else 1.0)
-        t_coolant_c = min(t_amb + solar_soak_c * 0.4, 34.0) + max(0.0, mean_pack_c - 28.0) * (
-            0.42 if (pump_fault or is_air_cooled) else 0.12
+        base_flow_l_min = 0.0 if is_air_cooled else (11.0 if is_single_circuit else 16.0)
+        flow_l_min = base_flow_l_min * (0.15 if pump_fault else 1.0)
+        base_sink_c = (
+            t_amb + solar_soak_c * 0.4
+            if (pump_fault or is_air_cooled)
+            else min(t_amb + solar_soak_c * 0.4, 34.0)
+        )
+        t_coolant_c = base_sink_c + max(0.0, mean_pack_c - 28.0) * (
+            0.42 if (pump_fault or is_air_cooled) else (0.16 if is_single_circuit else 0.12)
         )
         self._temps_c["cooling_loop"] = t_coolant_c
         pump_duty = 0.0 if is_air_cooled else min(100.0, (25.0 + max(0.0, max_pack_c - 26.0) * 3.8) / max(pump_factor, 0.15))
@@ -595,7 +654,8 @@ class PartsHealthManager:
         cool_wear = (0.15 if pump_fault else (0.008 if cool_stress > 45.0 else 0.0)) * cool_spec.wear_rate_mult
         self._wear_rate["cooling_loop"] = cool_wear
         self._health_pct["cooling_loop"] = max(25.0, self._health_pct["cooling_loop"] - cool_wear * dt_s)
-        self._eff_pct["cooling_loop"] = round(max(30.0, (28.0 if is_air_cooled else 95.0) * (0.35 if pump_fault else 1.0)), 1)
+        base_cool_eff = 28.0 if is_air_cooled else (86.0 if is_single_circuit else 95.0)
+        self._eff_pct["cooling_loop"] = round(max(30.0, base_cool_eff * (0.35 if pump_fault else 1.0)), 1)
         self._metrics["cooling_loop"] = {
             "flow_l_min": round(flow_l_min, 2),
             "coolant_temp_c": round(t_coolant_c, 2),
@@ -605,21 +665,25 @@ class PartsHealthManager:
 
         # 1. Battery Pack
         pack_spec = PartDesignCatalog.resolve_spec("battery_pack", self._specs["battery_pack"])
+        is_nmc = pack_spec.spec_id == "nmc_high_density"
         self._temps_c["battery_pack"] = max_pack_c + solar_soak_c * 0.12
+        pack_stress_temp_base = 30.0 if is_nmc else 32.0
+        pack_stress_temp_span = 22.0 if is_nmc else 28.0
         pack_stress = min(
             100.0,
             max(
-                max(0.0, max_pack_c - 32.0) / 28.0,
+                max(0.0, max_pack_c - pack_stress_temp_base) / pack_stress_temp_span,
                 max(0.0, 2.0 - t_amb) / 22.0,
                 cell_delta_c / 14.0,
                 c_rate / 3.2,
             ) * 100.0,
         )
         self._stress_pct["battery_pack"] = pack_stress
-        pack_wear = ((0.005 + 0.022 * (pack_stress / 100.0)) * pack_spec.wear_rate_mult) if (max_pack_c > 42.0 or c_rate > 2.0 or cell_delta_c > 4.0 or self._faults["battery_pack"]) else 0.0
+        pack_wear_temp = 38.0 if is_nmc else 42.0
+        pack_wear = ((0.005 + 0.022 * (pack_stress / 100.0)) * pack_spec.wear_rate_mult) if (max_pack_c > pack_wear_temp or c_rate > 2.0 or cell_delta_c > 4.0 or self._faults["battery_pack"]) else 0.0
         self._wear_rate["battery_pack"] = pack_wear
         self._health_pct["battery_pack"] = max(50.0, self._health_pct["battery_pack"] - pack_wear * dt_s)
-        p_elec = max(abs(snap.pack_voltage_v * pack_i), 1.0)
+        p_elec = max(abs(pack_v * pack_i), 1.0)
         q_loss_pack = (pack_i_abs ** 2) * (mean_r0_mohm * 16.0 / 1000.0)
         self._eff_pct["battery_pack"] = round(min(99.5, max(78.0, (p_elec / (p_elec + q_loss_pack)) * 100.0)), 2)
         self._metrics["battery_pack"] = {
@@ -694,7 +758,18 @@ class PartsHealthManager:
         hvac_spec = PartDesignCatalog.resolve_spec("hvac_heat_pump", self._specs["hvac_heat_pump"])
         dcdc_fault = self._faults["dcdc_converter"]
         hvac_cop_eff = 0.85 if self._faults["hvac_heat_pump"] else hvac_spec.hvac_cop
-        hvac_w = compute_hvac_power_w(t_amb, env.humidity_pct, env.hvac_setpoint_c, env.solar_load_wm2, env.hvac_mode, hvac_cop_eff)
+        hvac_w = (
+            hvac_power_w
+            if hvac_power_w is not None
+            else compute_hvac_power_w(
+                t_amb,
+                env.humidity_pct,
+                env.hvac_setpoint_c,
+                env.solar_load_wm2,
+                env.hvac_mode,
+                hvac_cop_eff,
+            )
+        )
         lv_load_w = 650.0 + 0.18 * hvac_w + (350.0 if dcdc_fault else 0.0)
         dcdc_eff = min(0.97, max(0.76, (0.935 + dcdc_spec.efficiency_delta) - (0.14 if dcdc_fault else 0.0)))
         dcdc_loss_w = lv_load_w * ((1.0 / dcdc_eff) - 1.0)
@@ -818,22 +893,42 @@ class PartsHealthManager:
         tread_wear = 0.000018 * speed_mps * (1.0 + road_spec.roughness_index * 2.2) * (1.6 if tire_fault else 1.0) * tire_spec.wear_rate_mult
         self._tread_mm = max(1.6, self._tread_mm - tread_wear * dt_s)
         self._wear_rate["tyres_hubs"] = round(tread_wear * 100.0, 5)
-        effective_mu = compute_effective_friction_mu(env.road_surface, env.precipitation_mmh, tire_spec.grip_mult * (0.75 if tire_fault else 1.0))
-        self._stress_pct["tyres_hubs"] = min(100.0, max(75.0 if tire_fault else 0.0, max(0.0, self._temps_c["tyres_hubs"] - 42.0) / 45.0 * 100.0, max(0.0, 0.75 - effective_mu) * 140.0))
+        tire_eff_mu = (
+            effective_mu
+            if effective_mu is not None
+            else compute_effective_friction_mu(
+                env.road_surface,
+                env.precipitation_mmh,
+                tire_spec.grip_mult * (0.75 if tire_fault else 1.0),
+            )
+        )
+        self._stress_pct["tyres_hubs"] = min(100.0, max(75.0 if tire_fault else 0.0, max(0.0, self._temps_c["tyres_hubs"] - 42.0) / 45.0 * 100.0, max(0.0, 0.75 - tire_eff_mu) * 140.0))
         self._health_pct["tyres_hubs"] = max(25.0, ((self._tread_mm - 1.6) / 6.4) * 100.0 - (14.0 if tire_fault else 0.0))
         self._eff_pct["tyres_hubs"] = round(min(98.5, max(82.0, 96.5 - (roll_loss_w / 4000.0) * 5.0)), 1)
         self._metrics["tyres_hubs"] = {
             "tire_temp_c": round(self._temps_c["tyres_hubs"], 2),
             "tread_mm": round(self._tread_mm, 3),
-            "effective_mu": round(effective_mu, 2),
+            "effective_mu": round(tire_eff_mu, 2),
             "rolling_loss_kw": round(roll_loss_w / 1000.0, 2),
         }
 
+    def _effective_max_safe_temp_c(self, part_def: PartDefinition) -> float:
+        pid = part_def.part_id
+        if pid == "battery_pack" and self._specs[pid] == "nmc_high_density":
+            return 47.0
+        if pid == "brake_system":
+            if self._specs[pid] == "front_disc_rear_drum":
+                return 175.0
+            if self._specs[pid] == "carbon_ceramic":
+                return 240.0
+        return part_def.max_safe_temp_c
+
     def _dtc_codes_for_part(self, part_def: PartDefinition, max_mod_temp_c: float) -> list[str]:
         pid = part_def.part_id
+        max_safe_temp_c = self._effective_max_safe_temp_c(part_def)
         status = _classify_status(self._health_pct[pid], self._stress_pct[pid], self._faults[pid])
         codes: list[str] = []
-        if self._faults[pid] or status == "CRITICAL" or self._temps_c[pid] >= part_def.max_safe_temp_c:
+        if self._faults[pid] or status == "CRITICAL" or self._temps_c[pid] >= max_safe_temp_c:
             codes.append(part_def.dtc_alert)
         if pid == "battery_pack" and max_mod_temp_c >= 50.0 and "P0A80 Battery Cell Imbalance" not in codes:
             codes.append("P0A80 Battery Cell Imbalance")
@@ -883,6 +978,7 @@ class PartsHealthManager:
 
     def serialize_part_detail(self, part_id: PartId, max_mod_temp_c: float = 25.0) -> dict[str, object]:
         part_def = PART_DEF_MAP[part_id]
+        max_safe_temp_c = self._effective_max_safe_temp_c(part_def)
         parts = self.serialize_parts(max_mod_temp_c)
         snapshot = next(p for p in parts if p["part_id"] == part_id)
         spec_obj = PartDesignCatalog.resolve_spec(part_id, self._specs[part_id])
@@ -894,7 +990,7 @@ class PartsHealthManager:
         return {
             **snapshot,
             "operating_limits": {
-                "max_safe_temp_c": part_def.max_safe_temp_c,
+                "max_safe_temp_c": max_safe_temp_c,
                 "min_healthy_soh_pct": 80.0,
             },
             "active_spec_label": spec_obj.label,
@@ -904,15 +1000,16 @@ class PartsHealthManager:
 
     def inspect_part(self, part_id: PartId, max_mod_temp_c: float = 25.0) -> dict[str, object]:
         part_def = PART_DEF_MAP[part_id]
+        max_safe_temp_c = self._effective_max_safe_temp_c(part_def)
         detail = self.serialize_part_detail(part_id, max_mod_temp_c)
         temp_c = float(self._temps_c[part_id])
         health_pct = float(self._health_pct[part_id])
         checks = [
             {
                 "check": "Thermal Envelope",
-                "status": "FAIL" if temp_c >= part_def.max_safe_temp_c else ("WARN" if temp_c >= part_def.max_safe_temp_c * 0.85 else "PASS"),
+                "status": "FAIL" if temp_c >= max_safe_temp_c else ("WARN" if temp_c >= max_safe_temp_c * 0.85 else "PASS"),
                 "measured": f"{temp_c:.1f} C",
-                "limit": f"< {part_def.max_safe_temp_c:.1f} C",
+                "limit": f"< {max_safe_temp_c:.1f} C",
             },
             {
                 "check": "State of Health (SoH)",

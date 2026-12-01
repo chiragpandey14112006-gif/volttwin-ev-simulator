@@ -132,6 +132,8 @@ export interface DesignV2SimulatorProfile {
   peak_power_kw: number
   peak_torque_nm: number
   soc_pct: number
+  wheel_radius_m?: number
+  battery_chemistry?: 'lfp' | 'nmc'
 }
 
 export interface DesignV2StateResponse {
@@ -142,6 +144,7 @@ export interface DesignV2StateResponse {
   vehicle_specs: DesignV2VehicleSpecs
   proportions: VehicleProportions
   simulator_profile: DesignV2SimulatorProfile
+  applied_legacy_specs?: Record<string, string>
 }
 
 export interface DesignV2ApplyResponse {

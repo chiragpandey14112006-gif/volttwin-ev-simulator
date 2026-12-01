@@ -2,7 +2,7 @@ export { DesignLeftBuilderPanel } from './DesignLeftBuilderPanel'
 export { DesignRightScorecardPanel } from './DesignRightScorecardPanel'
 export { DesignTestReportModal } from './DesignTestReportModal'
 export { DesignViewportOverlay } from './DesignViewportOverlay'
-export { useDesignStudioV2 } from './useDesignStudioV2'
+export { useDesignStudioV2, type DesignV2SyncMeta } from './useDesignStudioV2'
 export type {
   BenchmarkStatus,
   DesignV2ApplyResponse,

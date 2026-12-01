@@ -20,7 +20,7 @@ import type {
   VehiclePresetId,
 } from '../types/telemetry'
 
-const DEFAULT_WS_URL = 'ws://localhost:8000/ws/telemetry'
+const DEFAULT_WS_ORIGIN = 'ws://localhost:8000'
 const MAX_HISTORY_POINTS = 150
 const MAX_PART_TEMP_HISTORY = 64
 const MAX_EVENT_LOG_ENTRIES = 40
@@ -28,7 +28,47 @@ const UI_FLUSH_INTERVAL_MS = 55
 
 function getWsUrl(): string {
   const configured = import.meta.env.VITE_WS_URL
-  return typeof configured === 'string' && configured.length > 0 ? configured : DEFAULT_WS_URL
+  const base =
+    typeof configured === 'string' && configured.trim().length > 0
+      ? configured.trim().replace(/\/+$/, '')
+      : DEFAULT_WS_ORIGIN
+  return base.endsWith('/ws/telemetry') ? base : `${base}/ws/telemetry`
+}
+
+class CircularBuffer<T> {
+  private readonly items: Array<T | undefined>
+  private head = 0
+  private count = 0
+  readonly capacity: number
+
+  constructor(capacity: number) {
+    this.capacity = Math.max(1, capacity)
+    this.items = new Array<T | undefined>(this.capacity)
+  }
+
+  push(value: T): void {
+    this.items[this.head] = value
+    this.head = (this.head + 1) % this.capacity
+    if (this.count < this.capacity) {
+      this.count += 1
+    }
+  }
+
+  clear(): void {
+    this.items.fill(undefined)
+    this.head = 0
+    this.count = 0
+  }
+
+  toArray(): T[] {
+    if (this.count === 0) return []
+    const out = new Array<T>(this.count)
+    const start = this.count < this.capacity ? 0 : this.head
+    for (let i = 0; i < this.count; i++) {
+      out[i] = this.items[(start + i) % this.capacity] as T
+    }
+    return out
+  }
 }
 
 function isTelemetryFrame(value: unknown): value is TelemetryFrame {
@@ -86,10 +126,12 @@ export interface VoltTwinCommands {
   repairAllParts: () => void
   toggleFault: (fault: FaultName, enabled?: boolean) => void
   updateCustomParams: (params: Partial<CustomVehicleParams>) => void
+  syncPartHistory: (partId: PartId) => void
 }
 
 export interface UseVoltTwinSocketResult {
   status: ConnectionStatus
+  sessionId: string | null
   latestFrame: TelemetryFrame | null
   history: readonly TelemetryHistoryPoint[]
   partTempHistory: Partial<Record<PartId, number[]>>
@@ -98,10 +140,20 @@ export interface UseVoltTwinSocketResult {
   commands: VoltTwinCommands
 }
 
+export interface UseVoltTwinSocketOptions {
+  activePartId?: PartId
+  trackPartHistory?: boolean
+}
+
 export function useVoltTwinSocket(
   viewportRef: React.RefObject<ViewportEngine | null>,
+  options?: UseVoltTwinSocketOptions,
 ): UseVoltTwinSocketResult {
+  const activePartId = options?.activePartId
+  const trackPartHistory = options?.trackPartHistory ?? true
+
   const [status, setStatus] = useState<ConnectionStatus>('RECONNECTING')
+  const [sessionId, setSessionId] = useState<string | null>(null)
   const [latestFrame, setLatestFrame] = useState<TelemetryFrame | null>(null)
   const [history, setHistory] = useState<TelemetryHistoryPoint[]>([])
   const [partTempHistory, setPartTempHistory] = useState<Partial<Record<PartId, number[]>>>({})
@@ -109,17 +161,46 @@ export function useVoltTwinSocket(
   const [eventLog, setEventLog] = useState<EventLogEntry[]>([])
 
   const socketRef = useRef<WebSocket | null>(null)
-  const historyRef = useRef<TelemetryHistoryPoint[]>([])
-  const partTempHistoryRef = useRef<Partial<Record<PartId, number[]>>>({})
+  const sessionIdRef = useRef<string | null>(null)
+  const historyRingRef = useRef<CircularBuffer<TelemetryHistoryPoint>>(
+    new CircularBuffer<TelemetryHistoryPoint>(MAX_HISTORY_POINTS),
+  )
+  const partTempRingsRef = useRef<Partial<Record<PartId, CircularBuffer<number>>>>({})
   const prevPartStatusRef = useRef<Partial<Record<PartId, PartStatus>>>({})
   const eventLogRef = useRef<EventLogEntry[]>([])
+  const eventLogDirtyRef = useRef<boolean>(false)
   const nextEventIdRef = useRef<number>(1)
   const lastUiFlushMsRef = useRef<number>(0)
-  const prevTimestampRef = useRef<number | null>(null)
+  const lastTelemetryTimestampRef = useRef<number | null>(null)
   const prevSpeedMpsRef = useRef<number>(0)
   const distanceMRef = useRef<number>(0)
   const prevFaultsRef = useRef<Set<string>>(new Set())
   const prevRiskTierRef = useRef<'nominal' | 'warn' | 'critical'>('nominal')
+  const activePartIdRef = useRef<PartId | undefined>(activePartId)
+  const trackPartHistoryRef = useRef<boolean>(trackPartHistory)
+
+  const snapshotSelectedPartHistory = useCallback(
+    (targetPartId: PartId | undefined): Partial<Record<PartId, number[]>> => {
+      if (targetPartId !== undefined) {
+        const ring = partTempRingsRef.current[targetPartId]
+        return ring ? { [targetPartId]: ring.toArray() } : {}
+      }
+      const out: Partial<Record<PartId, number[]>> = {}
+      for (const pid of Object.keys(partTempRingsRef.current) as PartId[]) {
+        const ring = partTempRingsRef.current[pid]
+        if (ring) {
+          out[pid] = ring.toArray()
+        }
+      }
+      return out
+    },
+    [],
+  )
+
+  useEffect(() => {
+    activePartIdRef.current = activePartId
+    trackPartHistoryRef.current = trackPartHistory
+  }, [activePartId, trackPartHistory])
 
   const appendEvent = useCallback(
     (timestampS: number, severity: EventSeverity, source: string, message: string) => {
@@ -135,6 +216,7 @@ export function useVoltTwinSocket(
         next.length = MAX_EVENT_LOG_ENTRIES
       }
       eventLogRef.current = next
+      eventLogDirtyRef.current = true
     },
     [],
   )
@@ -159,11 +241,12 @@ export function useVoltTwinSocket(
         attempt = 0
         setStatus('LIVE')
         appendEvent(
-          prevTimestampRef.current ?? 0,
+          lastTelemetryTimestampRef.current ?? 0,
           'nominal',
           'LINK',
           'WebSocket telemetry stream synchronized (20 Hz)',
         )
+        eventLogDirtyRef.current = false
         setEventLog([...eventLogRef.current])
       }
 
@@ -177,52 +260,61 @@ export function useVoltTwinSocket(
         }
         if (!isTelemetryFrame(parsed)) return
 
+        if (typeof parsed.session_id === 'string' && parsed.session_id.length > 0) {
+          if (sessionIdRef.current !== parsed.session_id) {
+            sessionIdRef.current = parsed.session_id
+            setSessionId(parsed.session_id)
+          }
+        }
+
         viewportRef.current?.updateTelemetry(parsed)
 
-        const prevTs = prevTimestampRef.current
+        const lastTs = lastTelemetryTimestampRef.current
         const curSpeedMps = parsed.speed_kmh / 3.6
-        if (prevTs !== null) {
-          if (parsed.timestamp < prevTs - 0.01) {
-            distanceMRef.current = 0
-            historyRef.current = []
-            partTempHistoryRef.current = {}
-            prevPartStatusRef.current = {}
-          } else {
-            const dt = parsed.timestamp - prevTs
-            if (dt > 0 && dt < 2.0) {
-              distanceMRef.current += 0.5 * (prevSpeedMpsRef.current + curSpeedMps) * dt
+        const isReset = lastTs !== null && parsed.timestamp < lastTs - 0.01
+        const isAdvancing = lastTs === null || isReset || parsed.timestamp > lastTs
+
+        if (isReset) {
+          distanceMRef.current = 0
+          historyRingRef.current.clear()
+          for (const pid of Object.keys(partTempRingsRef.current) as PartId[]) {
+            partTempRingsRef.current[pid]?.clear()
+          }
+          prevPartStatusRef.current = {}
+        } else if (lastTs !== null && isAdvancing) {
+          const dt = parsed.timestamp - lastTs
+          if (dt > 0 && dt < 2.0) {
+            distanceMRef.current += 0.5 * (prevSpeedMpsRef.current + curSpeedMps) * dt
+          }
+        }
+
+        const buf = historyRingRef.current
+        const partRings = partTempRingsRef.current
+
+        if (isAdvancing) {
+          lastTelemetryTimestampRef.current = parsed.timestamp
+          prevSpeedMpsRef.current = curSpeedMps
+
+          buf.push({
+            timestamp: parsed.timestamp,
+            pack_voltage_v: parsed.pack_voltage_v,
+            pack_current_a: parsed.pack_current_a,
+            motor_power_kw: parsed.motor_power_kw,
+            regen_power_kw: parsed.regen_power_kw,
+            thermal_risk_score: parsed.thermal_risk_score,
+          })
+
+          for (const part of parsed.parts) {
+            let ring = partRings[part.part_id]
+            if (!ring) {
+              ring = new CircularBuffer<number>(MAX_PART_TEMP_HISTORY)
+              partRings[part.part_id] = ring
             }
+            ring.push(part.temp_c)
           }
         }
-        prevTimestampRef.current = parsed.timestamp
-        prevSpeedMpsRef.current = curSpeedMps
 
-        const point: TelemetryHistoryPoint = {
-          timestamp: parsed.timestamp,
-          pack_voltage_v: parsed.pack_voltage_v,
-          pack_current_a: parsed.pack_current_a,
-          motor_power_kw: parsed.motor_power_kw,
-          regen_power_kw: parsed.regen_power_kw,
-          thermal_risk_score: parsed.thermal_risk_score,
-        }
-        const buf = historyRef.current
-        if (buf.length >= MAX_HISTORY_POINTS) {
-          buf.shift()
-        }
-        buf.push(point)
-
-        const partHist = partTempHistoryRef.current
         for (const part of parsed.parts) {
-          let series = partHist[part.part_id]
-          if (!series) {
-            series = []
-            partHist[part.part_id] = series
-          }
-          if (series.length >= MAX_PART_TEMP_HISTORY) {
-            series.shift()
-          }
-          series.push(part.temp_c)
-
           const prevStatus = prevPartStatusRef.current[part.part_id]
           if (
             prevStatus !== part.status &&
@@ -284,17 +376,17 @@ export function useVoltTwinSocket(
         if (nowMs - lastUiFlushMsRef.current >= UI_FLUSH_INTERVAL_MS) {
           lastUiFlushMsRef.current = nowMs
           setLatestFrame(parsed)
-          setHistory([...buf])
-          const nextPartHist: Partial<Record<PartId, number[]>> = {}
-          for (const part of parsed.parts) {
-            const series = partTempHistoryRef.current[part.part_id]
-            if (series) {
-              nextPartHist[part.part_id] = [...series]
+          if (isAdvancing) {
+            setHistory(buf.toArray())
+            if (trackPartHistoryRef.current) {
+              setPartTempHistory(snapshotSelectedPartHistory(activePartIdRef.current))
             }
+            setDistanceM(distanceMRef.current)
           }
-          setPartTempHistory(nextPartHist)
-          setDistanceM(distanceMRef.current)
-          setEventLog([...eventLogRef.current])
+          if (eventLogDirtyRef.current) {
+            eventLogDirtyRef.current = false
+            setEventLog([...eventLogRef.current])
+          }
         }
       }
 
@@ -324,7 +416,7 @@ export function useVoltTwinSocket(
         socketRef.current = null
       }
     }
-  }, [appendEvent, viewportRef])
+  }, [appendEvent, snapshotSelectedPartHistory, viewportRef])
 
   const sendCommand = useCallback((payload: Record<string, unknown>) => {
     const ws = socketRef.current
@@ -343,10 +435,12 @@ export function useVoltTwinSocket(
       },
       reset: () => {
         distanceMRef.current = 0
-        historyRef.current = []
-        partTempHistoryRef.current = {}
+        historyRingRef.current.clear()
+        for (const pid of Object.keys(partTempRingsRef.current) as PartId[]) {
+          partTempRingsRef.current[pid]?.clear()
+        }
         prevPartStatusRef.current = {}
-        prevTimestampRef.current = 0
+        lastTelemetryTimestampRef.current = null
         prevSpeedMpsRef.current = 0
         prevFaultsRef.current = new Set()
         prevRiskTierRef.current = 'nominal'
@@ -366,9 +460,13 @@ export function useVoltTwinSocket(
       },
       setPreset: (profileId) => {
         distanceMRef.current = 0
-        historyRef.current = []
-        partTempHistoryRef.current = {}
+        historyRingRef.current.clear()
+        for (const pid of Object.keys(partTempRingsRef.current) as PartId[]) {
+          partTempRingsRef.current[pid]?.clear()
+        }
         prevPartStatusRef.current = {}
+        lastTelemetryTimestampRef.current = null
+        prevSpeedMpsRef.current = 0
         setDistanceM(0)
         setHistory([])
         setPartTempHistory({})
@@ -414,12 +512,16 @@ export function useVoltTwinSocket(
       updateCustomParams: (params) => {
         sendCommand({ type: 'update_custom_params', params })
       },
+      syncPartHistory: (partId) => {
+        setPartTempHistory(snapshotSelectedPartHistory(partId))
+      },
     }),
-    [sendCommand],
+    [sendCommand, snapshotSelectedPartHistory],
   )
 
   return {
     status,
+    sessionId,
     latestFrame,
     history,
     partTempHistory,

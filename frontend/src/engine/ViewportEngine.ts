@@ -37,6 +37,8 @@ export type CalloutCoordsCallback = (
   coords: {
     x: number
     y: number
+    width: number
+    height: number
     partId: DesignPartId
     partName: string
     category: DesignCategoryId
@@ -160,9 +162,18 @@ export class ViewportEngine {
   private raycaster = new THREE.Raycaster()
   private pointerNdc = new THREE.Vector2()
   private pointerDownPos = new THREE.Vector2()
+  private pointerDirty = false
+  private pendingPointerClientX = 0
+  private pendingPointerClientY = 0
+  private domRectLeft = 0
+  private domRectTop = 0
+  private domRectWidth = 1
+  private domRectHeight = 1
+  private domRectDirty = true
 
   private resizeObserver: ResizeObserver | null = null
   private rafId: number | null = null
+  private isPageHidden = false
   private lastFrameMs = 0
   private simClockS = 0
   private flowPhase = 0
@@ -170,6 +181,11 @@ export class ViewportEngine {
 
   private width = 1
   private height = 1
+  private cachedPartIds: DesignPartId[] = []
+  private visualsDirty = true
+  private animatedPartIds: DesignPartId[] = []
+  private hasAnimatedModulePulse = false
+  private lastCalloutEmitKey = ''
 
   private targetTempsC = new Float32Array(NUM_BATTERY_MODULES).fill(25.0)
   private displayedTempsC = new Float32Array(NUM_BATTERY_MODULES).fill(25.0)
@@ -199,6 +215,7 @@ export class ViewportEngine {
 
   private selectedModuleId: number | null = null
   private selectedPartId: DesignPartId | null = 'battery_pack'
+  private calloutPinnedPartId: DesignPartId | null = null
   private hoveredPartId: DesignPartId | null = null
   private isolatedPartId: DesignPartId | null = null
   private xRayOpacity = 0.18
@@ -235,6 +252,9 @@ export class ViewportEngine {
   private readonly onPointerDownBound = (e: PointerEvent) => this.handlePointerDown(e)
   private readonly onPointerUpBound = (e: PointerEvent) => this.handlePointerUp(e)
   private readonly onPointerMoveBound = (e: PointerEvent) => this.handlePointerMove(e)
+  private readonly onPointerLeaveBound = () => this.handlePointerLeave()
+  private readonly onVisibilityChangeBound = () => this.handleVisibilityChange()
+  private readonly tickBound = (nowMs: number) => this.handleAnimationFrame(nowMs)
 
   constructor() {
     this.scene = new THREE.Scene()
@@ -253,7 +273,9 @@ export class ViewportEngine {
     this.setupEnvironmentCues()
 
     this.rig = buildVehicleDigitalTwin()
+    this.cachedPartIds = Object.keys(this.rig.parts) as DesignPartId[]
     this.scene.add(this.rig.root)
+    this.visualsDirty = true
     this.refreshPartVisuals()
   }
 
@@ -366,6 +388,11 @@ export class ViewportEngine {
     const rect = container.getBoundingClientRect()
     this.width = Math.max(1, Math.floor(rect.width))
     this.height = Math.max(1, Math.floor(rect.height))
+    this.domRectLeft = rect.left
+    this.domRectTop = rect.top
+    this.domRectWidth = Math.max(1, rect.width)
+    this.domRectHeight = Math.max(1, rect.height)
+    this.domRectDirty = false
     renderer.setSize(this.width, this.height)
     this.camera.aspect = this.width / this.height
     this.camera.updateProjectionMatrix()
@@ -389,10 +416,13 @@ export class ViewportEngine {
     renderer.domElement.addEventListener('pointerdown', this.onPointerDownBound)
     renderer.domElement.addEventListener('pointerup', this.onPointerUpBound)
     renderer.domElement.addEventListener('pointermove', this.onPointerMoveBound)
+    renderer.domElement.addEventListener('pointerleave', this.onPointerLeaveBound)
+    document.addEventListener('visibilitychange', this.onVisibilityChangeBound)
 
     this.resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0]
       if (!entry) return
+      this.domRectDirty = true
       const nextW = Math.max(1, Math.floor(entry.contentRect.width))
       const nextH = Math.max(1, Math.floor(entry.contentRect.height))
       if (nextW === this.width && nextH === this.height) return
@@ -404,14 +434,36 @@ export class ViewportEngine {
     })
     this.resizeObserver.observe(container)
 
-    this.lastFrameMs = performance.now()
-    const tick = (nowMs: number) => {
-      this.rafId = requestAnimationFrame(tick)
-      const dt = Math.min(Math.max((nowMs - this.lastFrameMs) / 1000, 0.001), 0.1)
-      this.lastFrameMs = nowMs
-      this.renderFrame(dt)
+    this.isPageHidden = document.visibilityState === 'hidden'
+    if (!this.isPageHidden) {
+      this.lastFrameMs = performance.now()
+      this.rafId = requestAnimationFrame(this.tickBound)
     }
-    this.rafId = requestAnimationFrame(tick)
+  }
+
+  private handleAnimationFrame(nowMs: number): void {
+    if (this.isPageHidden || this.renderer === null) {
+      this.rafId = null
+      return
+    }
+    this.rafId = requestAnimationFrame(this.tickBound)
+    const dt = Math.min(Math.max((nowMs - this.lastFrameMs) / 1000, 0.001), 0.1)
+    this.lastFrameMs = nowMs
+    this.renderFrame(dt)
+  }
+
+  private handleVisibilityChange(): void {
+    const hidden = document.visibilityState === 'hidden'
+    this.isPageHidden = hidden
+    if (hidden) {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId)
+        this.rafId = null
+      }
+    } else if (this.renderer !== null && this.rafId === null) {
+      this.lastFrameMs = performance.now()
+      this.rafId = requestAnimationFrame(this.tickBound)
+    }
   }
 
   updateTelemetry(frame: TelemetryFrame): void {
@@ -440,6 +492,7 @@ export class ViewportEngine {
     }
 
     this.syncSpecVisuals()
+    this.visualsDirty = true
 
     const tintSpec = SURFACE_GRID_TINT[frame.environment.road_surface]
     if (this.gridMaterial.uniforms.uSurfaceTint) {
@@ -486,8 +539,11 @@ export class ViewportEngine {
 
     const coolSpec = this.partSpecs.cooling_loop ?? 'dual_loop_liquid'
     const showLiquid = coolSpec !== 'air_cooled'
+    const coolingVisible =
+      (this.isolatedPartId === null || this.isolatedPartId === 'cooling_loop') &&
+      this.partVisibilityOverrides.get('cooling_loop') !== false
     for (const obj of hooks.coolingLiquidObjects) {
-      obj.visible = showLiquid
+      obj.visible = showLiquid && coolingVisible
     }
     hooks.coolingBodyMat.color.setHex(showLiquid ? 0x1f3644 : 0x475569)
 
@@ -557,6 +613,7 @@ export class ViewportEngine {
         mat.uniforms.uHealthMode.value = mode === 'health' ? 1.0 : 0.0
       }
     }
+    this.visualsDirty = true
     this.refreshPartVisuals()
   }
 
@@ -568,11 +625,12 @@ export class ViewportEngine {
   setIsolatedPart(partId: DesignPartId | null): void {
     this.isolatedPartId = partId
     this.applyShellOpacity()
+    this.visualsDirty = true
     this.refreshPartVisuals()
   }
 
-  setVehicleProportions(proportions: VehicleProportions): void {
-    this.targetProportions = { ...proportions }
+  setVehicleProportions(proportions: VehicleProportions | null): void {
+    this.targetProportions = proportions ? { ...proportions } : { ...DEFAULT_PROPORTIONS }
     this.proportionsDirty = true
   }
 
@@ -589,6 +647,7 @@ export class ViewportEngine {
     if (autoFocus ?? this.designAutoFocus) {
       this.focusCameraOnPart(typedId)
     }
+    this.visualsDirty = true
     this.refreshPartVisuals()
   }
 
@@ -599,6 +658,7 @@ export class ViewportEngine {
       const normalized = CATEGORY_ALIASES[categoryId.trim().toLowerCase()] ?? null
       this.focusedCategory = normalized
     }
+    this.visualsDirty = true
     this.refreshPartVisuals()
   }
 
@@ -610,6 +670,7 @@ export class ViewportEngine {
     }
     if (!(partId in this.rig.parts)) return
     this.partVisibilityOverrides.set(partId as DesignPartId, visible)
+    this.visualsDirty = true
     this.refreshPartVisuals()
   }
 
@@ -671,13 +732,34 @@ export class ViewportEngine {
     this.setSelectedPart(partId, false)
   }
 
-  private focusCameraOnPart(partId: DesignPartId): void {
+  dismissCallout(): void {
+    this.calloutPinnedPartId = null
+    this.emitCalloutPosition()
+  }
+
+  private computePartWorldAnchor(
+    partId: DesignPartId,
+    out: THREE.Vector3,
+    useTargetExplode = false,
+  ): THREE.Vector3 {
     const binding = this.rig.parts[partId]
-    const firstEntry = binding.movableEntries[0]
-    const focusPoint = firstEntry ? firstEntry.obj.position.clone() : binding.anchorLocal.clone()
-    if (focusPoint.lengthSq() < 0.001) {
-      focusPoint.copy(binding.anchorLocal)
+    const entry = binding.movableEntries[0]
+    if (!entry) {
+      return out.copy(binding.anchorLocal)
     }
+    if (useTargetExplode) {
+      this.tmpLerpVec.lerpVectors(
+        entry.assembledPosition,
+        entry.explodedPosition,
+        this.targetExplodeFactor,
+      )
+      return out.copy(binding.anchorLocal).add(this.tmpLerpVec).sub(entry.baseAssembledPosition)
+    }
+    return out.copy(binding.anchorLocal).add(entry.obj.position).sub(entry.baseAssembledPosition)
+  }
+
+  private focusCameraOnPart(partId: DesignPartId): void {
+    const focusPoint = this.computePartWorldAnchor(partId, new THREE.Vector3(), true)
     this.controlsTargetGoal.copy(focusPoint)
     if (this.controls) {
       const offset = this.camera.position.clone().sub(this.controls.target)
@@ -709,9 +791,11 @@ export class ViewportEngine {
 
   private setSelectedPart(partId: DesignPartId | null, notify = true): void {
     this.selectedPartId = partId
+    this.calloutPinnedPartId = partId
     if (partId !== null) {
       this.focusCameraOnPart(partId)
     }
+    this.visualsDirty = true
     this.refreshPartVisuals()
     if (notify) {
       for (const cb of this.designPartSelectCallbacks) {
@@ -726,17 +810,12 @@ export class ViewportEngine {
     }
   }
 
-  private refreshPartVisuals(): void {
-    const isolating = this.isolatedPartId !== null
-    const inHealthMode = this.displayMode === 'health'
+  private refreshModuleVisuals(
+    isolating: boolean,
+    swapActive: boolean,
+    swapEnvelope: number,
+  ): void {
     const packStatus = this.partStatuses.battery_pack ?? 'NOMINAL'
-    const swapActive =
-      this.swapHighlightPartId !== null && this.swapHighlightRemainingS > 0.0
-    const swapEnvelope = swapActive
-      ? Math.sin((1.0 - this.swapHighlightRemainingS / SWAP_HIGHLIGHT_DURATION_S) * Math.PI) *
-        (0.7 + 0.3 * Math.cos((SWAP_HIGHLIGHT_DURATION_S - this.swapHighlightRemainingS) * 24.0))
-      : 0.0
-
     const packVisible = this.partVisibilityOverrides.get('battery_pack') !== false
     const packCategoryDimmed =
       this.focusedCategory !== null && this.focusedCategory !== 'energy_charging'
@@ -755,176 +834,272 @@ export class ViewportEngine {
         mat.uniforms.uSelected.value = packSwapPulse ? Math.min(1.0, swapEnvelope * 1.4) : 0.0
       }
     }
-    for (const modEdge of this.rig.moduleHighlightEdges) {
-      modEdge.visible = packVisible
+    for (let i = 0; i < this.rig.moduleHighlightEdges.length; i++) {
+      const modEdge = this.rig.moduleHighlightEdges[i]
+      modEdge.visible = packVisible && (!isolating || this.isolatedPartId === 'battery_pack')
       if (modEdge.material instanceof THREE.LineBasicMaterial) {
+        const isModSelected = this.selectedModuleId === i
         if (packSwapPulse) {
           modEdge.material.color.setHex(0x38bdf8)
           modEdge.material.opacity = 0.4 + 0.6 * swapEnvelope
         } else if (packCategoryDimmed) {
+          modEdge.material.color.setHex(isModSelected ? 0x38bdf8 : 0xe6edf3)
           modEdge.material.opacity = 0.14
-        } else if (this.selectedModuleId === null) {
+        } else if (isModSelected) {
+          modEdge.material.color.setHex(0x38bdf8)
+          modEdge.material.opacity = 0.95
+        } else {
           modEdge.material.color.setHex(0xe6edf3)
           modEdge.material.opacity = 0.32
         }
       }
     }
+  }
 
+  private applySinglePartVisual(
+    partId: DesignPartId,
+    isolating: boolean,
+    inHealthMode: boolean,
+    swapActive: boolean,
+    swapEnvelope: number,
+    pulseWave: number,
+    brakeGlowFactor: number,
+  ): boolean {
+    const binding = this.rig.parts[partId]
+    const isSelected = this.selectedPartId === partId
+    const isHovered = this.hoveredPartId === partId
+    const isSwapTarget = swapActive && this.swapHighlightPartId === partId
+    const isIsolatedTarget = !isolating || this.isolatedPartId === partId
+    const isUserVisible = this.partVisibilityOverrides.get(partId) !== false
+    const isCategoryDimmed =
+      this.focusedCategory !== null && this.focusedCategory !== binding.category
+    const isCategoryHighlighted =
+      this.focusedCategory !== null && this.focusedCategory === binding.category
+
+    const status = this.partStatuses[partId] ?? 'NOMINAL'
+    const stress = this.partStress[partId] ?? 0.0
+
+    const meshVisible = isIsolatedTarget && isUserVisible
+    for (const mesh of binding.pickMeshes) {
+      mesh.visible = meshVisible
+    }
+
+    if (partId === 'hv_busbar_harness') {
+      for (const flowMat of this.rig.energyFlowMaterials) {
+        flowMat.visible = meshVisible && !isCategoryDimmed
+      }
+    } else if (partId === 'cooling_loop') {
+      const showLiquid = (this.partSpecs.cooling_loop ?? 'dual_loop_liquid') !== 'air_cooled'
+      for (const flowMat of this.rig.specHooks.coolantFlowMaterials) {
+        flowMat.visible = meshVisible && showLiquid && !isCategoryDimmed
+      }
+    }
+
+    const edgeHex =
+      isSwapTarget || isSelected || isHovered || isCategoryHighlighted
+        ? 0x38bdf8
+        : HEALTH_COLORS_HEX[status]
+    const edgeOpacity = !meshVisible
+      ? 0.0
+      : !isIsolatedTarget || isCategoryDimmed
+        ? 0.14
+        : isSwapTarget
+          ? 0.55 + 0.45 * swapEnvelope
+          : isSelected || isHovered
+            ? 0.96
+            : isCategoryHighlighted
+              ? 0.85
+              : status === 'NOMINAL'
+                ? 0.52
+                : 0.88
+    for (const edge of binding.edges) {
+      edge.visible = meshVisible
+      if (edge.material instanceof THREE.LineBasicMaterial) {
+        edge.material.color.setHex(!isIsolatedTarget || isCategoryDimmed ? 0x475569 : edgeHex)
+        edge.material.opacity = edgeOpacity
+      }
+    }
+
+    if (partId === 'bms_controller') {
+      this.rig.specHooks.bmsLedMat.color.setHex(HEALTH_COLORS_HEX[status])
+      this.rig.specHooks.bmsLedMat.emissive.setHex(HEALTH_COLORS_HEX[status])
+      this.rig.specHooks.bmsLedMat.emissiveIntensity =
+        status === 'CRITICAL' ? 0.5 + 0.5 * pulseWave : 0.75
+      this.rig.specHooks.bmsLedMat.transparent = isCategoryDimmed
+      this.rig.specHooks.bmsLedMat.opacity = isCategoryDimmed ? 0.20 : 1.0
+    } else if (partId === 'ccs2_charge_port') {
+      this.rig.specHooks.ccs2LedMat.transparent = isCategoryDimmed
+      this.rig.specHooks.ccs2LedMat.opacity = isCategoryDimmed ? 0.20 : 1.0
+      this.rig.specHooks.ccs2LedMat.emissiveIntensity = isSwapTarget
+        ? 0.65 + 0.35 * swapEnvelope
+        : 0.72
+    }
+
+    const emissiveHex =
+      isSwapTarget || isSelected || isHovered
+        ? 0x38bdf8
+        : partId === 'brake_system' && !inHealthMode && brakeGlowFactor > 0.05
+          ? brakeGlowFactor > 0.55
+            ? 0xef4444
+            : 0xf59e0b
+          : HEALTH_COLORS_HEX[status]
+
+    const emissiveStrength = !meshVisible || isCategoryDimmed
+      ? 0.0
+      : isSwapTarget
+        ? 0.25 + 0.65 * swapEnvelope
+        : inHealthMode && binding.isLegacyPart
+          ? status === 'CRITICAL'
+            ? 0.35 + 0.35 * pulseWave
+            : status === 'DEGRADED'
+              ? 0.28
+              : status === 'ELEVATED'
+                ? 0.18
+                : isSelected || isHovered
+                  ? 0.24
+                  : 0.08
+          : partId === 'brake_system' && brakeGlowFactor > 0.05
+            ? 0.18 + 0.62 * brakeGlowFactor
+            : status === 'CRITICAL'
+              ? 0.24 + 0.20 * pulseWave
+              : isSelected || isHovered
+                ? 0.22
+                : isCategoryHighlighted
+                  ? 0.12
+                  : stress * 0.10
+
+    for (const mat of binding.solidMaterials) {
+      if (inHealthMode && binding.isLegacyPart && isIsolatedTarget && partId !== 'hv_busbar_harness') {
+        mat.color.setHex(HEALTH_SOLID_HEX[status])
+      } else {
+        const baseHex = mat.userData.baseColorHex
+        if (typeof baseHex === 'number') {
+          mat.color.setHex(baseHex)
+        }
+      }
+      if (emissiveStrength <= 0.0005 && typeof mat.userData.baseEmissiveHex === 'number') {
+        mat.emissive.setHex(mat.userData.baseEmissiveHex)
+      } else {
+        mat.emissive.setHex(emissiveHex)
+      }
+      mat.emissiveIntensity = emissiveStrength
+
+      if (isCategoryDimmed) {
+        mat.transparent = true
+        mat.opacity = 0.20
+        mat.depthWrite = false
+      } else {
+        const baseTransparent = Boolean(mat.userData.baseTransparent)
+        const baseOpacity =
+          typeof mat.userData.baseOpacity === 'number' ? mat.userData.baseOpacity : 1.0
+        const baseDepthWrite =
+          typeof mat.userData.baseDepthWrite === 'boolean' ? mat.userData.baseDepthWrite : true
+        mat.transparent = baseTransparent
+        mat.opacity = baseOpacity
+        mat.depthWrite = baseDepthWrite
+      }
+    }
+
+    return (
+      isSwapTarget ||
+      status === 'CRITICAL' ||
+      (partId === 'brake_system' && !inHealthMode && brakeGlowFactor > 0.05)
+    )
+  }
+
+  private getSwapEnvelope(swapActive: boolean): number {
+    if (!swapActive) return 0.0
+    return (
+      Math.sin((1.0 - this.swapHighlightRemainingS / SWAP_HIGHLIGHT_DURATION_S) * Math.PI) *
+      (0.7 + 0.3 * Math.cos((SWAP_HIGHLIGHT_DURATION_S - this.swapHighlightRemainingS) * 24.0))
+    )
+  }
+
+  private refreshPartVisuals(): void {
+    const isolating = this.isolatedPartId !== null
+    const inHealthMode = this.displayMode === 'health'
+    const swapActive =
+      this.swapHighlightPartId !== null && this.swapHighlightRemainingS > 0.0
+    const swapEnvelope = this.getSwapEnvelope(swapActive)
     const pulseWave = 0.5 + 0.5 * Math.sin(this.simClockS * 6.0)
     const brakeGlowFactor = Math.min(Math.max((this.targetBrakeTempC - 65.0) / 140.0, 0.0), 1.0)
 
-    for (const partId of Object.keys(this.rig.parts) as DesignPartId[]) {
-      const binding = this.rig.parts[partId]
-      const isSelected = this.selectedPartId === partId
-      const isHovered = this.hoveredPartId === partId
-      const isSwapTarget = swapActive && this.swapHighlightPartId === partId
-      const isIsolatedTarget = !isolating || this.isolatedPartId === partId
-      const isUserVisible = this.partVisibilityOverrides.get(partId) !== false
-      const isCategoryDimmed =
-        this.focusedCategory !== null && this.focusedCategory !== binding.category
-      const isCategoryHighlighted =
-        this.focusedCategory !== null && this.focusedCategory === binding.category
+    this.hasAnimatedModulePulse = swapActive && this.swapHighlightPartId === 'battery_pack'
+    this.refreshModuleVisuals(isolating, swapActive, swapEnvelope)
 
-      const status = this.partStatuses[partId] ?? 'NOMINAL'
-      const stress = this.partStress[partId] ?? 0.0
-
-      const meshVisible = isIsolatedTarget && isUserVisible
-      for (const mesh of binding.pickMeshes) {
-        mesh.visible = meshVisible
+    this.animatedPartIds.length = 0
+    for (let i = 0; i < this.cachedPartIds.length; i++) {
+      const partId = this.cachedPartIds[i]
+      if (
+        this.applySinglePartVisual(
+          partId,
+          isolating,
+          inHealthMode,
+          swapActive,
+          swapEnvelope,
+          pulseWave,
+          brakeGlowFactor,
+        )
+      ) {
+        this.animatedPartIds.push(partId)
       }
+    }
 
-      if (partId === 'hv_busbar_harness') {
-        for (const flowMat of this.rig.energyFlowMaterials) {
-          flowMat.visible = meshVisible && !isCategoryDimmed
-        }
-      } else if (partId === 'cooling_loop') {
-        const showLiquid = (this.partSpecs.cooling_loop ?? 'dual_loop_liquid') !== 'air_cooled'
-        for (const flowMat of this.rig.specHooks.coolantFlowMaterials) {
-          flowMat.visible = meshVisible && showLiquid && !isCategoryDimmed
-        }
-      }
+    if (!inHealthMode) {
+      this.syncSpecVisuals()
+    }
+    this.visualsDirty = false
+  }
 
-      const edgeHex =
-        isSwapTarget || isSelected || isHovered || isCategoryHighlighted
-          ? 0x38bdf8
-          : HEALTH_COLORS_HEX[status]
-      const edgeOpacity = !meshVisible
-        ? 0.0
-        : !isIsolatedTarget || isCategoryDimmed
-          ? 0.14
-          : isSwapTarget
-            ? 0.55 + 0.45 * swapEnvelope
-            : isSelected || isHovered
-              ? 0.96
-              : isCategoryHighlighted
-                ? 0.85
-                : status === 'NOMINAL'
-                  ? 0.52
-                  : 0.88
-      for (const edge of binding.edges) {
-        edge.visible = meshVisible
-        if (edge.material instanceof THREE.LineBasicMaterial) {
-          edge.material.color.setHex(!isIsolatedTarget || isCategoryDimmed ? 0x475569 : edgeHex)
-          edge.material.opacity = edgeOpacity
-        }
-      }
+  private refreshAnimatedPartVisuals(): void {
+    if (!this.hasAnimatedModulePulse && this.animatedPartIds.length === 0) {
+      return
+    }
+    const isolating = this.isolatedPartId !== null
+    const inHealthMode = this.displayMode === 'health'
+    const swapActive =
+      this.swapHighlightPartId !== null && this.swapHighlightRemainingS > 0.0
+    const swapEnvelope = this.getSwapEnvelope(swapActive)
+    const pulseWave = 0.5 + 0.5 * Math.sin(this.simClockS * 6.0)
+    const brakeGlowFactor = Math.min(Math.max((this.targetBrakeTempC - 65.0) / 140.0, 0.0), 1.0)
 
-      if (partId === 'bms_controller') {
-        this.rig.specHooks.bmsLedMat.color.setHex(HEALTH_COLORS_HEX[status])
-        this.rig.specHooks.bmsLedMat.emissive.setHex(HEALTH_COLORS_HEX[status])
-        this.rig.specHooks.bmsLedMat.emissiveIntensity =
-          status === 'CRITICAL' ? 0.5 + 0.5 * pulseWave : 0.75
-        this.rig.specHooks.bmsLedMat.transparent = isCategoryDimmed
-        this.rig.specHooks.bmsLedMat.opacity = isCategoryDimmed ? 0.20 : 1.0
-      } else if (partId === 'ccs2_charge_port') {
-        this.rig.specHooks.ccs2LedMat.transparent = isCategoryDimmed
-        this.rig.specHooks.ccs2LedMat.opacity = isCategoryDimmed ? 0.20 : 1.0
-        this.rig.specHooks.ccs2LedMat.emissiveIntensity = isSwapTarget
-          ? 0.65 + 0.35 * swapEnvelope
-          : 0.72
-      }
-
-      const emissiveHex =
-        isSwapTarget || isSelected || isHovered
-          ? 0x38bdf8
-          : partId === 'brake_system' && !inHealthMode && brakeGlowFactor > 0.05
-            ? brakeGlowFactor > 0.55
-              ? 0xef4444
-              : 0xf59e0b
-            : HEALTH_COLORS_HEX[status]
-
-      const emissiveStrength = !meshVisible || isCategoryDimmed
-        ? 0.0
-        : isSwapTarget
-          ? 0.25 + 0.65 * swapEnvelope
-          : inHealthMode && binding.isLegacyPart
-            ? status === 'CRITICAL'
-              ? 0.35 + 0.35 * pulseWave
-              : status === 'DEGRADED'
-                ? 0.28
-                : status === 'ELEVATED'
-                  ? 0.18
-                  : isSelected || isHovered
-                    ? 0.24
-                    : 0.08
-            : partId === 'brake_system' && brakeGlowFactor > 0.05
-              ? 0.18 + 0.62 * brakeGlowFactor
-              : status === 'CRITICAL'
-                ? 0.24 + 0.20 * pulseWave
-                : isSelected || isHovered
-                  ? 0.22
-                  : isCategoryHighlighted
-                    ? 0.12
-                    : stress * 0.10
-
-      for (const mat of binding.solidMaterials) {
-        if (inHealthMode && binding.isLegacyPart && isIsolatedTarget && partId !== 'hv_busbar_harness') {
-          mat.color.setHex(HEALTH_SOLID_HEX[status])
-        } else if (!inHealthMode || !binding.isLegacyPart) {
-          const baseHex = mat.userData.baseColorHex
-          if (
-            typeof baseHex === 'number' &&
-            partId !== 'brake_system' &&
-            partId !== 'cooling_loop' &&
-            partId !== 'traction_inverter' &&
-            partId !== 'battery_pack' &&
-            partId !== 'suspension_struts' &&
-            partId !== 'tyres_hubs'
-          ) {
-            mat.color.setHex(baseHex)
-          }
-        }
-        mat.emissive.setHex(emissiveHex)
-        mat.emissiveIntensity = emissiveStrength
-
-        if (isCategoryDimmed) {
-          mat.transparent = true
-          mat.opacity = 0.20
-          mat.depthWrite = false
-        } else {
-          const baseTransparent = Boolean(mat.userData.baseTransparent)
-          const baseOpacity =
-            typeof mat.userData.baseOpacity === 'number' ? mat.userData.baseOpacity : 1.0
-          const baseDepthWrite =
-            typeof mat.userData.baseDepthWrite === 'boolean' ? mat.userData.baseDepthWrite : true
-          mat.transparent = baseTransparent
-          mat.opacity = baseOpacity
-          mat.depthWrite = baseDepthWrite
-        }
-      }
+    if (this.hasAnimatedModulePulse) {
+      this.refreshModuleVisuals(isolating, swapActive, swapEnvelope)
+    }
+    for (let i = 0; i < this.animatedPartIds.length; i++) {
+      this.applySinglePartVisual(
+        this.animatedPartIds[i],
+        isolating,
+        inHealthMode,
+        swapActive,
+        swapEnvelope,
+        pulseWave,
+        brakeGlowFactor,
+      )
     }
   }
 
-  private updatePointerNdc(e: PointerEvent): void {
+  private syncDomRectCache(): boolean {
     const dom = this.renderer?.domElement
-    if (!dom) return
-    const rect = dom.getBoundingClientRect()
-    this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1
-    this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
+    if (!dom) return false
+    if (this.domRectDirty) {
+      const rect = dom.getBoundingClientRect()
+      this.domRectLeft = rect.left
+      this.domRectTop = rect.top
+      this.domRectWidth = Math.max(1, rect.width)
+      this.domRectHeight = Math.max(1, rect.height)
+      this.domRectDirty = false
+    }
+    return true
   }
 
-  private pickTarget(e: PointerEvent): { moduleId: number | null; partId: DesignPartId | null } {
-    this.updatePointerNdc(e)
+  private pickTargetAtClient(
+    clientX: number,
+    clientY: number,
+  ): { moduleId: number | null; partId: DesignPartId | null } {
+    if (!this.syncDomRectCache()) return { moduleId: null, partId: null }
+    this.pointerNdc.x = ((clientX - this.domRectLeft) / this.domRectWidth) * 2 - 1
+    this.pointerNdc.y = -((clientY - this.domRectTop) / this.domRectHeight) * 2 + 1
     this.raycaster.setFromCamera(this.pointerNdc, this.camera)
     const hits = this.raycaster.intersectObjects(this.rig.pickableMeshes, false)
     const first = hits.find((hit) => isObjectChainVisible(hit.object))
@@ -944,21 +1119,49 @@ export class ViewportEngine {
   private handlePointerUp(e: PointerEvent): void {
     const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
     if (dist > 5) return
-    const { moduleId, partId } = this.pickTarget(e)
+    const { moduleId, partId } = this.pickTargetAtClient(e.clientX, e.clientY)
     this.setSelectedModule(moduleId, true)
     if (partId !== null) {
       this.setSelectedPart(partId, true)
+    } else if (this.calloutPinnedPartId !== null) {
+      this.dismissCallout()
     }
   }
 
   private handlePointerMove(e: PointerEvent): void {
+    this.pendingPointerClientX = e.clientX
+    this.pendingPointerClientY = e.clientY
+    this.pointerDirty = true
+  }
+
+  private handlePointerLeave(): void {
+    this.pointerDirty = false
+    const dom = this.renderer?.domElement
+    if (dom) {
+      dom.style.cursor = 'grab'
+    }
+    if (this.hoveredPartId !== null) {
+      this.hoveredPartId = null
+      this.visualsDirty = true
+      for (const cb of this.designPartHoverCallbacks) cb(null)
+      for (const cb of this.partHoverCallbacks) cb(null)
+    }
+  }
+
+  private updateHoverFromPointer(): void {
     const dom = this.renderer?.domElement
     if (!dom) return
-    const { partId } = this.pickTarget(e)
-    dom.style.cursor = partId !== null ? 'pointer' : 'grab'
+    const { partId } = this.pickTargetAtClient(
+      this.pendingPointerClientX,
+      this.pendingPointerClientY,
+    )
+    const nextCursor = partId !== null ? 'pointer' : 'grab'
+    if (dom.style.cursor !== nextCursor) {
+      dom.style.cursor = nextCursor
+    }
     if (partId !== this.hoveredPartId) {
       this.hoveredPartId = partId
-      this.refreshPartVisuals()
+      this.visualsDirty = true
       for (const cb of this.designPartHoverCallbacks) {
         cb(partId)
       }
@@ -1011,32 +1214,35 @@ export class ViewportEngine {
 
   private emitCalloutPosition(): void {
     if (this.calloutCallbacks.size === 0 || this.width <= 0 || this.height <= 0) return
-    const targetPartId = this.hoveredPartId ?? this.selectedPartId
+    const targetPartId = this.hoveredPartId ?? this.calloutPinnedPartId
     if (targetPartId === null || this.partVisibilityOverrides.get(targetPartId) === false) {
-      for (const cb of this.calloutCallbacks) cb(null)
+      if (this.lastCalloutEmitKey !== 'null') {
+        this.lastCalloutEmitKey = 'null'
+        for (const cb of this.calloutCallbacks) cb(null)
+      }
       return
     }
     const binding = this.rig.parts[targetPartId]
-    const entry = binding.movableEntries[0]
-    if (entry) {
-      this.tmpProjectVec
-        .copy(binding.anchorLocal)
-        .add(entry.obj.position)
-        .sub(entry.baseAssembledPosition)
-    } else {
-      this.tmpProjectVec.copy(binding.anchorLocal)
-    }
+    this.computePartWorldAnchor(targetPartId, this.tmpProjectVec, false)
     this.tmpProjectVec.project(this.camera)
     if (this.tmpProjectVec.z > 1.0) {
-      for (const cb of this.calloutCallbacks) cb(null)
+      if (this.lastCalloutEmitKey !== 'null') {
+        this.lastCalloutEmitKey = 'null'
+        for (const cb of this.calloutCallbacks) cb(null)
+      }
       return
     }
     const x = (this.tmpProjectVec.x * 0.5 + 0.5) * this.width
     const y = (-this.tmpProjectVec.y * 0.5 + 0.5) * this.height
+    const emitKey = `${targetPartId}:${Math.round(x)}:${Math.round(y)}:${this.width}:${this.height}`
+    if (emitKey === this.lastCalloutEmitKey) return
+    this.lastCalloutEmitKey = emitKey
     for (const cb of this.calloutCallbacks) {
       cb({
         x,
         y,
+        width: this.width,
+        height: this.height,
         partId: targetPartId,
         partName: binding.name,
         category: binding.category,
@@ -1122,7 +1328,13 @@ export class ViewportEngine {
       this.swapHighlightRemainingS = Math.max(0.0, this.swapHighlightRemainingS - dt)
       if (this.swapHighlightRemainingS === 0.0) {
         this.swapHighlightPartId = null
+        this.visualsDirty = true
       }
+    }
+
+    if (this.pointerDirty) {
+      this.pointerDirty = false
+      this.updateHoverFromPointer()
     }
 
     const morphed = this.stepProportionsMorph(dt)
@@ -1140,8 +1352,8 @@ export class ViewportEngine {
         this.tmpLerpVec.lerpVectors(entry.assembledPosition, entry.explodedPosition, f)
         entry.obj.position.copy(this.tmpLerpVec)
       }
-      for (const partId of Object.keys(this.rig.parts) as DesignPartId[]) {
-        for (const entry of this.rig.parts[partId].movableEntries) {
+      for (let i = 0; i < this.cachedPartIds.length; i++) {
+        for (const entry of this.rig.parts[this.cachedPartIds[i]].movableEntries) {
           this.tmpLerpVec.lerpVectors(entry.assembledPosition, entry.explodedPosition, f)
           entry.obj.position.copy(this.tmpLerpVec)
         }
@@ -1168,7 +1380,11 @@ export class ViewportEngine {
       strutHooks[i].group.position.y = strutHooks[i].baseY + Math.sin(phase) * suspAmp
     }
 
-    this.refreshPartVisuals()
+    if (this.visualsDirty) {
+      this.refreshPartVisuals()
+    } else {
+      this.refreshAnimatedPartVisuals()
+    }
 
     const wheelOmega = this.displayedSpeedMps / WHEEL_RADIUS_M
     for (const wheel of this.rig.wheelSpinGroups) {
@@ -1244,11 +1460,14 @@ export class ViewportEngine {
       this.resizeObserver = null
     }
 
+    document.removeEventListener('visibilitychange', this.onVisibilityChangeBound)
+
     const dom = this.renderer?.domElement
     if (dom) {
       dom.removeEventListener('pointerdown', this.onPointerDownBound)
       dom.removeEventListener('pointerup', this.onPointerUpBound)
       dom.removeEventListener('pointermove', this.onPointerMoveBound)
+      dom.removeEventListener('pointerleave', this.onPointerLeaveBound)
       dom.remove()
     }
 

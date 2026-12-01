@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Cpu, Focus, Layers, Thermometer, Wrench } from 'lucide-react'
 import type {
   DesignPartCatalogItem,
@@ -162,7 +162,7 @@ function PartTempSparkline({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
-  useEffect(() => {
+  const drawSparkline = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
@@ -219,6 +219,20 @@ function PartTempSparkline({
     ctx.restore()
   }, [values, strokeColor])
 
+  useEffect(() => {
+    drawSparkline()
+  }, [drawSparkline])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const observer = new ResizeObserver(() => {
+      drawSparkline()
+    })
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [drawSparkline])
+
   return <canvas ref={canvasRef} className="h-10 w-full border border-[#222933] block" />
 }
 
@@ -227,17 +241,31 @@ export function PartsRightInspectorPanel({
   catalog,
   tempHistory,
   apiBase,
+  sessionId,
   onRepairPart,
 }: {
   part: PartTelemetry | undefined
   catalog: readonly DesignPartCatalogItem[]
   tempHistory: readonly number[]
   apiBase: string
+  sessionId: string | null
   onRepairPart: (partId: PartId) => void
 }) {
-  const [inspectLoading, setInspectLoading] = useState<boolean>(false)
-  const [inspectError, setInspectError] = useState<string | null>(null)
-  const [inspectResult, setInspectResult] = useState<PartInspectResponse | null>(null)
+  const [inspectLoadingPartId, setInspectLoadingPartId] = useState<PartId | null>(null)
+  const [inspectErrorByPart, setInspectErrorByPart] = useState<Partial<Record<PartId, string | null>>>({})
+  const [inspectResultByPart, setInspectResultByPart] = useState<
+    Partial<Record<PartId, PartInspectResponse>>
+  >({})
+  const inspectAbortRef = useRef<AbortController | null>(null)
+  const activePartId = part?.part_id ?? null
+
+  useEffect(() => {
+    return () => {
+      inspectAbortRef.current?.abort()
+      inspectAbortRef.current = null
+      setInspectLoadingPartId(null)
+    }
+  }, [activePartId])
 
   if (part === undefined) {
     return (
@@ -260,26 +288,43 @@ export function PartsRightInspectorPanel({
   const stressPct = Math.round(Math.min(Math.max(part.stress_pct, 0), 100))
   const badgeColor = statusHexColor(part.status)
   const metricEntries = Object.entries(part.metrics)
-  const scopedResult =
-    inspectResult !== null && inspectResult.part_id === part.part_id ? inspectResult : null
+  const inspectLoading = inspectLoadingPartId === part.part_id
+  const inspectError = inspectErrorByPart[part.part_id] ?? null
+  const scopedResult = inspectResultByPart[part.part_id] ?? null
 
   const runSelfTest = async () => {
-    setInspectLoading(true)
-    setInspectError(null)
+    const targetPartId = part.part_id
+    inspectAbortRef.current?.abort()
+    const controller = new AbortController()
+    inspectAbortRef.current = controller
+
+    setInspectLoadingPartId(targetPartId)
+    setInspectErrorByPart((prev) => ({ ...prev, [targetPartId]: null }))
     try {
-      const res = await fetch(`${apiBase}/api/health/parts/${part.part_id}/inspect`, {
+      const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''
+      const headers: Record<string, string> = sessionId ? { 'X-Session-Id': sessionId } : {}
+      const res = await fetch(`${apiBase}/api/health/parts/${targetPartId}/inspect${qs}`, {
         method: 'POST',
+        headers,
+        signal: controller.signal,
       })
       if (!res.ok) {
-        setInspectError(`Diagnostics endpoint returned HTTP ${res.status}`)
+        setInspectErrorByPart((prev) => ({
+          ...prev,
+          [targetPartId]: `Diagnostics endpoint returned HTTP ${res.status}`,
+        }))
       } else {
         const data = (await res.json()) as PartInspectResponse
-        setInspectResult(data)
+        setInspectResultByPart((prev) => ({ ...prev, [targetPartId]: data }))
       }
-    } catch {
-      setInspectError('Unable to reach backend diagnostics service')
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      setInspectErrorByPart((prev) => ({
+        ...prev,
+        [targetPartId]: 'Unable to reach backend diagnostics service',
+      }))
     } finally {
-      setInspectLoading(false)
+      setInspectLoadingPartId((prev) => (prev === targetPartId ? null : prev))
     }
   }
 

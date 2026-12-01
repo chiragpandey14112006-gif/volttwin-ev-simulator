@@ -147,10 +147,10 @@ export function FaultLabLeftSwitchesPanel({
                 {groupEntries.map((entry) => {
                   const live = partMap.get(entry.part_id)
                   const active =
-                    (live?.dtc_codes.includes(entry.dtc_alert) ?? false) ||
                     activeFaultSet.has(`${entry.part_id}_fault`) ||
                     (entry.part_id === 'battery_pack' && activeFaultSet.has('hot_cell_mod04')) ||
                     (entry.part_id === 'cooling_loop' && activeFaultSet.has('coolant_pump_failure'))
+                  const hasAutoDtc = (live?.dtc_codes.length ?? 0) > 0 && !active
                   return (
                     <div
                       key={entry.part_id}
@@ -158,8 +158,15 @@ export function FaultLabLeftSwitchesPanel({
                       className="px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#171C24] transition-colors"
                     >
                       <div className="min-w-0">
-                        <div className="text-[11px] font-mono text-[#E6EDF3] truncate">
-                          {entry.fault_label}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-[11px] font-mono text-[#E6EDF3] truncate">
+                            {entry.fault_label}
+                          </span>
+                          {hasAutoDtc && (
+                            <span className="shrink-0 px-1 py-0.5 border border-[#F59E0B] bg-[#0B0E11] text-[8px] font-mono uppercase tracking-[0.06em] text-[#F59E0B]">
+                              AUTO DTC
+                            </span>
+                          )}
                         </div>
                         <div className="text-[9px] font-mono tabular-nums text-[#8B949E] mt-0.5">
                           {(live?.temp_c ?? 25).toFixed(1)}°C | {(live?.health_pct ?? 100).toFixed(1)}%
@@ -227,7 +234,7 @@ export function FaultLabRightDiagnosticsPanel({
     return matchedCatalog?.part_id ?? null
   }
 
-  const recentEvents = [...eventLog].reverse().slice(0, 24)
+  const recentEvents = eventLog.slice(0, 24)
 
   return (
     <aside className="w-[340px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-5 space-y-4">

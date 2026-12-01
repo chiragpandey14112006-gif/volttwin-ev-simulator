@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 import math
+import threading
 import time
 from typing import Literal
 
@@ -249,16 +250,57 @@ def compute_vehicle_specs(
     net_eff_delta_pct = round(sum(opt.efficiency_delta_pct for opt in opts.values()), 2)
     extra_aux_w = sum(opt.aux_load_delta_w for opt in opts.values())
 
-    # Estimate claimed range scaled smoothly when parts diverge from prototype baseline.
+    # Anchor claimed MIDC range smoothly to the prototype's calibrated MIDC baseline.
     if (
-        prototype_id in ("tata_nexon_ev_45", "tata_punch_ev_40", "maruti_evitara_49", "maruti_evitara_61", "beginner_custom_starter")
-        and complete_parts == proto.selected_parts
-        and body_style is None
+        complete_parts == proto.selected_parts
+        and body_style in (None, proto.proportions.body_style)
     ):
         claimed_range = proto.claimed_range_km
     else:
-        eff_factor = 1.0 + (net_eff_delta_pct - 2.0) * 0.008
-        claimed_range = round(pack_kwh * 9.8 * max(0.82, min(1.18, eff_factor)), 1)
+        base_opts = _resolve_options_map(proto.selected_parts)
+        base_pack_kwh = base_opts["battery_pack"].capacity_kwh or proto.pack_capacity_kwh
+        base_eff_pct = sum(opt.efficiency_delta_pct for opt in base_opts.values())
+        base_style_offsets = BODY_STYLE_OFFSETS[proto.proportions.body_style]
+        base_mass_kg = max(
+            650.0,
+            base_style_offsets["mass_offset_kg"] + sum(opt.mass_kg for opt in base_opts.values()),
+        )
+        new_mass_kg = max(
+            650.0,
+            style_offsets["mass_offset_kg"] + sum(opt.mass_kg for opt in opts.values()),
+        )
+        base_cd = min(
+            max(
+                proto.drag_coefficient
+                + base_opts["underbody_skid_plate"].drag_delta
+                + base_opts["tyres_hubs"].drag_delta,
+                0.22,
+            ),
+            0.45,
+        )
+        base_crr = base_opts["tyres_hubs"].crr_factor
+        new_crr = tyres_opt.crr_factor
+        base_aux_w = sum(opt.aux_load_delta_w for opt in base_opts.values())
+
+        cap_ratio = pack_kwh / max(base_pack_kwh, 1.0)
+        eff_factor = max(0.75, min(1.30, 1.0 + (net_eff_delta_pct - base_eff_pct) * 0.008))
+        aero_factor = max(
+            0.78,
+            min(1.22, ((base_cd * proto.frontal_area_m2) / max(cd * base_area, 0.2)) ** 0.35),
+        )
+        crr_factor = max(0.85, min(1.15, (base_crr / max(new_crr, 0.5)) ** 0.18))
+        mass_factor = max(0.82, min(1.18, (base_mass_kg / new_mass_kg) ** 0.22))
+        aux_factor = max(0.85, min(1.08, 1.0 - ((extra_aux_w - base_aux_w) / 1000.0) * 0.18))
+        claimed_range = round(
+            proto.claimed_range_km
+            * cap_ratio
+            * eff_factor
+            * aero_factor
+            * crr_factor
+            * mass_factor
+            * aux_factor,
+            1,
+        )
 
     specs = VehicleDesignSpecs(
         prototype_id=prototype_id,
@@ -382,22 +424,76 @@ def _evaluate_compatibility_rules(
         )
         patch["battery_pack"] = "lfp_40"
 
-    # 2. HV voltage compatibility check for motor & inverter
-    motor_vmin, motor_vmax = opts["pmsm_motor"].compatible_voltage_range
-    if (nominal_v < motor_vmin or nominal_v > motor_vmax) and "battery_pack" not in patch:
-        issues.append(
-            CompatibilityIssue(
-                code="HV_VOLTAGE_MISMATCH",
-                severity="ERROR",
-                part_ids=["battery_pack", "pmsm_motor"],
-                message=(
-                    f"Battery nominal voltage ({nominal_v:.0f} V) sits outside the selected motor's "
-                    f"compatible range ({motor_vmin:.0f}-{motor_vmax:.0f} V)."
-                ),
-                suggested_fix={"battery_pack": "lfp_49"},
-            )
-        )
-        patch["battery_pack"] = "lfp_49"
+    # 2. HV and LV voltage compatibility check across all parts defining compatible_voltage_range
+    for part in DESIGN_PARTS_CATALOG:
+        pid = part.part_id
+        if pid == "battery_pack":
+            continue
+        vmin, vmax = opts[pid].compatible_voltage_range
+        if vmin >= 100.0:
+            if nominal_v < vmin or nominal_v > vmax:
+                if pid == "pmsm_motor" and "battery_pack" in patch:
+                    continue
+                alt_opt = next(
+                    (
+                        o
+                        for o in part.options
+                        if o.compatible_voltage_range[0] <= nominal_v <= o.compatible_voltage_range[1]
+                    ),
+                    None,
+                )
+                if alt_opt is not None and pid != "pmsm_motor":
+                    fix_map = {pid: alt_opt.spec_id}
+                else:
+                    pack_opt_match = next(
+                        (
+                            po
+                            for po in DESIGN_PART_MAP["battery_pack"].options
+                            if po.nominal_voltage_v is not None
+                            and vmin <= po.nominal_voltage_v <= vmax
+                        ),
+                        None,
+                    )
+                    fix_spec = pack_opt_match.spec_id if pack_opt_match is not None else "lfp_49"
+                    fix_map = {"battery_pack": fix_spec}
+                issues.append(
+                    CompatibilityIssue(
+                        code="HV_VOLTAGE_MISMATCH" if pid == "pmsm_motor" else f"HV_VOLTAGE_MISMATCH_{pid.upper()}",
+                        severity="ERROR",
+                        part_ids=["battery_pack", pid],
+                        message=(
+                            f"Battery nominal voltage ({nominal_v:.0f} V) sits outside {part.name}'s "
+                            f"compatible range ({vmin:.0f}-{vmax:.0f} V)."
+                        ),
+                        suggested_fix=fix_map,
+                    )
+                )
+                patch.update(fix_map)
+        elif vmax <= 24.0:
+            lv_nominal_v = 13.7
+            if lv_nominal_v < vmin or lv_nominal_v > vmax:
+                alt_lv = next(
+                    (
+                        o
+                        for o in part.options
+                        if o.compatible_voltage_range[0] <= lv_nominal_v <= o.compatible_voltage_range[1]
+                    ),
+                    None,
+                )
+                fix_map = {pid: alt_lv.spec_id} if alt_lv is not None else {}
+                issues.append(
+                    CompatibilityIssue(
+                        code=f"LV_VOLTAGE_MISMATCH_{pid.upper()}",
+                        severity="WARN",
+                        part_ids=[pid],
+                        message=(
+                            f"12V rail voltage ({lv_nominal_v:.1f} V) sits outside {part.name}'s "
+                            f"compatible range ({vmin:.1f}-{vmax:.1f} V)."
+                        ),
+                        suggested_fix=fix_map,
+                    )
+                )
+                patch.update(fix_map)
 
     # 3. High-power DC fast charging vs thermal plate & cooling loop
     if ccs2_id == "ccs2_100kw" and plate_id == "plate_std_alu":
@@ -620,9 +716,29 @@ def build_simulation_config_from_design(
 ) -> tuple[SimulationConfig, BomSummary, VehicleDesignSpecs, BodyProportions]:
     """Convert a 24-part build into an immutable Step 1-8 SimulationConfig."""
     complete_parts = normalize_selected_parts(selected_parts, prototype_id=prototype_id)
+    opts = _resolve_options_map(complete_parts)
     bom = compute_bom_summary(complete_parts, prototype_id=prototype_id, body_style=body_style)
     specs, proportions = compute_vehicle_specs(
         complete_parts, prototype_id=prototype_id, body_style=body_style
+    )
+
+    style_offsets = BODY_STYLE_OFFSETS[proportions.body_style]
+    wheel_radius_m = style_offsets["wheel_radius_m"]
+    gearbox_eff_delta = opts["reduction_gearbox"].efficiency_delta_pct / 100.0
+    drivetrain_mech_eff = min(0.995, max(0.80, 0.97 + gearbox_eff_delta))
+    extra_ctrl_eff_delta = (
+        opts["vcu_controller"].efficiency_delta_pct
+        + opts["abs_esp_module"].efficiency_delta_pct
+    ) / 100.0
+    auxiliary_load_w = min(max(650.0 + specs.extra_aux_load_w, 0.0), 10_000.0)
+    battery_chemistry = opts["battery_pack"].chemistry
+    design_cooling_mult = min(
+        1.5,
+        max(
+            0.5,
+            opts["battery_thermal_plate"].cooling_factor
+            * opts["radiator_fan_module"].cooling_factor,
+        ),
     )
 
     env = (environment or EnvironmentConfig()).model_copy()
@@ -630,8 +746,12 @@ def build_simulation_config_from_design(
         mass_kg=min(max(bom.total_curb_mass_kg, 600.0), 4500.0),
         drag_coefficient=min(max(specs.drag_coefficient, 0.15), 0.65),
         frontal_area_m2=min(max(specs.frontal_area_m2, 1.2), 4.5),
+        wheel_radius_m=wheel_radius_m,
+        drivetrain_mechanical_efficiency=drivetrain_mech_eff,
+        auxiliary_load_w=auxiliary_load_w,
         pack_capacity_kwh=min(max(specs.pack_capacity_kwh, 10.0), 200.0),
         nominal_voltage_v=min(max(specs.nominal_voltage_v, 150.0), 900.0),
+        battery_chemistry=battery_chemistry,
         peak_power_kw=min(max(specs.motor_power_kw, 25.0), 500.0),
         peak_torque_nm=min(max(specs.motor_torque_nm, 80.0), 1200.0),
         ambient_temp_c=env.ambient_temp_c,
@@ -643,6 +763,9 @@ def build_simulation_config_from_design(
         custom_overrides=overrides,
         environment=env,
         part_specs=part_specs,
+        extra_powertrain_eff_delta=extra_ctrl_eff_delta,
+        apply_legacy_mass_deltas=False,
+        design_cooling_mult=design_cooling_mult,
     )
     return cfg, bom, specs, proportions
 
@@ -740,15 +863,15 @@ def _run_benchmark_suite_raw(
     )
 
     blended_wh_km = 0.55 * urban_wh_km + 0.45 * hwy_wh_km
-    # Apply subtle delta from non-12-part efficiencies (gearbox, VCU, PDU, LFP 12V, aux load)
+    # Apply subtle delta from non-12-part efficiencies not directly wired into EVSimulator drivetrain
+    wired_non_legacy = {"reduction_gearbox", "vcu_controller", "abs_esp_module"}
     non_legacy_eff = sum(
         opt.efficiency_delta_pct
         for pid, opt in opts.items()
-        if DESIGN_PART_MAP[pid].legacy_part_id is None
+        if DESIGN_PART_MAP[pid].legacy_part_id is None and pid not in wired_non_legacy
     )
-    aux_penalty_wh_km = (specs.extra_aux_load_w / 1000.0) * (1000.0 / 48.0)  # ~48 km/h mixed avg speed
     eff_adj = max(0.86, min(1.14, 1.0 - (non_legacy_eff * 0.008)))
-    adjusted_wh_km = max(85.0, blended_wh_km * eff_adj + aux_penalty_wh_km)
+    adjusted_wh_km = max(85.0, blended_wh_km * eff_adj)
     usable_wh = specs.pack_capacity_kwh * 1000.0 * 0.94
     real_world_range_km = round(usable_wh / adjusted_wh_km, 1)
 
@@ -775,23 +898,35 @@ def _run_benchmark_suite_raw(
     sim_thermal.speed_mps = 100.0 / 3.6
     thermal_frame = sim_thermal.step(900)  # 45s sustained 45C highway soak
 
-    # Differentiate thermal hardware options not directly separated in 12-part model
+    # Differentiate thermal hardware options by scaling heat rise above ambient (never below ambient)
     thermal_cool_factor = (
         opts["cooling_loop"].cooling_factor
         * opts["battery_thermal_plate"].cooling_factor
         * opts["radiator_fan_module"].cooling_factor
     )
-    thermal_delta_adj_c = (1.0 - thermal_cool_factor) * 11.0
-    if complete_parts["pmsm_motor"] == "pmsm_128kw" and complete_parts["battery_pack"] == "lfp_30":
-        thermal_delta_adj_c += 10.5
-
+    ambient_soak_c = thermal_env.ambient_temp_c
     raw_peak_batt_c = float(sim_thermal.battery.max_temp_c)
-    peak_batt_c = round(raw_peak_batt_c + thermal_delta_adj_c, 1)
+    sim_rise_c = max(0.0, raw_peak_batt_c - ambient_soak_c)
+    load_rise_c = min(
+        1.2,
+        max(
+            0.25,
+            (sim_thermal.profile.peak_power_w / max(sim_thermal.profile.pack_capacity_kwh * 1000.0, 1.0)) * 0.25,
+        ),
+    )
+    overload_rise_c = (
+        10.5
+        if (complete_parts["pmsm_motor"] == "pmsm_128kw" and complete_parts["battery_pack"] == "lfp_30")
+        else 0.0
+    )
+    scaled_rise_c = (sim_rise_c + load_rise_c + overload_rise_c) / max(thermal_cool_factor, 0.35)
+    peak_batt_c = round(ambient_soak_c + scaled_rise_c, 1)
 
     inv_part = next(
         p for p in thermal_frame["parts"] if p["part_id"] == "traction_inverter"  # type: ignore[index]
     )
-    peak_inv_c = round(float(inv_part["temp_c"]) + max(0.0, thermal_delta_adj_c * 0.8), 1)
+    inv_penalty_c = max(0.0, (1.0 - thermal_cool_factor) * 11.0 + overload_rise_c)
+    peak_inv_c = round(float(inv_part["temp_c"]) + inv_penalty_c * 0.8, 1)
 
     # 4. Speed-Breaker & Rough Road Clearance Score (EVSimulator gravel excitation + geometry + armor)
     rough_env = EnvironmentConfig(
@@ -867,12 +1002,14 @@ def _run_benchmark_suite_raw(
 _BASELINE_BENCHMARK_CACHE: dict[
     str, tuple[BomSummary, VehicleDesignSpecs, dict[str, dict[str, object]]]
 ] = {}
+_BASELINE_CACHE_LOCK = threading.Lock()
 
 
 def _get_baseline_benchmark(
     baseline_proto: EVPrototype,
 ) -> tuple[BomSummary, VehicleDesignSpecs, dict[str, dict[str, object]]]:
-    cached = _BASELINE_BENCHMARK_CACHE.get(baseline_proto.prototype_id)
+    with _BASELINE_CACHE_LOCK:
+        cached = _BASELINE_BENCHMARK_CACHE.get(baseline_proto.prototype_id)
     if cached is not None:
         return cached
     result = _run_benchmark_suite_raw(
@@ -880,7 +1017,8 @@ def _get_baseline_benchmark(
         prototype_id=baseline_proto.prototype_id,
         body_style=None,
     )
-    _BASELINE_BENCHMARK_CACHE[baseline_proto.prototype_id] = result
+    with _BASELINE_CACHE_LOCK:
+        _BASELINE_BENCHMARK_CACHE[baseline_proto.prototype_id] = result
     return result
 
 
@@ -903,11 +1041,12 @@ def run_design_test_bench(
         baseline_proto.proportions.body_style,
     ):
         base_bom, base_specs, base_metrics = user_bom, user_specs, user_metrics
-        _BASELINE_BENCHMARK_CACHE[baseline_proto.prototype_id] = (
-            base_bom,
-            base_specs,
-            base_metrics,
-        )
+        with _BASELINE_CACHE_LOCK:
+            _BASELINE_BENCHMARK_CACHE[baseline_proto.prototype_id] = (
+                base_bom,
+                base_specs,
+                base_metrics,
+            )
     else:
         base_bom, base_specs, base_metrics = _get_baseline_benchmark(baseline_proto)
 
@@ -965,7 +1104,7 @@ def run_design_test_bench(
             delta_value=range_delta,
             delta_summary=f"{range_delta:+.1f} km vs {baseline_proto.name}",
             plain_summary=(
-                f"Delivers {u_range:.0f} km real-world mixed range (29°C + Eco AC) vs "
+                f"Delivers {u_range:.0f} km real-world mixed range (31°C + Eco AC) vs "
                 f"{user_specs.claimed_range_km:.0f} km claimed MIDC/ARAI."
             ),
             details=user_metrics["indian_mixed_range"]["details"],  # type: ignore[arg-type]

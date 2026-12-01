@@ -67,11 +67,26 @@ function computeLiveScorecardEstimates({
     tbAccel ??
     Number(Math.max(6.2, Math.min(13.5, (605 / Math.max(powerToWeight, 40)) / Math.pow(torqueBoost, 0.28))).toFixed(1))
 
-  const hasCriticalThermalIssue = (validation?.warnings ?? []).some(
+  const warnings = validation?.warnings ?? []
+  const hasCriticalThermalIssue = warnings.some(
     (w) =>
+      w.severity === 'ERROR' ||
       w.code === 'MOTOR_PACK_UNDERSIZED' ||
+      w.code === 'MOTOR_PACK_HIGH_CRATE' ||
       w.code === 'FAST_CHARGE_WEAK_THERMAL_PLATE' ||
-      w.code === 'RADIATOR_FAN_UNDERSIZED',
+      w.code === 'FAST_CHARGE_SINGLE_COOLING' ||
+      w.code === 'HIGH_POWER_HARNESS_THERMAL' ||
+      w.code === 'RADIATOR_FAN_UNDERSIZED' ||
+      w.code === 'BRAKE_THERMAL_UNDERSIZED' ||
+      w.code.startsWith('HV_VOLTAGE_MISMATCH'),
+  )
+  const hasOtherCompatibilityWarning = warnings.some(
+    (w) =>
+      w.code === 'LARGE_LFP_NEEDS_ACTIVE_BMS' ||
+      w.code === 'ADAS_DCDC_UNDERSIZED' ||
+      w.code === 'INCOMPLETE_OR_INVALID_BOM' ||
+      w.code.startsWith('LV_VOLTAGE_MISMATCH') ||
+      w.severity === 'WARN',
   )
   const hasSingleLoopOrStdPlate =
     selectedParts.cooling_loop === 'cooling_single_chiller' ||
@@ -82,10 +97,12 @@ function computeLiveScorecardEstimates({
   let thermalDetail = 'Dual-loop liquid chiller and cold plate ready for 45°C summer runs'
   if (hasCriticalThermalIssue) {
     thermalTier = 'Risk'
-    thermalDetail = 'High thermal stress under 45°C load or fast charge; use Auto-Fix'
-  } else if (hasSingleLoopOrStdPlate) {
+    thermalDetail = 'High thermal, electrical, or compatibility risk detected; use Auto-Fix'
+  } else if (hasOtherCompatibilityWarning || hasSingleLoopOrStdPlate) {
     thermalTier = 'Moderate'
-    thermalDetail = 'Handles daily traffic well; upgrade cooling for intense highway fast-charging'
+    thermalDetail = hasOtherCompatibilityWarning
+      ? 'Minor subsystem compatibility or sizing advisory active; review warnings below'
+      : 'Handles daily traffic well; upgrade cooling for intense highway fast-charging'
   }
 
   return {

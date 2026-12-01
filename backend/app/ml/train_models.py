@@ -11,9 +11,15 @@ import xgboost as xgb
 from app.ml.features import FEATURE_NAMES, TelemetryRingBuffer
 from app.physics.battery import FaultFlags
 from app.physics.drivetrain import RegenLevel
-from app.physics.profiles import CustomVehicleOverrides, VehiclePresetId
+from app.physics.environment import EnvironmentConfig
+from app.physics.parts_health import PartId
+from app.physics.profiles import (
+    CELSIUS_TO_KELVIN_OFFSET,
+    CustomVehicleOverrides,
+    VehiclePresetId,
+)
 from app.physics.routes import RouteId
-from app.physics.simulator import EVSimulator, SimulationConfig
+from app.physics.simulator import DriveMode, EVSimulator, SimulationConfig
 
 ARTIFACTS_DIR = Path(__file__).resolve().parent / "artifacts"
 
@@ -29,11 +35,13 @@ class DriveScenario:
     run_id: int
     preset_id: VehiclePresetId
     route_id: RouteId
+    mode: DriveMode
     ambient_temp_c: float
     initial_soc_pct: float
     regen_level: RegenLevel
     fault_inject_s: int | None
     fault_flags: FaultFlags
+    part_specs: dict[PartId, str]
     custom_overrides: CustomVehicleOverrides | None = None
 
 
@@ -41,8 +49,13 @@ def _build_scenarios() -> list[DriveScenario]:
     rng = np.random.default_rng(42)
     routes: tuple[RouteId, ...] = ("urban_stop_go", "expressway_cruise", "ghat_climb")
     presets: tuple[VehiclePresetId, ...] = ("compact_suv_30", "compact_suv_45")
-    ambients = (20.0, 24.0, 29.0, 35.0, 41.0, 46.0)
-    socs = (45.0, 65.0, 82.0, 94.0)
+    ambients = (-5.0, 2.0, 12.0, 22.0, 29.0, 36.0, 42.0, 46.0, 48.0)
+    socs = (40.0, 62.0, 80.0, 95.0)
+    cooling_specs = (
+        "dual_loop_liquid",
+        "single_circuit_liquid",
+        "air_cooled",
+    )
 
     fault_catalog: tuple[FaultFlags, ...] = (
         FaultFlags(coolant_pump_failure=True),
@@ -54,47 +67,119 @@ def _build_scenarios() -> list[DriveScenario]:
     )
 
     scenarios: list[DriveScenario] = []
-    num_runs = 30
-    for run_id in range(num_runs):
+    num_driving_runs = 52
+    num_stationary_runs = 8
+    total_runs = num_driving_runs + num_stationary_runs
+
+    for run_id in range(total_runs):
+        is_stationary = run_id >= num_driving_runs
         route_id = routes[run_id % len(routes)]
-        preset_id = presets[(run_id // len(routes)) % len(presets)]
+        regen_level = REGEN_LEVELS[int(rng.integers(0, len(REGEN_LEVELS)))]
         ambient_temp_c = float(ambients[int(rng.integers(0, len(ambients)))])
         initial_soc_pct = float(socs[int(rng.integers(0, len(socs)))])
-        regen_level = REGEN_LEVELS[int(rng.integers(0, len(REGEN_LEVELS)))]
 
-        overrides = CustomVehicleOverrides(
-            ambient_temp_c=ambient_temp_c,
-            initial_soc_pct=initial_soc_pct,
-        )
-        if run_id % 5 == 4:
-            preset_id = "custom"
+        part_specs: dict[PartId, str] = {}
+        # Use coprime/orthogonal strides so cooling spec, chemistry, and faults never align with route_id % 3.
+        cooling_choice = cooling_specs[(run_id // 3) % len(cooling_specs)]
+        if cooling_choice != "dual_loop_liquid":
+            part_specs["cooling_loop"] = cooling_choice
+        if run_id % 5 == 1:
+            part_specs["battery_pack"] = "nmc_high_density"
+        if run_id % 7 == 2:
+            part_specs["traction_inverter"] = "sic_performance"
+
+        if is_stationary:
+            # Stationary 0 km/h thermal fault & heat-soak scenarios across -5 C..48 C
+            ambient_temp_c = float((-5.0, 25.0, 38.0, 44.0, 48.0, 48.0, 32.0, 46.0)[run_id - num_driving_runs])
+            preset_id: VehiclePresetId = "custom" if run_id % 2 == 0 else "compact_suv_45"
             overrides = CustomVehicleOverrides(
-                mass_kg=float(rng.uniform(1300.0, 1650.0)),
+                mass_kg=float(rng.uniform(1320.0, 2050.0)),
                 drag_coefficient=float(rng.uniform(0.28, 0.34)),
-                pack_capacity_kwh=float(rng.uniform(30.0, 52.0)),
-                nominal_voltage_v=float(rng.uniform(315.0, 385.0)),
+                pack_capacity_kwh=float(rng.uniform(30.0, 65.0)),
+                nominal_voltage_v=float(rng.uniform(320.0, 430.0)),
                 ambient_temp_c=ambient_temp_c,
                 initial_soc_pct=initial_soc_pct,
             )
+            if (run_id - num_driving_runs) < 6:
+                fault_inject_s: int | None = int(rng.integers(5, 90))
+                fault_flags = fault_catalog[(run_id - num_driving_runs) % len(fault_catalog)]
+                if "cooling_loop" not in part_specs and (run_id % 2 == 0):
+                    part_specs["cooling_loop"] = "air_cooled"
+            else:
+                fault_inject_s = None
+                fault_flags = FaultFlags()
 
-        # Keep ~35% of runs completely healthy across all ambients (including 41-46C).
-        if run_id % 3 == 0:
+            scenarios.append(
+                DriveScenario(
+                    run_id=run_id,
+                    preset_id=preset_id,
+                    route_id=route_id,
+                    mode="manual",
+                    ambient_temp_c=ambient_temp_c,
+                    initial_soc_pct=initial_soc_pct,
+                    regen_level=regen_level,
+                    fault_inject_s=fault_inject_s,
+                    fault_flags=fault_flags,
+                    part_specs=part_specs,
+                    custom_overrides=overrides,
+                )
+            )
+            continue
+
+        # First 3 runs anchor healthy nominal 25 C dual-loop liquid baselines across all 3 routes.
+        if run_id < 3:
+            preset_id = "compact_suv_45"
+            ambient_temp_c = 25.0
+            initial_soc_pct = 85.0
+            regen_level = 2
+            part_specs = {}
+            overrides = CustomVehicleOverrides(
+                ambient_temp_c=ambient_temp_c,
+                initial_soc_pct=initial_soc_pct,
+            )
             fault_inject_s = None
             fault_flags = FaultFlags()
         else:
-            fault_inject_s = int(rng.integers(5, 220))
-            fault_flags = fault_catalog[int(rng.integers(0, len(fault_catalog)))]
+            preset_id = presets[(run_id // len(routes)) % len(presets)]
+            overrides = CustomVehicleOverrides(
+                ambient_temp_c=ambient_temp_c,
+                initial_soc_pct=initial_soc_pct,
+            )
+            if run_id % 3 == 1:
+                preset_id = "custom"
+                pack_kwh = float(rng.uniform(24.0, 65.0))
+                nom_v = 400.0 + (pack_kwh - 50.0) * 2.5 if pack_kwh > 50.0 else float(rng.uniform(310.0, 385.0))
+                overrides = CustomVehicleOverrides(
+                    mass_kg=float(rng.uniform(1180.0, 2120.0)),
+                    drag_coefficient=float(rng.uniform(0.27, 0.35)),
+                    frontal_area_m2=float(rng.uniform(2.15, 2.55)),
+                    pack_capacity_kwh=pack_kwh,
+                    nominal_voltage_v=nom_v,
+                    peak_power_kw=float(rng.uniform(65.0, 175.0)),
+                    ambient_temp_c=ambient_temp_c,
+                    initial_soc_pct=initial_soc_pct,
+                )
+
+            # Orthogonal healthy vs faulty split across all routes & ambients (-5 C..48 C).
+            if (run_id // 3) % 3 == 0 or (run_id % 5 == 0):
+                fault_inject_s = None
+                fault_flags = FaultFlags()
+            else:
+                fault_inject_s = int(rng.integers(5, 160))
+                fault_flags = fault_catalog[int(rng.integers(0, len(fault_catalog)))]
 
         scenarios.append(
             DriveScenario(
                 run_id=run_id,
                 preset_id=preset_id,
                 route_id=route_id,
+                mode="route",
                 ambient_temp_c=ambient_temp_c,
                 initial_soc_pct=initial_soc_pct,
                 regen_level=regen_level,
                 fault_inject_s=fault_inject_s,
                 fault_flags=fault_flags,
+                part_specs=part_specs,
                 custom_overrides=overrides,
             )
         )
@@ -105,16 +190,35 @@ def _simulate_scenario(
     scenario: DriveScenario,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Run one full physics simulation and extract 1 Hz causal features and forward labels."""
+    ring = TelemetryRingBuffer()
+
+    def _observe_numeric(s: EVSimulator) -> None:
+        ring.push_values(
+            s.battery.temps_k - CELSIUS_TO_KELVIN_OFFSET,
+            s.battery.module_voltages_v,
+            timestamp_s=s.elapsed_s,
+            speed_kmh=max(0.0, s.speed_mps * 3.6),
+            grade_pct=max(-45.0, min(45.0, s.grade_pct)),
+            pack_voltage_v=max(0.0, s.battery.pack_voltage_v),
+            pack_current_a=s.battery.pack_current_a,
+            soc_pct=min(max(s.battery.soc * 100.0, 0.0), 100.0),
+            nominal_voltage_v=s.profile.nominal_voltage_v,
+        )
+
     sim = EVSimulator(
         SimulationConfig(
             profile_id=scenario.preset_id,
             custom_overrides=scenario.custom_overrides,
             route_id=scenario.route_id,
-            mode="route",
+            mode=scenario.mode,
             regen_level=scenario.regen_level,
-        )
+            environment=EnvironmentConfig(ambient_temp_c=scenario.ambient_temp_c),
+            part_specs=scenario.part_specs,
+        ),
+        numeric_observer=_observe_numeric,
     )
-    ring = TelemetryRingBuffer()
+    if scenario.mode == "manual":
+        sim.set_manual_inputs(throttle=0.0, brake=0.0, regen_level=scenario.regen_level, grade_pct=0.0)
 
     feature_rows: list[np.ndarray] = []
     max_temps: list[float] = []
@@ -128,21 +232,15 @@ def _simulate_scenario(
         if scenario.fault_inject_s is not None and sec == scenario.fault_inject_s:
             sim.set_faults(scenario.fault_flags)
 
-        for step_idx in range(STEPS_PER_SECOND):
-            frame = sim.step(1)
-            if step_idx < STEPS_PER_SECOND - 1:
-                ring.push_frame(frame, nominal_voltage_v=sim.profile.nominal_voltage_v)
-            else:
-                last_feat = ring.push_and_extract(
-                    frame,
-                    nominal_voltage_v=sim.profile.nominal_voltage_v,
-                    pack_capacity_kwh=sim.profile.pack_capacity_kwh,
-                    ambient_temp_c=sim.profile.ambient_temp_c,
-                    vehicle_mass_kg=sim.profile.mass_kg,
-                    route_id=sim.route_id,
-                    mode=sim.mode,
-                    distance_m=sim.distance_m,
-                )
+        sim.step(STEPS_PER_SECOND)
+        last_feat = ring.extract_vector(
+            pack_capacity_kwh=sim.profile.pack_capacity_kwh,
+            ambient_temp_c=sim.profile.ambient_temp_c,
+            vehicle_mass_kg=sim.profile.mass_kg,
+            route_id=sim.route_id,
+            mode=sim.mode,
+            distance_m=sim.distance_m,
+        )
 
         feature_rows.append(last_feat[0])
         max_temps.append(float(last_feat[0, 0]))
@@ -156,7 +254,8 @@ def _simulate_scenario(
     x_run = np.vstack(feature_rows[:usable_len]).astype(np.float32)
     y_risk = np.zeros(usable_len, dtype=np.int32)
     y_range = np.zeros(usable_len, dtype=np.float32)
-    range_mask = np.ones(usable_len, dtype=bool)
+    is_stationary_run = scenario.mode == "manual" and distances_m[-1] < 250.0
+    range_mask = np.full(usable_len, not is_stationary_run, dtype=bool)
 
     pack_wh = sim.profile.pack_capacity_kwh * 1000.0
     inject_s = scenario.fault_inject_s
@@ -168,15 +267,20 @@ def _simulate_scenario(
         rapid_heating = (mean_temps[end_idx] - mean_temps[i]) >= 1.5 and max_temps[end_idx] >= 32.0
         y_risk[i] = 1 if (sustained_hot or localized_spread or rapid_heating) else 0
 
-        r_end = i + RANGE_HORIZON_S
-        if distances_m[r_end] - distances_m[i] < 500.0:
-            r_end = RUN_DURATION_S - 1
-        delta_km = max((distances_m[r_end] - distances_m[i]) / 1000.0, 0.5)
-        delta_wh = net_whs[r_end] - net_whs[i]
-        wh_per_km = min(max(delta_wh / delta_km, 95.0), 380.0)
-        y_range[i] = min(max((socs[i] * pack_wh) / wh_per_km, 0.0), 500.0)
-        if inject_s is not None and has_agg_load and i < inject_s <= r_end:
-            range_mask[i] = False
+        if not is_stationary_run:
+            r_end = i + RANGE_HORIZON_S
+            if distances_m[r_end] - distances_m[i] < 500.0:
+                r_end = RUN_DURATION_S - 1
+            seg_dist_m = distances_m[r_end] - distances_m[i]
+            if seg_dist_m < 200.0:
+                range_mask[i] = False
+            else:
+                delta_km = seg_dist_m / 1000.0
+                delta_wh = net_whs[r_end] - net_whs[i]
+                wh_per_km = min(max(delta_wh / delta_km, 95.0), 380.0)
+                y_range[i] = min(max((socs[i] * pack_wh) / wh_per_km, 0.0), 700.0)
+                if inject_s is not None and has_agg_load and i < inject_s <= r_end:
+                    range_mask[i] = False
 
     groups = np.full(usable_len, scenario.run_id, dtype=np.int32)
     return x_run, y_risk, y_range, range_mask, groups
@@ -215,40 +319,50 @@ def train_and_evaluate() -> dict[str, object]:
     oof_range_preds = np.zeros(len(y_range_clean), dtype=np.float64)
 
     clf_params: dict[str, object] = {
-        "n_estimators": 90,
-        "max_depth": 4,
-        "learning_rate": 0.08,
+        "n_estimators": 120,
+        "max_depth": 5,
+        "learning_rate": 0.06,
         "subsample": 0.85,
         "colsample_bytree": 0.85,
-        "min_child_weight": 5,
+        "min_child_weight": 3,
         "reg_lambda": 2.0,
         "eval_metric": "logloss",
         "random_state": 42,
-        "n_jobs": 1,
+        "n_jobs": 4,
     }
     reg_params: dict[str, object] = {
-        "n_estimators": 140,
+        "n_estimators": 180,
         "max_depth": 6,
-        "learning_rate": 0.06,
+        "learning_rate": 0.05,
         "subsample": 0.85,
         "colsample_bytree": 0.90,
-        "min_child_weight": 5,
+        "min_child_weight": 3,
         "reg_lambda": 2.0,
         "objective": "reg:squarederror",
         "random_state": 42,
-        "n_jobs": 1,
+        "n_jobs": 4,
     }
 
     for train_idx, val_idx in gkf.split(x_all, y_risk_all, groups=groups_all):
         clf = xgb.XGBClassifier(**clf_params)
         clf.fit(x_all[train_idx], y_risk_all[train_idx])
         booster = clf.get_booster()
-        train_logits = booster.inplace_predict(x_all[train_idx], predict_type="margin")
         val_logits = booster.inplace_predict(x_all[val_idx], predict_type="margin")
         oof_risk_logits[val_idx] = val_logits
 
+        inner_oof_logits = np.zeros(len(train_idx), dtype=np.float64)
+        inner_gkf = GroupKFold(n_splits=4)
+        for in_tr, in_va in inner_gkf.split(
+            x_all[train_idx], y_risk_all[train_idx], groups=groups_all[train_idx]
+        ):
+            inner_clf = xgb.XGBClassifier(**clf_params)
+            inner_clf.fit(x_all[train_idx[in_tr]], y_risk_all[train_idx[in_tr]])
+            inner_oof_logits[in_va] = inner_clf.get_booster().inplace_predict(
+                x_all[train_idx[in_va]], predict_type="margin"
+            )
+
         platt = LogisticRegression(random_state=42)
-        platt.fit(train_logits.reshape(-1, 1), y_risk_all[train_idx])
+        platt.fit(inner_oof_logits.reshape(-1, 1), y_risk_all[train_idx])
         oof_risk_probs[val_idx] = platt.predict_proba(val_logits.reshape(-1, 1))[:, 1]
 
     for train_idx, val_idx in gkf.split(x_range, y_range_clean, groups=groups_range):

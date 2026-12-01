@@ -43,9 +43,15 @@ function presetsMatch(
 ): boolean {
   return (
     Math.abs(env.ambient_temp_c - cfg.ambient_temp_c) < 0.5 &&
+    Math.abs(env.humidity_pct - cfg.humidity_pct) < 1 &&
+    Math.abs(env.wind_speed_kmh - cfg.wind_speed_kmh) < 1 &&
+    Math.abs(env.wind_heading_deg - cfg.wind_heading_deg) < 1 &&
     env.road_surface === cfg.road_surface &&
+    Math.abs(env.precipitation_mmh - cfg.precipitation_mmh) < 0.5 &&
     Math.abs(env.altitude_m - cfg.altitude_m) < 25 &&
-    Math.abs(env.wind_speed_kmh - cfg.wind_speed_kmh) < 1
+    Math.abs(env.hvac_setpoint_c - cfg.hvac_setpoint_c) < 0.5 &&
+    Math.abs(env.solar_load_wm2 - cfg.solar_load_wm2) < 10 &&
+    env.hvac_mode === cfg.hvac_mode
   )
 }
 

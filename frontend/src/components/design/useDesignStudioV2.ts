@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ViewportEngine } from '../../engine/ViewportEngine'
-import type { DesignCategoryId, DesignPartId } from '../../types/telemetry'
+import type {
+  DesignCategoryId,
+  DesignPartId,
+  VehicleProportions,
+} from '../../types/telemetry'
 import type {
   DesignV2ApplyResponse,
   DesignV2CatalogResponse,
@@ -19,6 +23,11 @@ export interface DesignV2LoadResponseExt extends DesignV2StateResponse {
   name: string
   manufacturer: string
   platform: string
+}
+
+export interface DesignV2SyncMeta {
+  label: string
+  claimedRangeKm: number
 }
 
 export interface UseDesignStudioV2Result {
@@ -66,6 +75,7 @@ export function useDesignStudioV2({
   onSyncLiveSimulator: (
     simulatorProfile: DesignV2SimulatorProfile,
     appliedLegacySpecs?: Record<string, string>,
+    meta?: DesignV2SyncMeta,
   ) => void
 }): UseDesignStudioV2Result {
   const [categories, setCategories] = useState<DesignV2CategoryMeta[]>([])
@@ -92,6 +102,11 @@ export function useDesignStudioV2({
 
   const selectedPartsRef = useRef(selectedParts)
   const activePrototypeIdRef = useRef(activePrototypeId)
+  const prototypesRef = useRef(prototypes)
+  const liveProportionsRef = useRef<VehicleProportions | null>(null)
+  const wasInDesignRef = useRef<boolean>(false)
+  const validateAbortRef = useRef<AbortController | null>(null)
+  const validateSeqRef = useRef<number>(0)
 
   useEffect(() => {
     selectedPartsRef.current = selectedParts
@@ -101,8 +116,22 @@ export function useDesignStudioV2({
     activePrototypeIdRef.current = activePrototypeId
   }, [activePrototypeId])
 
+  useEffect(() => {
+    prototypesRef.current = prototypes
+  }, [prototypes])
+
+  useEffect(() => {
+    return () => {
+      validateAbortRef.current?.abort()
+    }
+  }, [])
+
   const runValidate = useCallback(
     async (nextParts: Partial<Record<DesignPartId, string>>, protoId: string) => {
+      validateAbortRef.current?.abort()
+      const controller = new AbortController()
+      validateAbortRef.current = controller
+      const seq = ++validateSeqRef.current
       setValidating(true)
       try {
         const res = await fetch(`${apiBase}/api/design/v2/validate`, {
@@ -112,20 +141,30 @@ export function useDesignStudioV2({
             selected_parts: nextParts,
             prototype_id: protoId,
           }),
+          signal: controller.signal,
         })
+        if (seq !== validateSeqRef.current) return null
         if (!res.ok) {
           setErrorMsg(`Validation failed (HTTP ${res.status})`)
           return null
         }
         const data = (await res.json()) as DesignV2ValidationResult
+        if (seq !== validateSeqRef.current) return null
         setValidation(data)
         setErrorMsg(null)
         return data
-      } catch {
-        setErrorMsg('Unable to reach Design Studio validation API')
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return null
+        }
+        if (seq === validateSeqRef.current) {
+          setErrorMsg('Unable to reach Design Studio validation API')
+        }
         return null
       } finally {
-        setValidating(false)
+        if (seq === validateSeqRef.current) {
+          setValidating(false)
+        }
       }
     },
     [apiBase],
@@ -157,7 +196,6 @@ export function useDesignStudioV2({
           }
           setSelectedParts(stData.selected_parts)
           setValidation(stData.validation)
-          viewportRef.current?.setVehicleProportions(stData.proportions)
         }
         setErrorMsg(null)
       } catch (err) {
@@ -169,18 +207,23 @@ export function useDesignStudioV2({
     }
     void loadInitial()
     return () => controller.abort()
-  }, [apiBase, viewportRef])
+  }, [apiBase])
 
   useEffect(() => {
     const vp = viewportRef.current
     if (!vp) return
     if (activeTabIsDesign) {
+      wasInDesignRef.current = true
       if (validation?.proportions) {
         vp.setVehicleProportions(validation.proportions)
       }
       vp.setCategoryFocus(expandedCategory)
       vp.setPartVisibility('body_shell', showBodyShell)
     } else {
+      if (wasInDesignRef.current) {
+        wasInDesignRef.current = false
+        vp.setVehicleProportions(liveProportionsRef.current)
+      }
       vp.setCategoryFocus(null)
       vp.setPartVisibility('body_shell', true)
     }
@@ -233,10 +276,19 @@ export function useDesignStudioV2({
           return
         }
         const data = (await res.json()) as DesignV2LoadResponseExt
-        setActivePrototypeId(data.prototype_id ?? prototypeId)
+        const resolvedProtoId = data.prototype_id ?? prototypeId
+        setActivePrototypeId(resolvedProtoId)
         setSelectedParts(data.selected_parts)
         setValidation(data.validation)
-        onSyncLiveSimulator(data.simulator_profile)
+        liveProportionsRef.current = data.proportions
+        const fallbackProto = prototypesRef.current.find(
+          (p) => p.prototype_id === resolvedProtoId,
+        )
+        const label = data.name || fallbackProto?.name || 'Custom Build'
+        onSyncLiveSimulator(data.simulator_profile, data.applied_legacy_specs, {
+          label,
+          claimedRangeKm: data.validation.vehicle_specs.claimed_range_km,
+        })
         viewportRef.current?.setVehicleProportions(data.proportions)
         viewportRef.current?.highlightPartSwap('battery_pack', false)
       } catch {
@@ -265,6 +317,8 @@ export function useDesignStudioV2({
   const autoFixMismatch = useCallback(async () => {
     const patch = validation?.auto_fix_patch
     if (!patch || Object.keys(patch).length === 0) return
+    setAppliedStatusMsg(null)
+    setTestBenchResult(null)
     const nextParts: Partial<Record<DesignPartId, string>> = {
       ...selectedPartsRef.current,
       ...patch,
@@ -297,8 +351,24 @@ export function useDesignStudioV2({
       const data = (await res.json()) as DesignV2ApplyResponse
       setSelectedParts(data.selected_parts)
       setValidation(data.validation)
+      liveProportionsRef.current = data.proportions
       viewportRef.current?.setVehicleProportions(data.proportions)
-      onSyncLiveSimulator(data.simulator_profile, data.applied_legacy_specs)
+      const resolvedProtoId = data.prototype_id ?? activePrototypeIdRef.current
+      const proto = prototypesRef.current.find((p) => p.prototype_id === resolvedProtoId)
+      const isModified =
+        proto !== undefined &&
+        Object.entries(proto.selected_parts).some(
+          ([k, v]) => data.selected_parts[k as DesignPartId] !== v,
+        )
+      const label = proto
+        ? isModified
+          ? `${proto.name} (Modified)`
+          : proto.name
+        : 'Custom Build'
+      onSyncLiveSimulator(data.simulator_profile, data.applied_legacy_specs, {
+        label,
+        claimedRangeKm: data.validation.vehicle_specs.claimed_range_km,
+      })
       setAppliedStatusMsg(
         `Synced to Twin :: ${data.simulator_profile.pack_capacity_kwh} kWh | ${data.simulator_profile.peak_power_kw} kW | ${data.simulator_profile.mass_kg} kg`,
       )

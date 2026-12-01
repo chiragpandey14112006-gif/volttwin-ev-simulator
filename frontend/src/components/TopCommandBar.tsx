@@ -21,7 +21,7 @@ interface WorkbenchHeaderProps {
   onModeChange: (mode: DriveMode) => void
 }
 
-const SPEED_MULTIPLIERS: readonly SpeedMultiplier[] = [1, 2, 5]
+const SPEED_MULTIPLIERS: readonly SpeedMultiplier[] = [0.5, 1, 2, 5]
 
 const WORKBENCH_TABS: ReadonlyArray<{ id: WorkbenchTab; label: string }> = [
   { id: 'overview', label: 'Overview' },

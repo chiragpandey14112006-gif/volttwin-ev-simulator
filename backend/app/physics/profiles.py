@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 VehiclePresetId = Literal["compact_suv_30", "compact_suv_45", "custom"]
+BatteryChemistry = Literal["lfp", "nmc"]
 
 CELSIUS_TO_KELVIN_OFFSET = 273.15
 
@@ -15,8 +16,12 @@ class CustomVehicleOverrides(BaseModel):
     mass_kg: float | None = Field(default=None, ge=600.0, le=4500.0)
     drag_coefficient: float | None = Field(default=None, ge=0.15, le=0.65)
     frontal_area_m2: float | None = Field(default=None, ge=1.2, le=4.5)
+    wheel_radius_m: float | None = Field(default=None, ge=0.20, le=0.55)
+    drivetrain_mechanical_efficiency: float | None = Field(default=None, ge=0.80, le=0.995)
+    auxiliary_load_w: float | None = Field(default=None, ge=0.0, le=10_000.0)
     pack_capacity_kwh: float | None = Field(default=None, ge=10.0, le=200.0)
     nominal_voltage_v: float | None = Field(default=None, ge=150.0, le=900.0)
+    battery_chemistry: BatteryChemistry | None = None
     peak_power_kw: float | None = Field(default=None, ge=25.0, le=500.0)
     peak_torque_nm: float | None = Field(default=None, ge=80.0, le=1200.0)
     ambient_temp_c: float | None = Field(default=None, ge=-20.0, le=55.0)
@@ -39,6 +44,7 @@ class VehicleProfile(BaseModel):
     drivetrain_mechanical_efficiency: float = Field(default=0.97, ge=0.80, le=0.995)
     pack_capacity_j: float = Field(gt=0.0)
     nominal_voltage_v: float = Field(ge=150.0, le=900.0)
+    battery_chemistry: BatteryChemistry = "lfp"
     peak_power_w: float = Field(ge=25_000.0, le=500_000.0)
     peak_torque_nm: float = Field(ge=80.0, le=1200.0)
     max_speed_mps: float = Field(default=140.0 / 3.6, ge=15.0, le=90.0)
@@ -107,10 +113,18 @@ def build_vehicle_profile(
                 updates["drag_coefficient"] = overrides.drag_coefficient
             if overrides.frontal_area_m2 is not None:
                 updates["frontal_area_m2"] = overrides.frontal_area_m2
+            if overrides.wheel_radius_m is not None:
+                updates["wheel_radius_m"] = overrides.wheel_radius_m
+            if overrides.drivetrain_mechanical_efficiency is not None:
+                updates["drivetrain_mechanical_efficiency"] = overrides.drivetrain_mechanical_efficiency
+            if overrides.auxiliary_load_w is not None:
+                updates["auxiliary_load_w"] = overrides.auxiliary_load_w
             if overrides.pack_capacity_kwh is not None:
                 updates["pack_capacity_j"] = overrides.pack_capacity_kwh * 3_600_000.0
             if overrides.nominal_voltage_v is not None:
                 updates["nominal_voltage_v"] = overrides.nominal_voltage_v
+            if overrides.battery_chemistry is not None:
+                updates["battery_chemistry"] = overrides.battery_chemistry
             if overrides.peak_power_kw is not None:
                 updates["peak_power_w"] = overrides.peak_power_kw * 1000.0
             if overrides.peak_torque_nm is not None:

@@ -84,6 +84,7 @@ class PartOptionV2(BaseModel):
     drag_delta: float = 0.0
     aux_load_delta_w: float = 0.0
     clearance_bonus: float = 0.0
+    chemistry: Literal["lfp", "nmc"] = "lfp"
     legacy_part_spec: str | None = None
 
 
@@ -235,6 +236,23 @@ DESIGN_PARTS_CATALOG: tuple[PartDefinitionV2, ...] = (
                 nominal_voltage_v=400.0,
                 legacy_part_spec="lfp_prism",
             ),
+            PartOptionV2(
+                spec_id="nmc_55",
+                label="55 kWh NMC-811 High-Density Pack",
+                plain_summary="Energy-dense 55 kWh Nickel-Manganese-Cobalt pack delivering more kWh at lower floor weight.",
+                india_tip="Lighter than LFP for agile handling and long range, though high 45°C heat accelerates degradation.",
+                badge="High Energy Density",
+                mass_kg=305.0,
+                cost_inr_lakhs=5.65,
+                efficiency_delta_pct=0.8,
+                thermal_rating="46°C Liquid Required",
+                compatible_voltage_range=(320.0, 445.0),
+                max_temp_c=47.0,
+                capacity_kwh=55.0,
+                nominal_voltage_v=385.0,
+                chemistry="nmc",
+                legacy_part_spec="nmc_high_density",
+            ),
         ),
     ),
     PartDefinitionV2(
@@ -325,7 +343,7 @@ DESIGN_PARTS_CATALOG: tuple[PartDefinitionV2, ...] = (
                 cost_inr_lakhs=0.52,
                 efficiency_delta_pct=0.6,
                 thermal_rating="55°C Heavy Duty",
-                compatible_voltage_range=(300.0, 480.0),
+                compatible_voltage_range=(340.0, 480.0),
                 max_temp_c=78.0,
                 power_kw=11.0,
                 legacy_part_spec="obc_11kw_sic",
@@ -740,7 +758,7 @@ DESIGN_PARTS_CATALOG: tuple[PartDefinitionV2, ...] = (
                 compatible_voltage_range=(280.0, 460.0),
                 max_temp_c=50.0,
                 cooling_factor=0.90,
-                legacy_part_spec="dual_loop_liquid",
+                legacy_part_spec="single_circuit_liquid",
             ),
             PartOptionV2(
                 spec_id="cooling_dual_active",
@@ -899,7 +917,7 @@ DESIGN_PARTS_CATALOG: tuple[PartDefinitionV2, ...] = (
                 thermal_rating="48°C Ready",
                 compatible_voltage_range=(11.0, 16.0),
                 max_temp_c=175.0,
-                legacy_part_spec="cast_iron",
+                legacy_part_spec="front_disc_rear_drum",
             ),
             PartOptionV2(
                 spec_id="brakes_all_disc",

@@ -26,6 +26,10 @@
     "active_dtc_alerts"
   ],
   "properties": {
+    "session_id": {
+      "type": "string",
+      "description": "Optional live simulation session identifier."
+    },
     "timestamp": {
       "type": "number",
       "minimum": 0,

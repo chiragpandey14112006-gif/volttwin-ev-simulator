@@ -1,10 +1,15 @@
 import asyncio
 from contextlib import asynccontextmanager
+import copy
+from functools import lru_cache
 import json
+import os
 import time
 from typing import TypeGuard
+import uuid
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+import anyio
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.websockets import WebSocketState
 from pydantic import ValidationError
@@ -101,6 +106,20 @@ def _get_ws_sessions(application: FastAPI) -> set["WebSocketSimulationSession"]:
     return sessions
 
 
+def _resolve_active_sim(request: Request, session_id: str | None = None) -> EVSimulator:
+    """Resolve the target live WebSocket simulator by session_id or recency, falling back to rest_sim."""
+    sessions = _get_ws_sessions(request.app)
+    explicit_id = session_id or request.headers.get("x-session-id")
+    if explicit_id:
+        for session in list(sessions):
+            if session.session_id == explicit_id:
+                return session.sim
+    if sessions:
+        most_recent = max(sessions, key=lambda s: s.last_active_at)
+        return most_recent.sim
+    return _get_rest_simulator(request.app)
+
+
 def _resolve_part_id(raw: str) -> PartId:
     for pid in PART_DEF_MAP:
         if pid == raw:
@@ -117,6 +136,22 @@ async def lifespan(application: FastAPI):
     yield
 
 
+DEFAULT_ALLOWED_ORIGINS: tuple[str, ...] = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+)
+
+
+def _resolve_allowed_origins() -> list[str]:
+    raw = os.getenv("VOLTTWIN_ALLOWED_ORIGINS", "")
+    custom = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    return custom if custom else list(DEFAULT_ALLOWED_ORIGINS)
+
+
+_ALLOWED_ORIGINS = _resolve_allowed_origins()
+
 app = FastAPI(
     title="VoltTwin EV HIL Simulator API",
     version="0.3.0",
@@ -125,13 +160,8 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-    ],
-    allow_credentials=True,
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_credentials="*" not in _ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -167,16 +197,35 @@ class WebSocketSimulationSession:
 
     def __init__(self, bundle: ModelBundle) -> None:
         self.bundle = bundle
+        self.session_id: str = uuid.uuid4().hex[:12]
+        self.last_active_at: float = time.monotonic()
         self.config = SimulationConfig()
-        self.sim: EVSimulator = create_ml_simulator(bundle, config=self.config)
+        self.sim: EVSimulator = create_ml_simulator(
+            bundle, config=self.config, session_id=self.session_id
+        )
         self.playing: bool = True
+
+    def _sync_ambient_config(self, ambient_temp_c: float) -> None:
+        clamped_c = min(max(float(ambient_temp_c), -20.0), 55.0)
+        existing = self.config.custom_overrides or CustomVehicleOverrides()
+        self.config = self.config.model_copy(
+            update={
+                "environment": self.sim.environment.model_copy(),
+                "custom_overrides": existing.model_copy(update={"ambient_temp_c": clamped_c}),
+            }
+        )
 
     def _rebuild_preserving_state(self, reset_faults: bool = False) -> None:
         faults = FaultFlags() if reset_faults else self.sim.battery.faults.model_copy()
         part_faults = {} if reset_faults else self.sim.parts_health.get_part_faults()
+        existing = self.config.custom_overrides or CustomVehicleOverrides()
+        synced_overrides = existing.model_copy(
+            update={"ambient_temp_c": self.sim.environment.ambient_temp_c}
+        )
         cfg = self.config.model_copy(
             update={
                 "faults": faults,
+                "custom_overrides": synced_overrides,
                 "environment": self.sim.environment.model_copy(),
                 "part_specs": self.sim.parts_health.get_specs(),
                 "part_faults": part_faults,
@@ -185,10 +234,16 @@ class WebSocketSimulationSession:
         self.config = cfg
         self.sim.reset(config=cfg)
 
-    def apply_command(self, message: dict[str, object]) -> None:
-        cmd_raw = message.get("type") or message.get("command") or message.get("action")
+    def apply_command(self, message: dict[str, object]) -> dict[str, object] | None:
+        self.last_active_at = time.monotonic()
+        cmd_raw = (
+            message.get("type")
+            or message.get("cmd")
+            or message.get("command")
+            or message.get("action")
+        )
         if not isinstance(cmd_raw, str):
-            return
+            return None
 
         if cmd_raw == "play":
             self.playing = True
@@ -244,10 +299,7 @@ class WebSocketSimulationSession:
             if _is_num(raw_temp):
                 clamped_c = min(max(float(raw_temp), -20.0), 55.0)
                 self.sim.set_ambient_temp_c(clamped_c)
-                existing = self.config.custom_overrides or CustomVehicleOverrides()
-                self.config = self.config.model_copy(
-                    update={"custom_overrides": existing.model_copy(update={"ambient_temp_c": clamped_c})}
-                )
+                self._sync_ambient_config(clamped_c)
         elif cmd_raw == "set_environment":
             raw_amb = message.get("ambient_temp_c")
             raw_hum = message.get("humidity_pct")
@@ -276,27 +328,14 @@ class WebSocketSimulationSession:
                 solar_load_wm2=float(raw_solar) if _is_num(raw_solar) else None,
                 hvac_mode=hvac_id,
             )
-            if amb_val is not None:
-                existing = self.config.custom_overrides or CustomVehicleOverrides()
-                self.config = self.config.model_copy(
-                    update={"custom_overrides": existing.model_copy(update={"ambient_temp_c": min(max(amb_val, -20.0), 55.0)})}
-                )
-            self.config = self.config.model_copy(update={"environment": self.sim.environment.model_copy()})
+            self._sync_ambient_config(self.sim.environment.ambient_temp_c)
         elif cmd_raw == "apply_env_preset":
             raw_pid = message.get("preset_id", message.get("preset"))
             if isinstance(raw_pid, str):
                 env_preset = VALID_ENV_PRESETS.get(raw_pid)
                 if env_preset is not None:
                     self.sim.apply_env_preset(env_preset)
-                    existing = self.config.custom_overrides or CustomVehicleOverrides()
-                    self.config = self.config.model_copy(
-                        update={
-                            "environment": self.sim.environment.model_copy(),
-                            "custom_overrides": existing.model_copy(
-                                update={"ambient_temp_c": self.sim.environment.ambient_temp_c}
-                            ),
-                        }
-                    )
+                    self._sync_ambient_config(self.sim.environment.ambient_temp_c)
         elif cmd_raw == "swap_part_spec":
             raw_part = message.get("part_id")
             raw_spec = message.get("spec_id")
@@ -346,6 +385,19 @@ class WebSocketSimulationSession:
                 next_val = bool(explicit) if isinstance(explicit, bool) else not bool(getattr(faults, fault_name))
                 setattr(faults, fault_name, next_val)
                 self.sim.set_faults(faults)
+        elif cmd_raw == "inspect_part":
+            raw_part = message.get("part_id")
+            if isinstance(raw_part, str):
+                for valid_part in PART_DEF_MAP:
+                    if valid_part == raw_part:
+                        result = self.sim.parts_health.inspect_part(
+                            valid_part, self.sim.battery.max_temp_c
+                        )
+                        return {
+                            "type": "part_inspection_result",
+                            "session_id": self.session_id,
+                            **result,
+                        }
         elif cmd_raw == "update_custom_params":
             raw_params = message.get("params", message)
             if isinstance(raw_params, dict):
@@ -358,12 +410,15 @@ class WebSocketSimulationSession:
                     existing = self.config.custom_overrides or CustomVehicleOverrides()
                     merged = existing.model_copy(update=filtered)
                     validated = CustomVehicleOverrides.model_validate(merged.model_dump())
+                    if "ambient_temp_c" in filtered and validated.ambient_temp_c is not None:
+                        self.sim.set_ambient_temp_c(validated.ambient_temp_c)
                     self.config = self.config.model_copy(
                         update={"profile_id": "custom", "custom_overrides": validated}
                     )
                     self._rebuild_preserving_state(reset_faults=False)
                 except ValidationError:
-                    return
+                    return None
+        return None
 
 
 def _build_environment_response(sim: EVSimulator) -> EnvironmentResponse:
@@ -412,8 +467,11 @@ def get_health() -> dict[str, object]:
 
 
 @app.get("/api/health/vehicle", response_model=VehicleHealthResponse)
-def get_vehicle_health() -> VehicleHealthResponse:
-    sim = _get_rest_simulator(app)
+def get_vehicle_health(
+    request: Request,
+    session_id: str | None = Query(default=None),
+) -> VehicleHealthResponse:
+    sim = _resolve_active_sim(request, session_id)
     parts = sim.parts_health.serialize_parts(sim.battery.max_temp_c)
     groups: dict[SubsystemGroup, list[float]] = {
         "Energy Storage": [],
@@ -440,8 +498,11 @@ def get_vehicle_health() -> VehicleHealthResponse:
 
 
 @app.get("/api/health/parts", response_model=PartsHealthListResponse)
-def get_all_parts_health() -> PartsHealthListResponse:
-    sim = _get_rest_simulator(app)
+def get_all_parts_health(
+    request: Request,
+    session_id: str | None = Query(default=None),
+) -> PartsHealthListResponse:
+    sim = _resolve_active_sim(request, session_id)
     return PartsHealthListResponse.model_validate(
         {
             "vehicle_health_score": sim.parts_health.compute_vehicle_health_score(),
@@ -451,18 +512,26 @@ def get_all_parts_health() -> PartsHealthListResponse:
 
 
 @app.get("/api/health/parts/{part_id}", response_model=PartDetailResponse)
-def get_single_part_health(part_id: str) -> PartDetailResponse:
+def get_single_part_health(
+    part_id: str,
+    request: Request,
+    session_id: str | None = Query(default=None),
+) -> PartDetailResponse:
     typed_pid = _resolve_part_id(part_id)
-    sim = _get_rest_simulator(app)
+    sim = _resolve_active_sim(request, session_id)
     return PartDetailResponse.model_validate(
         sim.parts_health.serialize_part_detail(typed_pid, sim.battery.max_temp_c)
     )
 
 
 @app.post("/api/health/parts/{part_id}/inspect", response_model=PartInspectResponse)
-def inspect_single_part(part_id: str) -> PartInspectResponse:
+def inspect_single_part(
+    part_id: str,
+    request: Request,
+    session_id: str | None = Query(default=None),
+) -> PartInspectResponse:
     typed_pid = _resolve_part_id(part_id)
-    sim = _get_rest_simulator(app)
+    sim = _resolve_active_sim(request, session_id)
     return PartInspectResponse.model_validate(
         sim.parts_health.inspect_part(typed_pid, sim.battery.max_temp_c)
     )
@@ -501,8 +570,8 @@ def get_presets() -> dict[str, object]:
     }
 
 
-@app.get("/api/routes")
-def get_routes() -> dict[str, object]:
+@lru_cache(maxsize=1)
+def _cached_routes_payload() -> dict[str, object]:
     return {
         "routes": [
             {
@@ -530,15 +599,12 @@ def get_routes() -> dict[str, object]:
     }
 
 
-@app.get("/api/environment", response_model=EnvironmentResponse)
-def get_environment() -> EnvironmentResponse:
-    sim = _get_rest_simulator(app)
-    return _build_environment_response(sim)
+@app.get("/api/routes")
+def get_routes() -> dict[str, object]:
+    return copy.deepcopy(_cached_routes_payload())
 
 
-@app.put("/api/environment", response_model=EnvironmentResponse)
-def update_environment(payload: EnvironmentUpdateRequest) -> EnvironmentResponse:
-    sim = _get_rest_simulator(app)
+def _apply_env_update_to_sim(sim: EVSimulator, payload: EnvironmentUpdateRequest) -> None:
     if payload.preset_id is not None:
         sim.apply_env_preset(payload.preset_id)
     sim.set_environment(
@@ -553,20 +619,30 @@ def update_environment(payload: EnvironmentUpdateRequest) -> EnvironmentResponse
         solar_load_wm2=payload.solar_load_wm2,
         hvac_mode=payload.hvac_mode,
     )
-    for session in list(_get_ws_sessions(app)):
-        session.sim.set_environment(
-            ambient_temp_c=sim.environment.ambient_temp_c,
-            humidity_pct=sim.environment.humidity_pct,
-            wind_speed_kmh=sim.environment.wind_speed_kmh,
-            wind_heading_deg=sim.environment.wind_heading_deg,
-            road_surface=sim.environment.road_surface,
-            precipitation_mmh=sim.environment.precipitation_mmh,
-            altitude_m=sim.environment.altitude_m,
-            hvac_setpoint_c=sim.environment.hvac_setpoint_c,
-            solar_load_wm2=sim.environment.solar_load_wm2,
-            hvac_mode=sim.environment.hvac_mode,
-        )
+
+
+@app.get("/api/environment", response_model=EnvironmentResponse)
+def get_environment(
+    request: Request,
+    session_id: str | None = Query(default=None),
+) -> EnvironmentResponse:
+    sim = _resolve_active_sim(request, session_id)
     return _build_environment_response(sim)
+
+
+@app.put("/api/environment", response_model=EnvironmentResponse)
+def update_environment(
+    payload: EnvironmentUpdateRequest,
+    request: Request,
+    session_id: str | None = Query(default=None),
+) -> EnvironmentResponse:
+    rest_sim = _get_rest_simulator(request.app)
+    _apply_env_update_to_sim(rest_sim, payload)
+    for session in list(_get_ws_sessions(request.app)):
+        _apply_env_update_to_sim(session.sim, payload)
+        session._sync_ambient_config(session.sim.environment.ambient_temp_c)
+    active_sim = _resolve_active_sim(request, session_id)
+    return _build_environment_response(active_sim)
 
 
 @app.get("/api/environment/presets", response_model=EnvironmentPresetsResponse)
@@ -603,7 +679,10 @@ def apply_design(payload: DesignApplyRequest) -> DesignApplyResponse:
         if not sim.swap_part_spec(pid, spec_id):
             raise HTTPException(status_code=400, detail=f"Invalid spec {spec_id} for {pid}")
         for session in list(_get_ws_sessions(app)):
-            session.sim.swap_part_spec(pid, spec_id)
+            if session.sim.swap_part_spec(pid, spec_id):
+                session.config = session.config.model_copy(
+                    update={"part_specs": session.sim.parts_health.get_specs()}
+                )
 
     mods = sim.parts_health.get_modifiers(sim.environment)
     return DesignApplyResponse.model_validate(
@@ -633,6 +712,7 @@ async def websocket_telemetry(websocket: WebSocket) -> None:
     session = WebSocketSimulationSession(bundle)
     ws_sessions = _get_ws_sessions(app)
     ws_sessions.add(session)
+    send_lock = asyncio.Lock()
 
     async def receive_commands() -> None:
         while True:
@@ -642,48 +722,62 @@ async def websocket_telemetry(websocket: WebSocket) -> None:
             except json.JSONDecodeError:
                 continue
             if isinstance(decoded, dict):
-                session.apply_command(decoded)
+                response = session.apply_command(decoded)
+                if response is not None:
+                    try:
+                        async with send_lock:
+                            await websocket.send_json(response)
+                    except (WebSocketDisconnect, RuntimeError, ConnectionResetError, OSError):
+                        break
 
     async def send_telemetry() -> None:
         last_tick = time.perf_counter()
+        next_tick = last_tick + FIXED_DT_S
         while websocket.client_state == WebSocketState.CONNECTED:
             now = time.perf_counter()
             wall_dt = min(max(now - last_tick, 0.0), 0.25)
             last_tick = now
 
             if session.playing:
+                session.last_active_at = time.monotonic()
                 payload = session.sim.advance_wall_time(wall_dt if wall_dt > 0.0 else FIXED_DT_S)
             else:
                 payload = session.sim.to_telemetry_dict()
 
             try:
-                await websocket.send_json(payload)
+                async with send_lock:
+                    await websocket.send_json(payload)
             except (WebSocketDisconnect, RuntimeError, ConnectionResetError, OSError):
                 break
-            await asyncio.sleep(FIXED_DT_S)
 
-    receiver_task = asyncio.create_task(receive_commands())
-    sender_task = asyncio.create_task(send_telemetry())
+            after_send = time.perf_counter()
+            sleep_s = next_tick - after_send
+            if sleep_s <= 0.0:
+                next_tick = after_send + FIXED_DT_S
+                await anyio.sleep(FIXED_DT_S)
+            else:
+                next_tick += FIXED_DT_S
+                await anyio.sleep(sleep_s)
 
     try:
-        done, pending = await asyncio.wait(
-            {receiver_task, sender_task},
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        for task in pending:
-            task.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
-        for task in done:
-            exc = task.exception()
-            if exc is not None and not isinstance(
-                exc, (WebSocketDisconnect, RuntimeError, ConnectionResetError, OSError)
-            ):
-                raise exc
-    except (WebSocketDisconnect, RuntimeError, ConnectionResetError, OSError):
-        pass
+        async with anyio.create_task_group() as tg:
+            async def run_receiver() -> None:
+                try:
+                    await receive_commands()
+                except (WebSocketDisconnect, RuntimeError, ConnectionResetError, OSError):
+                    pass
+                finally:
+                    tg.cancel_scope.cancel()
+
+            async def run_sender() -> None:
+                try:
+                    await send_telemetry()
+                except (WebSocketDisconnect, RuntimeError, ConnectionResetError, OSError):
+                    pass
+                finally:
+                    tg.cancel_scope.cancel()
+
+            tg.start_soon(run_receiver)
+            tg.start_soon(run_sender)
     finally:
         ws_sessions.discard(session)
-        receiver_task.cancel()
-        sender_task.cancel()
-        await asyncio.gather(receiver_task, sender_task, return_exceptions=True)

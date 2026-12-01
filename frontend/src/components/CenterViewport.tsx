@@ -18,6 +18,16 @@ interface CalloutMeta {
   partName: string
   category: DesignCategoryId
   isLegacyPart: boolean
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+function formatCalloutTransform(x: number, y: number, w: number, h: number): string {
+  const clampedX = Math.min(Math.max(x, 120), Math.max(120, w - 180))
+  const clampedY = Math.min(Math.max(y - 32, 86), Math.max(86, h - 72))
+  return `translate3d(${clampedX.toFixed(0)}px, ${clampedY.toFixed(0)}px, 0) translate(-50%, -100%)`
 }
 
 const CATEGORY_DISPLAY_LABELS: Record<DesignCategoryId, string> = {
@@ -42,7 +52,6 @@ interface CenterViewportProps {
   explodedFactor: number
   displayMode: ViewportDisplayMode
   selectedModuleId: number | null
-  selectedPartId: PartId
   onExplodedFactorChange: (factor: number) => void
   onDisplayModeChange: (mode: ViewportDisplayMode) => void
   onSelectModule: (moduleId: number | null) => void
@@ -61,23 +70,18 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   viewportRef,
   onSelectModule,
   onSelectPart,
-  onHoverPart,
   onCalloutMeta,
   calloutElRef,
-  viewportBoxRef,
 }: {
   viewportRef: React.RefObject<ViewportEngine | null>
   onSelectModule: (moduleId: number | null) => void
   onSelectPart: (partId: PartId) => void
-  onHoverPart: (partId: PartId | null) => void
   onCalloutMeta: (meta: CalloutMeta | null) => void
   calloutElRef: React.RefObject<HTMLDivElement | null>
-  viewportBoxRef: React.RefObject<HTMLDivElement | null>
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const onSelectModuleRef = useRef(onSelectModule)
   const onSelectPartRef = useRef(onSelectPart)
-  const onHoverPartRef = useRef(onHoverPart)
   const onCalloutMetaRef = useRef(onCalloutMeta)
   const lastCalloutKeyRef = useRef<string | null>(null)
 
@@ -88,10 +92,6 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   useEffect(() => {
     onSelectPartRef.current = onSelectPart
   }, [onSelectPart])
-
-  useEffect(() => {
-    onHoverPartRef.current = onHoverPart
-  }, [onHoverPart])
 
   useEffect(() => {
     onCalloutMetaRef.current = onCalloutMeta
@@ -117,15 +117,11 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
         onSelectPartRef.current(partId)
       }
     })
-    const unsubHover = engine.onPartHover((partId) => {
-      onHoverPartRef.current(partId)
-    })
     const unsubCallout = engine.onCalloutUpdate((coords) => {
-      const callout = calloutElRef.current
-      const box = viewportBoxRef.current
-      if (!callout || !box) return
       if (coords === null) {
-        callout.style.opacity = '0'
+        if (calloutElRef.current) {
+          calloutElRef.current.style.opacity = '0'
+        }
         if (lastCalloutKeyRef.current !== null) {
           lastCalloutKeyRef.current = null
           onCalloutMetaRef.current(null)
@@ -139,20 +135,26 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
           partName: coords.partName,
           category: coords.category,
           isLegacyPart: coords.isLegacyPart,
+          x: coords.x,
+          y: coords.y,
+          w: coords.width,
+          h: coords.height,
         })
       }
-      const w = box.clientWidth
-      const h = box.clientHeight
-      const clampedX = Math.min(Math.max(coords.x, 120), Math.max(120, w - 180))
-      const clampedY = Math.min(Math.max(coords.y - 32, 86), Math.max(86, h - 72))
+      const callout = calloutElRef.current
+      if (!callout) return
       callout.style.opacity = '1'
-      callout.style.transform = `translate3d(${clampedX.toFixed(0)}px, ${clampedY.toFixed(0)}px, 0) translate(-50%, -100%)`
+      callout.style.transform = formatCalloutTransform(
+        coords.x,
+        coords.y,
+        coords.width,
+        coords.height,
+      )
     })
 
     return () => {
       unsubMod()
       unsubPart()
-      unsubHover()
       unsubCallout()
       engine.dispose()
       viewportRef.current = null
@@ -160,7 +162,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
         window.__VOLTTWIN_VIEWPORT__ = null
       }
     }
-  }, [viewportRef, calloutElRef, viewportBoxRef])
+  }, [viewportRef, calloutElRef])
 
   return <div ref={containerRef} className="h-full w-full" />
 })
@@ -172,7 +174,6 @@ export function CenterViewport({
   explodedFactor,
   displayMode,
   selectedModuleId,
-  selectedPartId,
   onExplodedFactorChange,
   onDisplayModeChange,
   onSelectModule,
@@ -181,7 +182,6 @@ export function CenterViewport({
   designOverlay,
 }: CenterViewportProps) {
   const [activeView, setActiveView] = useState<CameraPreset>('iso')
-  const [hoveredPartId, setHoveredPartId] = useState<PartId | null>(null)
   const [calloutMeta, setCalloutMeta] = useState<CalloutMeta | null>(null)
   const [throttleActive, setThrottleActive] = useState<boolean>(false)
   const [brakeActive, setBrakeActive] = useState<boolean>(false)
@@ -189,7 +189,6 @@ export function CenterViewport({
   const pedalsRef = useRef({ throttle: false, brake: false })
   const onDriveInputRef = useRef(onDriveInput)
   const calloutElRef = useRef<HTMLDivElement | null>(null)
-  const viewportBoxRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     onDriveInputRef.current = onDriveInput
@@ -275,9 +274,11 @@ export function CenterViewport({
       ? frame.modules.find((m) => m.id === selectedModuleId)
       : undefined
 
-  const calloutPartId = calloutMeta?.partId ?? hoveredPartId ?? selectedPartId
+  const calloutPartId = calloutMeta?.partId ?? null
   const calloutPart =
-    frame !== null ? frame.parts.find((p) => p.part_id === calloutPartId) : undefined
+    calloutPartId !== null && frame !== null
+      ? frame.parts.find((p) => p.part_id === calloutPartId)
+      : undefined
 
   const modTempColor =
     selectedModule !== undefined
@@ -298,18 +299,13 @@ export function CenterViewport({
           : '#38BDF8'
 
   return (
-    <section
-      ref={viewportBoxRef}
-      className="flex-1 min-w-0 h-full relative bg-[#0B0E11] overflow-hidden"
-    >
+    <section className="flex-1 min-w-0 h-full relative bg-[#0B0E11] overflow-hidden">
       <ThreeCanvasMount
         viewportRef={viewportRef}
         onSelectModule={onSelectModule}
         onSelectPart={onSelectPart}
-        onHoverPart={setHoveredPartId}
         onCalloutMeta={setCalloutMeta}
         calloutElRef={calloutElRef}
-        viewportBoxRef={viewportBoxRef}
       />
 
       <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-175px)] border border-[#222933] bg-[#12161C] px-2 py-1 flex items-center gap-2 overflow-x-auto">
@@ -389,11 +385,19 @@ export function CenterViewport({
         </div>
       </div>
 
-      {(calloutPart !== undefined || calloutMeta !== null) && (
+      {calloutMeta !== null && (
         <div
           ref={calloutElRef}
           className="pointer-events-none absolute top-0 left-0 z-10 border border-[#222933] bg-[#12161C] px-2.5 py-1 flex items-center gap-2 transition-opacity duration-75"
-          style={{ opacity: 0 }}
+          style={{
+            opacity: 1,
+            transform: formatCalloutTransform(
+              calloutMeta.x,
+              calloutMeta.y,
+              calloutMeta.w,
+              calloutMeta.h,
+            ),
+          }}
         >
           <span
             className="h-2 w-2 shrink-0"
@@ -401,16 +405,23 @@ export function CenterViewport({
           />
           <div className="flex flex-col leading-tight">
             <span className="text-[10px] font-mono font-semibold uppercase tracking-wide text-[#E6EDF3] whitespace-nowrap">
-              {calloutPart !== undefined ? calloutPart.name : calloutMeta?.partName}
+              {calloutPart !== undefined ? calloutPart.name : calloutMeta.partName}
             </span>
             <span className="text-[9px] font-mono tabular-nums text-[#8B949E] whitespace-nowrap">
               {calloutPart !== undefined
                 ? `${calloutPart.status} | ${calloutPart.temp_c.toFixed(1)}°C | ${calloutPart.health_pct.toFixed(0)}%`
-                : calloutMeta !== null
-                  ? `${CATEGORY_DISPLAY_LABELS[calloutMeta.category]} | CAD HARDWARE`
-                  : ''}
+                : `${CATEGORY_DISPLAY_LABELS[calloutMeta.category]} | CAD HARDWARE`}
             </span>
           </div>
+          <button
+            type="button"
+            onClick={() => viewportRef.current?.dismissCallout()}
+            className="pointer-events-auto ml-1 text-[#8B949E] hover:text-[#E6EDF3]"
+            aria-label="Dismiss part callout"
+            title="Dismiss callout"
+          >
+            <X className="h-3 w-3" />
+          </button>
         </div>
       )}
 

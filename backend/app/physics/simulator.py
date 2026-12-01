@@ -69,6 +69,9 @@ class SimulationConfig(BaseModel):
     environment: EnvironmentConfig = Field(default_factory=EnvironmentConfig)
     part_specs: dict[PartId, str] = Field(default_factory=dict)
     part_faults: dict[PartId, bool] = Field(default_factory=dict)
+    extra_powertrain_eff_delta: float = Field(default=0.0, ge=-0.15, le=0.15)
+    apply_legacy_mass_deltas: bool = True
+    design_cooling_mult: float = Field(default=1.0, ge=0.4, le=2.0)
 
 
 class EVSimulator:
@@ -81,17 +84,25 @@ class EVSimulator:
         step_observer: Callable[["EVSimulator", dict[str, object]], None] | None = None,
         ml_predictor: Callable[["EVSimulator", dict[str, object]], tuple[float, float]] | None = None,
         on_reset: Callable[[], None] | None = None,
+        session_id: str = "rest",
+        numeric_observer: Callable[["EVSimulator"], None] | None = None,
     ) -> None:
         self._risk_predictor = risk_predictor
         self._step_observer = step_observer
+        self._numeric_observer = numeric_observer
         self._ml_predictor = ml_predictor
         self._on_reset = on_reset
+        self.session_id: str = session_id
         self._init_state(config)
 
     def _init_state(self, config: SimulationConfig | None = None) -> None:
         cfg = config or SimulationConfig()
         overrides = cfg.custom_overrides
-        if (
+        if "environment" in cfg.model_fields_set:
+            overrides = (overrides or CustomVehicleOverrides()).model_copy(
+                update={"ambient_temp_c": cfg.environment.ambient_temp_c}
+            )
+        elif (
             (overrides is None or overrides.ambient_temp_c is None)
             and cfg.environment.ambient_temp_c != 25.0
         ):
@@ -106,6 +117,9 @@ class EVSimulator:
         self.mode: DriveMode = cfg.mode
         self.speed_multiplier: float = _validate_speed_multiplier(cfg.speed_multiplier)
         self.manual_inputs = ManualInputs(regen_level=cfg.regen_level)
+        self._extra_powertrain_eff_delta: float = cfg.extra_powertrain_eff_delta
+        self._apply_legacy_mass_deltas: bool = cfg.apply_legacy_mass_deltas
+        self._design_cooling_mult: float = cfg.design_cooling_mult
         self.battery = BatteryPack(self.profile)
         self.battery.faults = cfg.faults.model_copy()
 
@@ -117,8 +131,20 @@ class EVSimulator:
         self.parts_health.set_part_fault("battery_pack", self.battery.faults.hot_cell_mod04)
         self.parts_health.set_part_fault("cooling_loop", self.battery.faults.coolant_pump_failure)
 
-        mods = self.parts_health.get_modifiers(self.environment)
-        self.battery.set_spec_modifiers(mods.cooling_mult, mods.pack_esr_mult)
+        mods = self.parts_health.get_modifiers(
+            self.environment, apply_mass_deltas=self._apply_legacy_mass_deltas
+        )
+        effective_chemistry = (
+            self.profile.battery_chemistry
+            if (cfg.profile_id == "custom" and overrides is not None and overrides.battery_chemistry is not None)
+            else mods.battery_chemistry
+        )
+        self.battery.set_spec_modifiers(
+            mods.cooling_mult * self._design_cooling_mult,
+            mods.pack_esr_mult,
+            active_chiller=mods.has_active_chiller,
+            chemistry=effective_chemistry,
+        )
 
         self.elapsed_s: float = 0.0
         self.speed_mps: float = 0.0
@@ -277,8 +303,15 @@ class EVSimulator:
     def swap_part_spec(self, part_id: PartId, spec_id: str) -> bool:
         changed = self.parts_health.swap_spec(part_id, spec_id)
         if changed:
-            mods = self.parts_health.get_modifiers(self.environment)
-            self.battery.set_spec_modifiers(mods.cooling_mult, mods.pack_esr_mult)
+            mods = self.parts_health.get_modifiers(
+                self.environment, apply_mass_deltas=self._apply_legacy_mass_deltas
+            )
+            self.battery.set_spec_modifiers(
+                mods.cooling_mult * self._design_cooling_mult,
+                mods.pack_esr_mult,
+                active_chiller=mods.has_active_chiller,
+                chemistry=mods.battery_chemistry,
+            )
         return changed
 
     def _compute_route_pedals(self, target_speed_mps: float) -> tuple[float, float]:
@@ -324,8 +357,6 @@ class EVSimulator:
                 regen_level = self.manual_inputs.regen_level
                 coasting_regen = True
 
-            mods = self.parts_health.get_modifiers(self.environment)
-            road_spec = ROAD_SURFACES[self.environment.road_surface]
             air_density = compute_moist_air_density(
                 self.environment.altitude_m,
                 self.environment.ambient_temp_c,
@@ -334,12 +365,22 @@ class EVSimulator:
             wind_mps = compute_effective_wind_mps(
                 self.environment.wind_speed_kmh, self.environment.wind_heading_deg
             )
+            mods = self.parts_health.get_modifiers(
+                self.environment,
+                apply_mass_deltas=self._apply_legacy_mass_deltas,
+                air_density_kg_m3=air_density,
+            )
+            road_spec = ROAD_SURFACES[self.environment.road_surface]
             effective_mu = compute_effective_friction_mu(
                 self.environment.road_surface,
                 self.environment.precipitation_mmh,
                 mods.grip_mult,
             )
-            self.battery.set_spec_modifiers(mods.cooling_mult, mods.pack_esr_mult)
+            self.battery.set_spec_modifiers(
+                mods.cooling_mult * self._design_cooling_mult,
+                mods.pack_esr_mult,
+                active_chiller=mods.has_active_chiller,
+            )
 
             drive = step_drivetrain(
                 profile=self.profile,
@@ -357,13 +398,13 @@ class EVSimulator:
                 wind_speed_mps=wind_mps,
                 rolling_resistance_mult=road_spec.rolling_mult * mods.crr_mult,
                 road_friction_mu=effective_mu,
-                motor_eff_delta=mods.motor_eff_delta,
+                motor_eff_delta=mods.motor_eff_delta + self._extra_powertrain_eff_delta,
                 inverter_eff_delta=mods.inverter_eff_delta,
                 extra_aux_load_w=mods.hvac_power_w,
                 mass_delta_kg=mods.mass_delta_kg,
                 extra_drag_force_n=mods.extra_drag_force_n,
             )
-            batt = self.battery.step(drive.pack_power_demand_w, FIXED_DT_S)
+            self.battery.advance_state(drive.pack_power_demand_w, FIXED_DT_S)
             self.parts_health.step(
                 dt_s=FIXED_DT_S,
                 env=self.environment,
@@ -373,25 +414,46 @@ class EVSimulator:
                 faults=self.battery.faults,
                 pack_capacity_kwh=self.profile.pack_capacity_kwh,
                 nominal_voltage_v=self.profile.nominal_voltage_v,
+                air_density_kg_m3=air_density,
+                wind_speed_mps=wind_mps,
+                hvac_power_w=mods.hvac_power_w,
+                effective_mu=effective_mu,
             )
 
             self.speed_mps = drive.next_speed_mps
             self.distance_m += drive.distance_delta_m
             self.elapsed_s += FIXED_DT_S
 
-            p_pack_w = batt.pack_voltage_v * batt.pack_current_a
+            p_pack_w = self.battery.pack_voltage_v * self.battery.pack_current_a
             if p_pack_w >= 0.0:
                 self.energy_consumed_wh += (p_pack_w * FIXED_DT_S) / 3600.0
             else:
                 self.energy_regen_wh += (-p_pack_w * FIXED_DT_S) / 3600.0
 
             self._last_drivetrain = drive
-            self._last_battery = batt
-            if self._step_observer is not None:
-                raw_payload = self._serialize_raw_telemetry()
+            if self._numeric_observer is not None:
+                self._numeric_observer(self)
+
+            is_final = step_idx == num_steps - 1
+            if is_final:
+                self._last_battery = self.battery.snapshot()
+                last_raw_payload = self._serialize_raw_telemetry(
+                    air_density=air_density,
+                    effective_mu=effective_mu,
+                    hvac_power_w=mods.hvac_power_w,
+                    battery_snapshot=self._last_battery,
+                )
+                if self._step_observer is not None:
+                    self._step_observer(self, last_raw_payload)
+            elif self._step_observer is not None:
+                self._last_battery = self.battery.snapshot()
+                raw_payload = self._serialize_raw_telemetry(
+                    air_density=air_density,
+                    effective_mu=effective_mu,
+                    hvac_power_w=mods.hvac_power_w,
+                    battery_snapshot=self._last_battery,
+                )
                 self._step_observer(self, raw_payload)
-                if step_idx == num_steps - 1:
-                    last_raw_payload = raw_payload
 
         return self.to_telemetry_dict(last_raw_payload)
 
@@ -434,41 +496,74 @@ class EVSimulator:
             faults.append("thermal_warning")
         return faults
 
-    def _serialize_environment(self) -> dict[str, object]:
-        mods = self.parts_health.get_modifiers(self.environment)
-        air_density = compute_moist_air_density(
-            self.environment.altitude_m,
-            self.environment.ambient_temp_c,
-            self.environment.humidity_pct,
-        )
-        effective_mu = compute_effective_friction_mu(
-            self.environment.road_surface,
-            self.environment.precipitation_mmh,
-            mods.grip_mult,
-        )
+    def _serialize_environment(
+        self,
+        *,
+        air_density: float | None = None,
+        effective_mu: float | None = None,
+        hvac_power_w: float | None = None,
+    ) -> dict[str, object]:
+        if air_density is None or effective_mu is None or hvac_power_w is None:
+            resolved_rho = (
+                air_density
+                if air_density is not None
+                else compute_moist_air_density(
+                    self.environment.altitude_m,
+                    self.environment.ambient_temp_c,
+                    self.environment.humidity_pct,
+                )
+            )
+            mods = self.parts_health.get_modifiers(
+                self.environment,
+                apply_mass_deltas=self._apply_legacy_mass_deltas,
+                air_density_kg_m3=resolved_rho,
+            )
+            resolved_mu = (
+                effective_mu
+                if effective_mu is not None
+                else compute_effective_friction_mu(
+                    self.environment.road_surface,
+                    self.environment.precipitation_mmh,
+                    mods.grip_mult,
+                )
+            )
+            resolved_hvac_w = hvac_power_w if hvac_power_w is not None else mods.hvac_power_w
+        else:
+            resolved_rho = air_density
+            resolved_mu = effective_mu
+            resolved_hvac_w = hvac_power_w
+
         return {
             "ambient_temp_c": round(self.environment.ambient_temp_c, 1),
             "humidity_pct": round(self.environment.humidity_pct, 1),
             "wind_speed_kmh": 0.0 + round(self.environment.wind_speed_kmh, 1),
             "wind_heading_deg": round(self.environment.wind_heading_deg, 1),
             "road_surface": self.environment.road_surface,
-            "friction_mu": round(effective_mu, 2),
+            "friction_mu": round(resolved_mu, 2),
             "precipitation_mmh": round(self.environment.precipitation_mmh, 1),
             "altitude_m": round(self.environment.altitude_m, 1),
-            "air_density_kgm3": round(air_density, 3),
+            "air_density_kgm3": round(resolved_rho, 3),
             "hvac_setpoint_c": round(self.environment.hvac_setpoint_c, 1),
             "solar_load_wm2": round(self.environment.solar_load_wm2, 1),
             "hvac_mode": self.environment.hvac_mode,
-            "hvac_power_kw": round(mods.hvac_power_w / 1000.0, 2),
+            "hvac_power_kw": round(resolved_hvac_w / 1000.0, 2),
         }
 
-    def _serialize_raw_telemetry(self) -> dict[str, object]:
+    def _serialize_raw_telemetry(
+        self,
+        *,
+        air_density: float | None = None,
+        effective_mu: float | None = None,
+        hvac_power_w: float | None = None,
+        battery_snapshot: BatteryStepResult | None = None,
+    ) -> dict[str, object]:
         """Serialize current internal SI state into the shared 20 Hz telemetry schema without ML hooks."""
-        batt = self._last_battery
+        batt = battery_snapshot if battery_snapshot is not None else self.battery.snapshot()
         drive = self._last_drivetrain
         max_t = self.battery.max_temp_c
 
         return {
+            "session_id": self.session_id,
             "timestamp": round(self.elapsed_s, 4),
             "speed_kmh": 0.0 + round(max(0.0, self.speed_mps * 3.6), 2),
             "grade_pct": 0.0 + round(max(-45.0, min(45.0, self.grade_pct)), 2),
@@ -491,7 +586,11 @@ class EVSimulator:
                 }
                 for idx in range(NUM_MODULES)
             ],
-            "environment": self._serialize_environment(),
+            "environment": self._serialize_environment(
+                air_density=air_density,
+                effective_mu=effective_mu,
+                hvac_power_w=hvac_power_w,
+            ),
             "parts": self.parts_health.serialize_parts(max_t),
             "vehicle_health_score": self.parts_health.compute_vehicle_health_score(),
             "active_dtc_alerts": self.parts_health.collect_active_dtc_alerts(

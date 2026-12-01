@@ -6,6 +6,7 @@ import {
   DesignTestReportModal,
   DesignViewportOverlay,
   type DesignV2SimulatorProfile,
+  type DesignV2SyncMeta,
   useDesignStudioV2,
 } from './components/design'
 import {
@@ -50,14 +51,13 @@ const DEFAULT_API_BASE = 'http://localhost:8000'
 
 function getApiBase(): string {
   const configured = import.meta.env.VITE_API_URL
-  return typeof configured === 'string' && configured.length > 0 ? configured : DEFAULT_API_BASE
+  return typeof configured === 'string' && configured.trim().length > 0
+    ? configured.trim().replace(/\/+$/, '')
+    : DEFAULT_API_BASE
 }
 
 export function App() {
   const viewportRef = useRef<ViewportEngine | null>(null)
-  const { status, latestFrame, history, partTempHistory, distanceM, eventLog, commands } =
-    useVoltTwinSocket(viewportRef)
-
   const [activeTab, setActiveTab] = useState<WorkbenchTab>('overview')
   const [playing, setPlaying] = useState<boolean>(true)
   const [speedMultiplier, setSpeedMultiplier] = useState<SpeedMultiplier>(1)
@@ -70,6 +70,20 @@ export function App() {
   const [selectedModuleId, setSelectedModuleId] = useState<number | null>(null)
   const [selectedPartId, setSelectedPartId] = useState<PartId>('battery_pack')
   const [isolatedPartId, setIsolatedPartId] = useState<PartId | null>(null)
+
+  const {
+    status,
+    sessionId,
+    latestFrame,
+    history,
+    partTempHistory,
+    distanceM,
+    eventLog,
+    commands,
+  } = useVoltTwinSocket(viewportRef, {
+    activePartId: selectedPartId,
+    trackPartHistory: activeTab === 'parts',
+  })
 
   const [envState, setEnvState] = useState<Required<EnvironmentPatch>>({
     ambient_temp_c: 25,
@@ -97,6 +111,7 @@ export function App() {
   })
 
   const [presets, setPresets] = useState<PresetSpec[]>([])
+  const [appliedDesignMeta, setAppliedDesignMeta] = useState<DesignV2SyncMeta | null>(null)
   const [routes, setRoutes] = useState<RouteSpec[]>([])
   const [partsCatalog, setPartsCatalog] = useState<DesignPartCatalogItem[]>([])
   const [envOptions, setEnvOptions] = useState<EnvironmentOptionsResponse | null>(null)
@@ -108,6 +123,7 @@ export function App() {
     (
       prof: DesignV2SimulatorProfile,
       appliedLegacySpecs?: Record<string, string>,
+      meta?: DesignV2SyncMeta,
     ) => {
       setPresetId('custom')
       setCustomParams({
@@ -120,6 +136,7 @@ export function App() {
         peak_torque_nm: prof.peak_torque_nm,
         initial_soc_pct: prof.soc_pct,
       })
+      setAppliedDesignMeta(meta ?? null)
       if (appliedLegacySpecs) {
         setPartSpecs(appliedLegacySpecs as Partial<Record<PartId, string>>)
       }
@@ -135,6 +152,41 @@ export function App() {
   })
   const hasConnectedRef = useRef<boolean>(false)
   const wasDisconnectedRef = useRef<boolean>(false)
+  const replayStateRef = useRef({
+    presetId,
+    customParams,
+    routeId,
+    speedMultiplier,
+    regenLevel,
+    envState,
+    partSpecs,
+    mode,
+    playing,
+  })
+
+  useEffect(() => {
+    replayStateRef.current = {
+      presetId,
+      customParams,
+      routeId,
+      speedMultiplier,
+      regenLevel,
+      envState,
+      partSpecs,
+      mode,
+      playing,
+    }
+  }, [
+    presetId,
+    customParams,
+    routeId,
+    speedMultiplier,
+    regenLevel,
+    envState,
+    partSpecs,
+    mode,
+    playing,
+  ])
 
   useEffect(() => {
     viewportRef.current?.setIsolatedPart(isolatedPartId)
@@ -150,38 +202,27 @@ export function App() {
     hasConnectedRef.current = true
     if (wasDisconnectedRef.current) {
       wasDisconnectedRef.current = false
-      if (presetId === 'custom') {
-        commands.updateCustomParams(customParams)
+      const snap = replayStateRef.current
+      if (snap.presetId === 'custom') {
+        commands.updateCustomParams(snap.customParams)
       } else {
-        commands.setPreset(presetId)
+        commands.setPreset(snap.presetId)
       }
-      commands.setRoute(routeId)
-      commands.setSpeedMult(speedMultiplier)
-      commands.setRegen(regenLevel)
-      commands.setEnvironment(envState)
-      for (const [pId, sId] of Object.entries(partSpecs)) {
+      commands.setRoute(snap.routeId)
+      commands.setSpeedMult(snap.speedMultiplier)
+      commands.setRegen(snap.regenLevel)
+      commands.setEnvironment(snap.envState)
+      for (const [pId, sId] of Object.entries(snap.partSpecs)) {
         if (sId) {
           commands.swapPartSpec(pId as PartId, sId)
         }
       }
-      commands.setDriveInput({ mode, throttle: 0, brake: 0 })
-      if (!playing) {
+      commands.setDriveInput({ mode: snap.mode, throttle: 0, brake: 0 })
+      if (!snap.playing) {
         commands.pause()
       }
     }
-  }, [
-    status,
-    presetId,
-    customParams,
-    routeId,
-    speedMultiplier,
-    regenLevel,
-    envState,
-    partSpecs,
-    mode,
-    playing,
-    commands,
-  ])
+  }, [status, commands])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -228,22 +269,40 @@ export function App() {
   const activePackSpecs = useMemo(() => {
     if (presetId === 'custom') {
       return {
+        vehicleLabel: appliedDesignMeta?.label ?? 'Custom Build',
         packCapacityKwh: customParams.pack_capacity_kwh,
         nominalVoltageV: customParams.nominal_voltage_v,
+        peakPowerKw: customParams.peak_power_kw ?? 106,
+        claimedRangeKm: appliedDesignMeta?.claimedRangeKm ?? null,
       }
     }
     const matched = presets.find((p) => p.id === presetId)
     if (matched) {
       return {
+        vehicleLabel: matched.label,
         packCapacityKwh: matched.pack_capacity_kwh,
         nominalVoltageV: matched.nominal_voltage_v,
+        peakPowerKw: matched.peak_power_kw,
+        claimedRangeKm: null,
       }
     }
     if (presetId === 'compact_suv_30') {
-      return { packCapacityKwh: 30.2, nominalVoltageV: 320 }
+      return {
+        vehicleLabel: 'Compact SUV 30.2 kWh',
+        packCapacityKwh: 30.2,
+        nominalVoltageV: 320,
+        peakPowerKw: 95,
+        claimedRangeKm: null,
+      }
     }
-    return { packCapacityKwh: 45.0, nominalVoltageV: 355 }
-  }, [presetId, presets, customParams])
+    return {
+      vehicleLabel: 'Compact SUV 45 kWh',
+      packCapacityKwh: 45.0,
+      nominalVoltageV: 355,
+      peakPowerKw: 106,
+      claimedRangeKm: null,
+    }
+  }, [presetId, presets, customParams, appliedDesignMeta])
 
   const handleTogglePlay = useCallback(() => {
     if (playing) {
@@ -348,22 +407,30 @@ export function App() {
     viewportRef.current?.selectModule(moduleId)
   }, [])
 
-  const handleSelectPart = useCallback((partId: PartId) => {
-    setSelectedPartId(partId)
-    viewportRef.current?.selectPart(partId)
-    setIsolatedPartId((prev) => (prev !== null ? partId : null))
-  }, [])
+  const handleSelectPart = useCallback(
+    (partId: PartId) => {
+      setSelectedPartId(partId)
+      viewportRef.current?.selectPart(partId)
+      commands.syncPartHistory(partId)
+      setIsolatedPartId((prev) => (prev !== null ? partId : null))
+    },
+    [commands],
+  )
 
   const handleToggleIsolateSelected = useCallback(() => {
     setIsolatedPartId((prev) => (prev !== null ? null : selectedPartId))
   }, [selectedPartId])
 
-  const handleInspectPart = useCallback((partId: PartId) => {
-    setSelectedPartId(partId)
-    viewportRef.current?.selectPart(partId)
-    setExplodedFactor(0.75)
-    setActiveTab('parts')
-  }, [])
+  const handleInspectPart = useCallback(
+    (partId: PartId) => {
+      setSelectedPartId(partId)
+      viewportRef.current?.selectPart(partId)
+      commands.syncPartHistory(partId)
+      setExplodedFactor(0.75)
+      setActiveTab('parts')
+    },
+    [commands],
+  )
 
   const handleDriveInput = useCallback(
     (input: { throttle?: number; brake?: number }) => {
@@ -372,12 +439,17 @@ export function App() {
     [commands],
   )
 
-  const handleSelectTab = useCallback((tab: WorkbenchTab) => {
-    setActiveTab(tab)
-    if (tab !== 'parts') {
-      setIsolatedPartId(null)
-    }
-  }, [])
+  const handleSelectTab = useCallback(
+    (tab: WorkbenchTab) => {
+      setActiveTab(tab)
+      if (tab === 'parts') {
+        commands.syncPartHistory(selectedPartId)
+      } else {
+        setIsolatedPartId(null)
+      }
+    },
+    [commands, selectedPartId],
+  )
 
   const liveParts = latestFrame?.parts ?? []
   const selectedPartTelemetry = liveParts.find((p) => p.part_id === selectedPartId)
@@ -404,9 +476,11 @@ export function App() {
           <OverviewLeftPanel
             frame={latestFrame}
             history={history}
-            presetId={presetId}
+            vehicleLabel={activePackSpecs.vehicleLabel}
             packCapacityKwh={activePackSpecs.packCapacityKwh}
             nominalVoltageV={activePackSpecs.nominalVoltageV}
+            peakPowerKw={activePackSpecs.peakPowerKw}
+            claimedRangeKm={activePackSpecs.claimedRangeKm}
             regenLevel={regenLevel}
             onRegenChange={handleRegenChange}
           />
@@ -475,7 +549,6 @@ export function App() {
           explodedFactor={explodedFactor}
           displayMode={displayMode}
           selectedModuleId={selectedModuleId}
-          selectedPartId={selectedPartId}
           onExplodedFactorChange={setExplodedFactor}
           onDisplayModeChange={setDisplayMode}
           onSelectModule={handleSelectModule}
@@ -521,6 +594,7 @@ export function App() {
             catalog={partsCatalog}
             tempHistory={partTempHistory[selectedPartId] ?? []}
             apiBase={apiBase}
+            sessionId={sessionId}
             onRepairPart={handleRepairPart}
           />
         )}

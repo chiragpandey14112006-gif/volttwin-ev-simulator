@@ -1,5 +1,4 @@
-from collections import deque
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -64,26 +63,140 @@ class TelemetryRingBuffer:
     """O(1) causal rolling-window feature extractor shared by training and online ML inference."""
 
     def __init__(self, maxlen: int = 400) -> None:
-        self._buffer: deque[BufferSample] = deque(maxlen=maxlen)
-        self._i2_window: deque[float] = deque(maxlen=200)
-        self._sum_wh: float = 0.0
-        self._sum_km: float = 0.0
-        self._sum_i2_10s: float = 0.0
+        self._maxlen: int = max(maxlen, 10)
+        self._i2_maxlen: int = 200
+        self._count: int = 0
+        self._head: int = 0
+        self._i2_count: int = 0
+        self._i2_head: int = 0
+
+        self._ts_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._mean_t_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._max_t_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._spread_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._wh_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._km_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._curr_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._pwr_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._spd_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._grade_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._soc_arr: NDArray[np.float64] = np.zeros(self._maxlen, dtype=np.float64)
+        self._i2_arr: NDArray[np.float64] = np.zeros(self._i2_maxlen, dtype=np.float64)
+
         self._last_sag_ratio_ohm: float = 0.18
         self._last_mod_sag_spread_ohm: float = 0.0
 
     def clear(self) -> None:
-        self._buffer.clear()
-        self._i2_window.clear()
-        self._sum_wh = 0.0
-        self._sum_km = 0.0
-        self._sum_i2_10s = 0.0
+        self._count = 0
+        self._head = 0
+        self._i2_count = 0
+        self._i2_head = 0
+        self._ts_arr.fill(0.0)
+        self._mean_t_arr.fill(0.0)
+        self._max_t_arr.fill(0.0)
+        self._spread_arr.fill(0.0)
+        self._wh_arr.fill(0.0)
+        self._km_arr.fill(0.0)
+        self._curr_arr.fill(0.0)
+        self._pwr_arr.fill(0.0)
+        self._spd_arr.fill(0.0)
+        self._grade_arr.fill(0.0)
+        self._soc_arr.fill(0.0)
+        self._i2_arr.fill(0.0)
         self._last_sag_ratio_ohm = 0.18
         self._last_mod_sag_spread_ohm = 0.0
 
     @property
     def is_empty(self) -> bool:
-        return len(self._buffer) == 0
+        return self._count == 0
+
+    def _write_values(
+        self,
+        temps_c: NDArray[np.float64] | Sequence[float],
+        volts_v: NDArray[np.float64] | Sequence[float],
+        *,
+        timestamp_s: float,
+        speed_kmh: float,
+        grade_pct: float,
+        pack_voltage_v: float,
+        pack_current_a: float,
+        soc_pct: float,
+        nominal_voltage_v: float,
+    ) -> tuple[float, float, float, float, float, float]:
+        temps_arr = np.asarray(temps_c, dtype=np.float64)
+        volts_arr = np.asarray(volts_v, dtype=np.float64)
+
+        mean_temp_c = float(np.mean(temps_arr))
+        max_temp_c = float(np.max(temps_arr))
+        median_temp_c = float(np.median(temps_arr))
+        delta_t_spread_c = max_temp_c - median_temp_c
+
+        speed_mps = speed_kmh / 3.6
+        pack_power_w = pack_voltage_v * pack_current_a
+        wh_step = pack_power_w * FIXED_DT_S / 3600.0
+        km_step = speed_mps * FIXED_DT_S / 1000.0
+        pack_power_kw = pack_power_w / 1000.0
+
+        pos = self._head
+        self._ts_arr[pos] = timestamp_s
+        self._mean_t_arr[pos] = mean_temp_c
+        self._max_t_arr[pos] = max_temp_c
+        self._spread_arr[pos] = delta_t_spread_c
+        self._wh_arr[pos] = wh_step
+        self._km_arr[pos] = km_step
+        self._curr_arr[pos] = pack_current_a
+        self._pwr_arr[pos] = pack_power_kw
+        self._spd_arr[pos] = speed_kmh
+        self._grade_arr[pos] = grade_pct
+        self._soc_arr[pos] = soc_pct
+
+        self._head = (pos + 1) % self._maxlen
+        if self._count < self._maxlen:
+            self._count += 1
+
+        self._i2_arr[self._i2_head] = pack_current_a ** 2
+        self._i2_head = (self._i2_head + 1) % self._i2_maxlen
+        if self._i2_count < self._i2_maxlen:
+            self._i2_count += 1
+
+        soc = min(max(soc_pct / 100.0, 0.0), 1.0)
+        v_oc_pack = nominal_voltage_v * (lfp_cell_ocv(soc) / lfp_cell_ocv(0.5))
+
+        if abs(pack_current_a) >= 5.0:
+            sag = (v_oc_pack - pack_voltage_v) / pack_current_a
+            self._last_sag_ratio_ohm = min(max(sag, 0.0), 1.5)
+
+        if abs(pack_current_a) >= 2.0 and volts_arr.size > 0:
+            mod_spread = float(np.ptp(volts_arr)) / abs(pack_current_a)
+            self._last_mod_sag_spread_ohm = min(max(mod_spread, 0.0), 0.5)
+
+        return mean_temp_c, max_temp_c, delta_t_spread_c, wh_step, km_step, pack_power_kw
+
+    def push_values(
+        self,
+        temps_c: NDArray[np.float64] | Sequence[float],
+        volts_v: NDArray[np.float64] | Sequence[float],
+        *,
+        timestamp_s: float,
+        speed_kmh: float,
+        grade_pct: float,
+        pack_voltage_v: float,
+        pack_current_a: float,
+        soc_pct: float,
+        nominal_voltage_v: float,
+    ) -> None:
+        """Append one 20 Hz simulation step directly from numeric arrays without dict allocation."""
+        self._write_values(
+            temps_c,
+            volts_v,
+            timestamp_s=timestamp_s,
+            speed_kmh=speed_kmh,
+            grade_pct=grade_pct,
+            pack_voltage_v=pack_voltage_v,
+            pack_current_a=pack_current_a,
+            soc_pct=soc_pct,
+            nominal_voltage_v=nominal_voltage_v,
+        )
 
     def push_frame(
         self,
@@ -97,35 +210,26 @@ class TelemetryRingBuffer:
 
         temps = [_as_float(m["temp_c"]) for m in modules]
         volts = [_as_float(m["voltage_v"]) for m in modules]
-        temps_sorted = sorted(temps)
-        n_mods = len(temps_sorted)
-        if n_mods % 2 == 1:
-            median_temp_c = temps_sorted[n_mods // 2]
-        else:
-            median_temp_c = 0.5 * (temps_sorted[n_mods // 2 - 1] + temps_sorted[n_mods // 2])
-
-        mean_temp_c = sum(temps) / n_mods
-        max_temp_c = max(temps)
-        delta_t_spread_c = max_temp_c - median_temp_c
 
         timestamp_s = _as_float(telemetry["timestamp"])
         speed_kmh = _as_float(telemetry["speed_kmh"])
-        speed_mps = speed_kmh / 3.6
         grade_pct = _as_float(telemetry["grade_pct"])
         pack_voltage_v = _as_float(telemetry["pack_voltage_v"])
         pack_current_a = _as_float(telemetry["pack_current_a"])
         soc_pct = _as_float(telemetry["soc_pct"])
-        pack_power_w = pack_voltage_v * pack_current_a
 
-        wh_step = pack_power_w * FIXED_DT_S / 3600.0
-        km_step = speed_mps * FIXED_DT_S / 1000.0
-
-        if len(self._buffer) == self._buffer.maxlen:
-            evicted = self._buffer[0]
-            self._sum_wh -= evicted.wh_step
-            self._sum_km -= evicted.km_step
-
-        sample = BufferSample(
+        mean_temp_c, max_temp_c, delta_t_spread_c, wh_step, km_step, pack_power_kw = self._write_values(
+            temps,
+            volts,
+            timestamp_s=timestamp_s,
+            speed_kmh=speed_kmh,
+            grade_pct=grade_pct,
+            pack_voltage_v=pack_voltage_v,
+            pack_current_a=pack_current_a,
+            soc_pct=soc_pct,
+            nominal_voltage_v=nominal_voltage_v,
+        )
+        return BufferSample(
             timestamp_s=timestamp_s,
             mean_temp_c=mean_temp_c,
             max_temp_c=max_temp_c,
@@ -133,33 +237,11 @@ class TelemetryRingBuffer:
             wh_step=wh_step,
             km_step=km_step,
             pack_current_a=pack_current_a,
-            pack_power_kw=pack_power_w / 1000.0,
+            pack_power_kw=pack_power_kw,
             speed_kmh=speed_kmh,
             grade_pct=grade_pct,
             soc_pct=soc_pct,
         )
-        self._buffer.append(sample)
-        self._sum_wh += wh_step
-        self._sum_km += km_step
-
-        i2 = pack_current_a ** 2
-        if len(self._i2_window) == self._i2_window.maxlen:
-            self._sum_i2_10s -= self._i2_window[0]
-        self._i2_window.append(i2)
-        self._sum_i2_10s += i2
-
-        soc = min(max(soc_pct / 100.0, 0.0), 1.0)
-        v_oc_pack = nominal_voltage_v * (lfp_cell_ocv(soc) / lfp_cell_ocv(0.5))
-
-        if abs(pack_current_a) >= 5.0:
-            sag = (v_oc_pack - pack_voltage_v) / pack_current_a
-            self._last_sag_ratio_ohm = min(max(sag, 0.0), 1.5)
-
-        if abs(pack_current_a) >= 2.0:
-            mod_spread = (max(volts) - min(volts)) / abs(pack_current_a)
-            self._last_mod_sag_spread_ohm = min(max(mod_spread, 0.0), 0.5)
-
-        return sample
 
     def extract_vector(
         self,
@@ -172,70 +254,85 @@ class TelemetryRingBuffer:
         distance_m: float,
     ) -> NDArray[np.float32]:
         """Extract a (1, 23) float32 feature vector from current causal ring buffer state."""
-        latest = self._buffer[-1]
-        n_buf = len(self._buffer)
+        n_buf = self._count
+        latest_idx = (self._head - 1) % self._maxlen
+        latest_ts = float(self._ts_arr[latest_idx])
+        latest_mean_t = float(self._mean_t_arr[latest_idx])
+        latest_max_t = float(self._max_t_arr[latest_idx])
+        latest_spread = float(self._spread_arr[latest_idx])
+        latest_curr = float(self._curr_arr[latest_idx])
+        latest_pwr_kw = float(self._pwr_arr[latest_idx])
+        latest_speed_kmh = float(self._spd_arr[latest_idx])
+        latest_grade_pct = float(self._grade_arr[latest_idx])
+        latest_soc_pct = float(self._soc_arr[latest_idx])
 
         pack_dt_dt = 0.0
         max_mod_dt_dt = 0.0
         if n_buf >= 10:
-            ref_idx = max(0, n_buf - 200)
-            ref = self._buffer[ref_idx]
-            dt_span_s = latest.timestamp_s - ref.timestamp_s
+            offset_from_oldest = max(0, n_buf - 200)
+            oldest_idx = self._head if n_buf == self._maxlen else 0
+            ref_idx = (oldest_idx + offset_from_oldest) % self._maxlen
+            dt_span_s = latest_ts - float(self._ts_arr[ref_idx])
             if dt_span_s >= 0.4:
-                pack_dt_dt = (latest.mean_temp_c - ref.mean_temp_c) / (dt_span_s / 60.0)
-                max_mod_dt_dt = (latest.max_temp_c - ref.max_temp_c) / (dt_span_s / 60.0)
+                pack_dt_dt = (latest_mean_t - float(self._mean_t_arr[ref_idx])) / (dt_span_s / 60.0)
+                max_mod_dt_dt = (latest_max_t - float(self._max_t_arr[ref_idx])) / (dt_span_s / 60.0)
 
-        current_rms_10s = (max(self._sum_i2_10s, 0.0) / len(self._i2_window)) ** 0.5
+        sum_i2_10s = float(
+            np.sum(self._i2_arr if self._i2_count == self._i2_maxlen else self._i2_arr[: self._i2_count])
+        )
+        current_rms_10s = (max(sum_i2_10s, 0.0) / max(self._i2_count, 1)) ** 0.5
 
-        if self._sum_km >= 0.02:
-            rolling_wh_per_km = min(max(self._sum_wh / self._sum_km, -200.0), 600.0)
+        sum_wh = float(np.sum(self._wh_arr if n_buf == self._maxlen else self._wh_arr[:n_buf]))
+        sum_km = float(np.sum(self._km_arr if n_buf == self._maxlen else self._km_arr[:n_buf]))
+        if sum_km >= 0.02:
+            rolling_wh_per_km = min(max(sum_wh / sum_km, -200.0), 600.0)
         else:
             rolling_wh_per_km = 145.0 * (vehicle_mass_kg / 1480.0)
 
         if mode == "route":
             short_grades = [
-                sample_route(route_id, latest.timestamp_s, distance_m + offset_m).grade_pct
+                sample_route(route_id, latest_ts, distance_m + offset_m).grade_pct
                 for offset_m in LOOKAHEAD_SHORT_M
             ]
             long_grades = [
-                sample_route(route_id, latest.timestamp_s, distance_m + offset_m).grade_pct
+                sample_route(route_id, latest_ts, distance_m + offset_m).grade_pct
                 for offset_m in LOOKAHEAD_LONG_M
             ]
             upcoming_grade_mean = sum(short_grades) / len(short_grades)
-            upcoming_grade_delta = upcoming_grade_mean - latest.grade_pct
+            upcoming_grade_delta = upcoming_grade_mean - latest_grade_pct
             upcoming_grade_mean_2km = sum(long_grades) / len(long_grades)
             upcoming_grade_abs_2km = sum(abs(g) for g in long_grades) / len(long_grades)
         else:
-            upcoming_grade_mean = latest.grade_pct
+            upcoming_grade_mean = latest_grade_pct
             upcoming_grade_delta = 0.0
-            upcoming_grade_mean_2km = latest.grade_pct
-            upcoming_grade_abs_2km = abs(latest.grade_pct)
+            upcoming_grade_mean_2km = latest_grade_pct
+            upcoming_grade_abs_2km = abs(latest_grade_pct)
 
-        soc = min(max(latest.soc_pct / 100.0, 0.0), 1.0)
+        soc = min(max(latest_soc_pct / 100.0, 0.0), 1.0)
         remaining_energy_kwh = soc * pack_capacity_kwh
         clamped_wh_per_km = min(max(rolling_wh_per_km, 95.0), 380.0)
-        naive_range_km = min(max((remaining_energy_kwh * 1000.0) / clamped_wh_per_km, 0.0), 500.0)
+        naive_range_km = min(max((remaining_energy_kwh * 1000.0) / clamped_wh_per_km, 0.0), 700.0)
 
         return np.array(
             [[
-                latest.max_temp_c,
-                latest.mean_temp_c,
+                latest_max_t,
+                latest_mean_t,
                 ambient_temp_c,
-                latest.mean_temp_c - ambient_temp_c,
+                latest_mean_t - ambient_temp_c,
                 pack_dt_dt,
                 max_mod_dt_dt,
-                latest.delta_t_spread_c,
+                latest_spread,
                 self._last_sag_ratio_ohm,
                 self._last_mod_sag_spread_ohm,
-                latest.pack_current_a,
-                latest.pack_power_kw,
+                latest_curr,
+                latest_pwr_kw,
                 current_rms_10s,
-                latest.speed_kmh,
-                latest.soc_pct,
+                latest_speed_kmh,
+                latest_soc_pct,
                 remaining_energy_kwh,
                 rolling_wh_per_km,
                 naive_range_km,
-                latest.grade_pct,
+                latest_grade_pct,
                 upcoming_grade_delta,
                 upcoming_grade_mean,
                 upcoming_grade_mean_2km,

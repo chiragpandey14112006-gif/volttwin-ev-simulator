@@ -74,7 +74,7 @@ export interface VehicleRig {
   moduleHighlightEdges: THREE.LineSegments[]
   wheelSpinGroups: THREE.Group[]
   shellGroups: THREE.Group[]
-  shellMaterials: THREE.MeshPhysicalMaterial[]
+  shellMaterials: THREE.MeshStandardMaterial[]
   shellEdges: THREE.LineSegments[]
   shellMovableEntries: PartMovableEntry[]
   energyFlowMaterials: THREE.ShaderMaterial[]
@@ -196,6 +196,7 @@ function makePartMat(
     emissiveIntensity: 0.0,
     userData: {
       baseColorHex: color,
+      baseEmissiveHex: emissive,
       baseOpacity: 1.0,
       baseTransparent: false,
       baseDepthWrite: true,
@@ -329,7 +330,7 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
 export function buildVehicleDigitalTwin(): VehicleRig {
   const root = new THREE.Group()
 
-  const shellMatLower = new THREE.MeshPhysicalMaterial({
+  const shellMatLower = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
     metalness: 0.35,
     roughness: 0.22,
@@ -338,7 +339,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
     depthWrite: false,
     side: THREE.DoubleSide,
   })
-  const shellMatUpper = new THREE.MeshPhysicalMaterial({
+  const shellMatUpper = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
     metalness: 0.25,
     roughness: 0.14,
@@ -536,6 +537,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   for (let f = -5; f <= 5; f++) {
     const fin = new THREE.Mesh(finTopGeom, invFinMat)
     fin.position.set(0, 0.07, f * 0.032)
+    fin.userData.skipPick = true
     inverterGroup.add(fin)
   }
   const invBinding = initBinding(
@@ -561,6 +563,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   for (let f = -3; f <= 3; f++) {
     const fin = new THREE.Mesh(dcdcFinGeom, dcdcFinMat)
     fin.position.set(0, 0.048, f * 0.022)
+    fin.userData.skipPick = true
     dcdcGroup.add(fin)
   }
   const dcdcBinding = initBinding(
@@ -808,6 +811,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   const coilRingGeom = new THREE.TorusGeometry(0.044, 0.009, 8, 20)
   coilRingGeom.rotateX(Math.PI / 2)
   const controlArmGeom = new THREE.BoxGeometry(0.14, 0.024, 0.34)
+  const strutWireGeom = new THREE.CylinderGeometry(0.052, 0.052, 0.28, 12)
 
   for (const spec of cornerSpecs) {
     // 10. Brake disc & caliper
@@ -839,6 +843,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
     for (let c = 0; c < 6; c++) {
       const coil = new THREE.Mesh(coilRingGeom, strutSpringMat)
       coil.position.y = -0.09 + c * 0.040
+      coil.userData.skipPick = true
       oscGroup.add(coil)
     }
     const armMesh = new THREE.Mesh(controlArmGeom, strutDamperMat)
@@ -846,7 +851,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
     oscGroup.add(armMesh)
     addWireframeOverlay(
       oscGroup,
-      new THREE.CylinderGeometry(0.052, 0.052, 0.28, 12),
+      strutWireGeom,
       0x475569,
       0.42,
       24,
@@ -879,6 +884,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
         const angle = baseAngle + offset
         spoke.position.set(Math.sin(angle) * 0.125, Math.cos(angle) * 0.125, spec.side * 0.075)
         spoke.rotation.z = -angle
+        spoke.userData.skipPick = true
         spinGroup.add(spoke)
       }
     }
@@ -895,6 +901,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
       spec.side,
     )
   }
+  strutWireGeom.dispose()
 
   // =========================================================================
   // NEW 12 INDIAN EV DESIGN STUDIO HARDWARE ASSEMBLIES (ZERO OVERLAP)
@@ -972,6 +979,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   for (let r = -2; r <= 2; r++) {
     const rib = new THREE.Mesh(gbRibGeom, gearboxRibMat)
     rib.position.set(0, r * 0.045, 0)
+    rib.userData.skipPick = true
     gearboxGroup.add(rib)
   }
   const gearboxBinding = initBinding(
@@ -998,6 +1006,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   for (let f = -3; f <= 3; f++) {
     const fin = new THREE.Mesh(vcuFinGeom, vcuMat)
     fin.position.set(0, 0.032, f * 0.026)
+    fin.userData.skipPick = true
     vcuGroup.add(fin)
   }
   const vcuPlugGeom = new THREE.BoxGeometry(0.035, 0.03, 0.06)
@@ -1111,6 +1120,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
       blade.position.set(0, Math.cos(ang) * 0.075, Math.sin(ang) * 0.075)
       blade.rotation.x = ang
       blade.rotation.y = 0.35
+      blade.userData.skipPick = true
       rotor.add(blade)
     }
     fanGroup.add(rotor)
@@ -1184,6 +1194,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   ] as const) {
     const stub = new THREE.Mesh(lineStubGeom, espBlockMat)
     stub.position.set(lx, 0.07, lz)
+    stub.userData.skipPick = true
     espGroup.add(stub)
   }
   const espBinding = initBinding(
@@ -1410,7 +1421,11 @@ export function buildVehicleDigitalTwin(): VehicleRig {
 
   const pickableMeshes: THREE.Mesh[] = []
   for (const partId of Object.keys(parts) as DesignPartId[]) {
-    pickableMeshes.push(...parts[partId].pickMeshes)
+    for (const mesh of parts[partId].pickMeshes) {
+      if (!mesh.userData.skipPick) {
+        pickableMeshes.push(mesh)
+      }
+    }
   }
 
   return {

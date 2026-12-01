@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { Activity, BatteryCharging, Gauge, MapPin, ShieldCheck, Zap } from 'lucide-react'
 import type {
   PartStatus,
@@ -8,12 +8,11 @@ import type {
   SubsystemGroup,
   TelemetryFrame,
   TelemetryHistoryPoint,
-  VehiclePresetId,
   WorkbenchTab,
 } from '../types/telemetry'
 
 const REGEN_LEVELS: readonly RegenLevel[] = [0, 1, 2, 3]
-const RATED_WH_PER_KM = 150.0
+const BASELINE_WH_PER_KM = 140.0
 
 const ROUTE_BUTTONS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: 'urban_stop_go', label: 'Urban' },
@@ -47,7 +46,7 @@ function BusVoltageSparkline({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
-  useEffect(() => {
+  const drawChart = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
@@ -131,6 +130,20 @@ function BusVoltageSparkline({
     ctx.restore()
   }, [history, nominalVoltageV])
 
+  useEffect(() => {
+    drawChart()
+  }, [drawChart])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const observer = new ResizeObserver(() => {
+      drawChart()
+    })
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [drawChart])
+
   const isRegen = currentAmps < -0.5
 
   return (
@@ -168,8 +181,20 @@ function RouteElevationCanvas({
   distanceM: number
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const backdropCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const backdropMetaRef = useRef<{
+    key: string
+    minElev: number
+    spanElev: number
+    padY: number
+  }>({
+    key: '',
+    minElev: 0,
+    spanElev: 6,
+    padY: 14,
+  })
 
-  useEffect(() => {
+  const drawRoute = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
@@ -180,25 +205,89 @@ function RouteElevationCanvas({
     const height = canvas.clientHeight
     if (width <= 0 || height <= 0) return
 
-    if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
-      canvas.width = Math.floor(width * dpr)
-      canvas.height = Math.floor(height * dpr)
+    const pixelW = Math.floor(width * dpr)
+    const pixelH = Math.floor(height * dpr)
+    if (canvas.width !== pixelW || canvas.height !== pixelH) {
+      canvas.width = pixelW
+      canvas.height = pixelH
+    }
+
+    const routeKey = route ? `${route.id}:${route.points.length}:${width}:${height}:${dpr}` : `none:${width}:${height}:${dpr}`
+    if (backdropMetaRef.current.key !== routeKey) {
+      let backdrop = backdropCanvasRef.current
+      if (!backdrop) {
+        backdrop = document.createElement('canvas')
+        backdropCanvasRef.current = backdrop
+      }
+      backdrop.width = pixelW
+      backdrop.height = pixelH
+      const bctx = backdrop.getContext('2d')
+      if (bctx) {
+        bctx.save()
+        bctx.scale(dpr, dpr)
+        bctx.clearRect(0, 0, width, height)
+        bctx.fillStyle = '#0B0E11'
+        bctx.fillRect(0, 0, width, height)
+
+        bctx.strokeStyle = '#171C24'
+        bctx.lineWidth = 1
+        for (let i = 1; i <= 3; i++) {
+          const y = (height * i) / 4
+          bctx.beginPath()
+          bctx.moveTo(0, y)
+          bctx.lineTo(width, y)
+          bctx.stroke()
+        }
+
+        let minElev = 0
+        let maxElev = 6
+        const padY = 14
+        if (route && route.points.length >= 2) {
+          minElev = route.points[0].elevation_m
+          maxElev = route.points[0].elevation_m
+          for (const pt of route.points) {
+            if (pt.elevation_m < minElev) minElev = pt.elevation_m
+            if (pt.elevation_m > maxElev) maxElev = pt.elevation_m
+          }
+          const spanElev = Math.max(maxElev - minElev, 6)
+          const toX = (d: number) => (d / route.length_m) * width
+          const toY = (e: number) =>
+            height - padY - ((e - minElev) / spanElev) * (height - padY * 2)
+
+          bctx.beginPath()
+          for (let i = 0; i < route.points.length; i++) {
+            const pt = route.points[i]
+            const x = toX(pt.distance_m)
+            const y = toY(pt.elevation_m)
+            if (i === 0) bctx.moveTo(x, y)
+            else bctx.lineTo(x, y)
+          }
+          bctx.strokeStyle = '#8B949E'
+          bctx.lineWidth = 1.5
+          bctx.stroke()
+
+          bctx.lineTo(width, height)
+          bctx.lineTo(0, height)
+          bctx.closePath()
+          bctx.fillStyle = 'rgba(139, 148, 158, 0.10)'
+          bctx.fill()
+
+          bctx.fillStyle = '#8B949E'
+          bctx.font = '10px ui-monospace, monospace'
+          bctx.textAlign = 'left'
+          bctx.fillText(`ELEV ${minElev.toFixed(0)}..${maxElev.toFixed(0)}m`, 6, 12)
+          backdropMetaRef.current = { key: routeKey, minElev, spanElev, padY }
+        } else {
+          backdropMetaRef.current = { key: routeKey, minElev: 0, spanElev: 6, padY }
+        }
+        bctx.restore()
+      }
     }
 
     ctx.save()
-    ctx.scale(dpr, dpr)
-    ctx.clearRect(0, 0, width, height)
-    ctx.fillStyle = '#0B0E11'
-    ctx.fillRect(0, 0, width, height)
-
-    ctx.strokeStyle = '#171C24'
-    ctx.lineWidth = 1
-    for (let i = 1; i <= 3; i++) {
-      const y = (height * i) / 4
-      ctx.beginPath()
-      ctx.moveTo(0, y)
-      ctx.lineTo(width, y)
-      ctx.stroke()
+    ctx.clearRect(0, 0, pixelW, pixelH)
+    if (backdropCanvasRef.current) {
+      ctx.drawImage(backdropCanvasRef.current, 0, 0)
     }
 
     if (!route || route.points.length < 2) {
@@ -206,39 +295,9 @@ function RouteElevationCanvas({
       return
     }
 
-    let minElev = route.points[0].elevation_m
-    let maxElev = route.points[0].elevation_m
-    for (const pt of route.points) {
-      if (pt.elevation_m < minElev) minElev = pt.elevation_m
-      if (pt.elevation_m > maxElev) maxElev = pt.elevation_m
-    }
-    const spanElev = Math.max(maxElev - minElev, 6)
-    const padY = 14
-
-    const toX = (d: number) => (d / route.length_m) * width
-    const toY = (e: number) =>
-      height - padY - ((e - minElev) / spanElev) * (height - padY * 2)
-
-    ctx.beginPath()
-    for (let i = 0; i < route.points.length; i++) {
-      const pt = route.points[i]
-      const x = toX(pt.distance_m)
-      const y = toY(pt.elevation_m)
-      if (i === 0) ctx.moveTo(x, y)
-      else ctx.lineTo(x, y)
-    }
-    ctx.strokeStyle = '#8B949E'
-    ctx.lineWidth = 1.5
-    ctx.stroke()
-
-    ctx.lineTo(width, height)
-    ctx.lineTo(0, height)
-    ctx.closePath()
-    ctx.fillStyle = 'rgba(139, 148, 158, 0.10)'
-    ctx.fill()
-
+    const { minElev, spanElev, padY } = backdropMetaRef.current
     const modDist = ((distanceM % route.length_m) + route.length_m) % route.length_m
-    const cursorX = toX(modDist)
+    const cursorX = (modDist / route.length_m) * width
 
     let cursorElev = route.points[0].elevation_m
     for (let i = 1; i < route.points.length; i++) {
@@ -251,8 +310,9 @@ function RouteElevationCanvas({
         break
       }
     }
-    const cursorY = toY(cursorElev)
+    const cursorY = height - padY - ((cursorElev - minElev) / spanElev) * (height - padY * 2)
 
+    ctx.scale(dpr, dpr)
     ctx.strokeStyle = '#38BDF8'
     ctx.lineWidth = 1
     ctx.beginPath()
@@ -267,8 +327,6 @@ function RouteElevationCanvas({
 
     ctx.fillStyle = '#8B949E'
     ctx.font = '10px ui-monospace, monospace'
-    ctx.textAlign = 'left'
-    ctx.fillText(`ELEV ${minElev.toFixed(0)}..${maxElev.toFixed(0)}m`, 6, 12)
     ctx.textAlign = 'right'
     ctx.fillText(
       `${(modDist / 1000).toFixed(2)} / ${(route.length_m / 1000).toFixed(1)} km`,
@@ -278,29 +336,51 @@ function RouteElevationCanvas({
     ctx.restore()
   }, [route, distanceM])
 
+  useEffect(() => {
+    drawRoute()
+  }, [drawRoute])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const observer = new ResizeObserver(() => {
+      drawRoute()
+    })
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [drawRoute])
+
   return <canvas ref={canvasRef} className="h-24 w-full border border-[#222933] block" />
 }
 
 export function OverviewLeftPanel({
   frame,
   history,
-  presetId,
+  vehicleLabel,
   packCapacityKwh,
   nominalVoltageV,
+  peakPowerKw,
+  claimedRangeKm,
   regenLevel,
   onRegenChange,
 }: {
   frame: TelemetryFrame | null
   history: readonly TelemetryHistoryPoint[]
-  presetId: VehiclePresetId
+  vehicleLabel: string
   packCapacityKwh: number
   nominalVoltageV: number
+  peakPowerKw: number
+  claimedRangeKm: number | null
   regenLevel: RegenLevel
   onRegenChange: (level: RegenLevel) => void
 }) {
   const clampedSoc = Math.min(Math.max(frame?.soc_pct ?? 85, 0), 100)
   const mlRangeKm = frame?.remaining_range_km ?? 0
-  const ratedRangeKm = ((clampedSoc / 100) * packCapacityKwh * 1000) / RATED_WH_PER_KM
+  const fullRatedRangeKm =
+    claimedRangeKm !== null && claimedRangeKm > 0
+      ? claimedRangeKm
+      : (packCapacityKwh * 1000) / BASELINE_WH_PER_KM
+  const ratedRangeKm = (clampedSoc / 100) * fullRatedRangeKm
   const deltaKm = mlRangeKm - ratedRangeKm
 
   const radius = 34
@@ -311,15 +391,10 @@ export function OverviewLeftPanel({
 
   const driveKw = Math.max(0, frame?.motor_power_kw ?? 0)
   const regenKw = Math.max(0, frame?.regen_power_kw ?? 0)
-  const drivePct = Math.min(100, (driveKw / 110) * 100)
-  const regenPct = Math.min(100, (regenKw / 75) * 100)
-
-  const presetLabel =
-    presetId === 'custom'
-      ? 'CUSTOM BUILD'
-      : presetId === 'compact_suv_30'
-        ? 'SUV 30.2 KWH'
-        : 'SUV 45.0 KWH'
+  const maxDriveKw = Math.max(25, peakPowerKw)
+  const maxRegenKw = Math.max(18, peakPowerKw * 0.65)
+  const drivePct = Math.min(100, (driveKw / maxDriveKw) * 100)
+  const regenPct = Math.min(100, (regenKw / maxRegenKw) * 100)
 
   return (
     <aside className="w-[280px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-4 space-y-4">
@@ -332,11 +407,16 @@ export function OverviewLeftPanel({
 
       <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#8B949E]">
+          <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#8B949E] shrink-0">
             <BatteryCharging className="h-3.5 w-3.5 text-[#38BDF8]" />
             <span>STATE OF CHARGE</span>
           </div>
-          <span className="text-[10px] font-mono text-[#8B949E]">{presetLabel}</span>
+          <span
+            className="text-[10px] font-mono uppercase text-[#8B949E] truncate text-right"
+            title={vehicleLabel}
+          >
+            {vehicleLabel}
+          </span>
         </div>
 
         <div className="flex items-center gap-4">
@@ -422,7 +502,7 @@ export function OverviewLeftPanel({
 
         <div className="h-2 w-full bg-[#0B0E11] border border-[#222933]">
           <div
-            className="h-full bg-[#38BDF8] transition-all duration-150"
+            className="h-full bg-[#38BDF8]"
             style={{
               width: `${Math.min(100, Math.max(4, (mlRangeKm / Math.max(ratedRangeKm, 1)) * 85))}%`,
             }}
@@ -448,7 +528,7 @@ export function OverviewLeftPanel({
           </div>
           <div className="h-2 w-full bg-[#0B0E11] border border-[#222933]">
             <div
-              className="h-full bg-[#F59E0B] transition-all duration-75"
+              className="h-full bg-[#F59E0B]"
               style={{ width: `${drivePct}%` }}
             />
           </div>
@@ -459,7 +539,7 @@ export function OverviewLeftPanel({
           </div>
           <div className="h-2 w-full bg-[#0B0E11] border border-[#222933]">
             <div
-              className="h-full bg-[#38BDF8] transition-all duration-75"
+              className="h-full bg-[#38BDF8]"
               style={{ width: `${regenPct}%` }}
             />
           </div>

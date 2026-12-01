@@ -1,5 +1,7 @@
 import asyncio
+import copy
 from dataclasses import dataclass, field
+from functools import lru_cache
 import json
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -77,6 +79,7 @@ class DesignV2LoadResponse(BaseModel):
     vehicle_specs: VehicleDesignSpecs
     proportions: BodyProportions
     simulator_profile: dict[str, object]
+    applied_legacy_specs: dict[str, str]
 
 
 class DesignV2ApplyResponse(BaseModel):
@@ -151,8 +154,10 @@ def _serialize_sim_profile(sim: EVSimulator) -> dict[str, object]:
         "mass_kg": round(p.mass_kg, 1),
         "drag_coefficient": round(p.drag_coefficient, 3),
         "frontal_area_m2": round(p.frontal_area_m2, 2),
+        "wheel_radius_m": round(p.wheel_radius_m, 3),
         "pack_capacity_kwh": round(p.pack_capacity_kwh, 2),
         "nominal_voltage_v": round(p.nominal_voltage_v, 1),
+        "battery_chemistry": p.battery_chemistry,
         "peak_power_kw": round(p.peak_power_w / 1000.0, 1),
         "peak_torque_nm": round(p.peak_torque_nm, 1),
         "soc_pct": round(sim.battery.soc * 100.0, 2),
@@ -205,12 +210,23 @@ def _apply_build_to_simulators(
         session_sim = getattr(session, "sim", None)
         session_cfg = getattr(session, "config", None)
         if session_sim is not None and session_cfg is not None:
+            session_env = session_sim.environment.model_copy()
+            session_overrides = (
+                rest_cfg.custom_overrides.model_copy(
+                    update={"ambient_temp_c": session_env.ambient_temp_c}
+                )
+                if rest_cfg.custom_overrides is not None
+                else None
+            )
             updated_cfg = session_cfg.model_copy(
                 update={
                     "profile_id": "custom",
-                    "custom_overrides": rest_cfg.custom_overrides,
+                    "custom_overrides": session_overrides,
                     "part_specs": rest_cfg.part_specs,
-                    "environment": session_sim.environment.model_copy(),
+                    "environment": session_env,
+                    "extra_powertrain_eff_delta": rest_cfg.extra_powertrain_eff_delta,
+                    "apply_legacy_mass_deltas": rest_cfg.apply_legacy_mass_deltas,
+                    "design_cooling_mult": rest_cfg.design_cooling_mult,
                 }
             )
             setattr(session, "config", updated_cfg)
@@ -239,6 +255,7 @@ def _build_design_state_payload(
         "vehicle_specs": validation.vehicle_specs.model_dump(mode="json"),
         "proportions": validation.proportions.model_dump(mode="json"),
         "simulator_profile": _serialize_sim_profile(sim),
+        "applied_legacy_specs": {k: v for k, v in sim.parts_health.get_specs().items()},
     }
     if event_type is not None:
         payload["type"] = event_type
@@ -273,20 +290,30 @@ async def _broadcast_design_state(
         socket_set.discard(ws)
 
 
-@router.get("/api/design/v2/catalog")
-def get_design_v2_catalog() -> dict[str, object]:
-    """Return all 6 beginner-friendly categories and 24 Indian EV parts with metadata."""
+@lru_cache(maxsize=1)
+def _cached_design_v2_catalog() -> dict[str, object]:
     return get_catalog_payload()
 
 
-@router.get("/api/design/v2/prototypes")
-def get_design_v2_prototypes() -> dict[str, object]:
-    """Return all 5 built-in Tata, Maruti Suzuki, and Custom Indian EV prototypes."""
+@lru_cache(maxsize=1)
+def _cached_design_v2_prototypes() -> dict[str, object]:
     prototypes = list_prototypes_payload()
     return {
         "total_prototypes": len(prototypes),
         "prototypes": prototypes,
     }
+
+
+@router.get("/api/design/v2/catalog")
+def get_design_v2_catalog() -> dict[str, object]:
+    """Return all 6 beginner-friendly categories and 24 Indian EV parts with metadata."""
+    return copy.deepcopy(_cached_design_v2_catalog())
+
+
+@router.get("/api/design/v2/prototypes")
+def get_design_v2_prototypes() -> dict[str, object]:
+    """Return all 5 built-in Tata, Maruti Suzuki, and Custom Indian EV prototypes."""
+    return copy.deepcopy(_cached_design_v2_prototypes())
 
 
 @router.get("/api/design/v2/state")
@@ -340,6 +367,7 @@ async def load_design_v2_prototype(
         vehicle_specs=validation.vehicle_specs,
         proportions=validation.proportions,
         simulator_profile=_serialize_sim_profile(rest_sim),
+        applied_legacy_specs={k: v for k, v in rest_sim.parts_health.get_specs().items()},
     )
 
 

@@ -121,6 +121,7 @@ export interface PartTelemetry {
 }
 
 export interface TelemetryFrame {
+  session_id?: string
   timestamp: number
   speed_kmh: number
   grade_pct: number

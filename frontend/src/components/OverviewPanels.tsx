@@ -10,14 +10,39 @@ import type {
   TelemetryHistoryPoint,
   WorkbenchTab,
 } from '../types/telemetry'
+import { SegmentedHintStrip, type SegmentedHintOption, ToggleHint } from './ToggleHint'
 
 const REGEN_LEVELS: readonly RegenLevel[] = [0, 1, 2, 3]
 const BASELINE_WH_PER_KM = 140.0
 
-const ROUTE_BUTTONS: ReadonlyArray<{ id: RouteId; label: string }> = [
+const REGEN_HINT_OPTIONS: readonly SegmentedHintOption[] = [
+  { id: 0, label: 'L0', hint: 'Coasting freewheels freely; braking relies completely on hydraulic friction pads.' },
+  { id: 1, label: 'L1', hint: 'Gentle motor drag recovers light braking energy on flat city roads.' },
+  { id: 2, label: 'L2', hint: 'Balanced motor braking recovers energy while keeping deceleration smooth and predictable.' },
+  { id: 3, label: 'L3', hint: 'Strong one-pedal motor braking maximizes energy recovery on steep downhill slopes.' },
+]
+
+const ROUTE_HINT_OPTIONS: readonly SegmentedHintOption[] = [
+  { id: 'urban_stop_go', label: 'Urban', hint: 'Frequent 0-55 km/h stops test regen recovery and city efficiency.' },
+  { id: 'expressway_cruise', label: 'Expressway', hint: 'Sustained 95-115 km/h speeds test high aero drag and inverter heat.' },
+  { id: 'ghat_climb', label: 'Ghat Climb', hint: 'Steep +11% uphill pulls stress pack; long descent tests regen.' },
+  { id: 'mumbai_pune_corridor', label: 'Mum-Pune', hint: 'Combines 100 km/h expressway heat with +10% Lonavala climb and regen.' },
+  { id: 'bengaluru_orr_traffic', label: 'BLR ORR', hint: 'Gridlock crawls stress idle HVAC drain, torque bursts, and light regen.' },
+  { id: 'delhi_jaipur_nh48', label: 'NH48', hint: 'High 115 km/h NH48 cruise maximizes wind drag and continuous motor heat.' },
+  { id: 'manali_rohtang_climb', label: 'Rohtang', hint: 'Long +11% hairpin ascent challenges thermal cooling and steep regen control.' },
+]
+
+const STANDARD_ROUTE_BUTTONS: ReadonlyArray<{ id: RouteId; label: string }> = [
   { id: 'urban_stop_go', label: 'Urban' },
   { id: 'expressway_cruise', label: 'Expressway' },
   { id: 'ghat_climb', label: 'Ghat Climb' },
+]
+
+const INDIAN_CORRIDOR_BUTTONS: ReadonlyArray<{ id: RouteId; label: string; badge: string }> = [
+  { id: 'mumbai_pune_corridor', label: 'Mum-Pune Ghat', badge: '12 km' },
+  { id: 'bengaluru_orr_traffic', label: 'Bengaluru ORR', badge: '6 km' },
+  { id: 'delhi_jaipur_nh48', label: 'Delhi-Jaipur NH48', badge: '10 km' },
+  { id: 'manali_rohtang_climb', label: 'Manali-Rohtang', badge: '14 km' },
 ]
 
 const SUBSYSTEM_GROUPS: readonly SubsystemGroup[] = [
@@ -397,7 +422,7 @@ export function OverviewLeftPanel({
   const regenPct = Math.min(100, (regenKw / maxRegenKw) * 100)
 
   return (
-    <aside className="w-[280px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-4 space-y-4">
+    <aside className="w-[280px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-4 space-y-3.5">
       <BusVoltageSparkline
         history={history}
         nominalVoltageV={nominalVoltageV}
@@ -405,7 +430,7 @@ export function OverviewLeftPanel({
         currentAmps={frame?.pack_current_a ?? 0}
       />
 
-      <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">
+      <section className="border border-[#222933] hover:border-[#2E3846] transition-colors bg-[#12161C] p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#8B949E] shrink-0">
             <BatteryCharging className="h-3.5 w-3.5 text-[#38BDF8]" />
@@ -508,6 +533,11 @@ export function OverviewLeftPanel({
             }}
           />
         </div>
+
+        <ToggleHint
+          labelPrefix="ML Range"
+          hint="AI adjusts remaining km for speed, AC load, weather, and hills."
+        />
       </section>
 
       <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">
@@ -569,6 +599,7 @@ export function OverviewLeftPanel({
               )
             })}
           </div>
+          <SegmentedHintStrip options={REGEN_HINT_OPTIONS} activeId={regenLevel} className="mt-2" />
         </div>
       </section>
     </aside>
@@ -616,24 +647,85 @@ export function OverviewRightPanel({
 
         <RouteElevationCanvas route={activeRoute} distanceM={distanceM} />
 
-        <div className="grid grid-cols-3 border border-[#222933] bg-[#0B0E11] p-0.5 gap-0.5">
-          {ROUTE_BUTTONS.map((rt) => {
-            const active = activeRouteId === rt.id
-            return (
-              <button
-                key={rt.id}
-                type="button"
-                onClick={() => onRouteChange(rt.id)}
-                className={`py-1.5 px-2 text-[10px] font-mono border transition-colors ${
-                  active
-                    ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                    : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
-                }`}
-              >
-                {rt.label}
-              </button>
-            )
-          })}
+        {activeRoute !== undefined && (
+          <div className="grid grid-cols-4 gap-1 text-[9px] font-mono tabular-nums bg-[#0B0E11] border border-[#222933] px-2 py-1.5">
+            <div>
+              <div className="text-[#8B949E]">ELEV (m)</div>
+              <div className="text-[#E6EDF3]">
+                {Math.round(activeRoute.min_elevation_m ?? 0)}–
+                {Math.round(activeRoute.max_elevation_m ?? 0)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[#8B949E]">CLIMB</div>
+              <div className="text-[#38BDF8]">
+                +{Math.round(activeRoute.elevation_gain_m ?? 0)} m
+              </div>
+            </div>
+            <div>
+              <div className="text-[#8B949E]">PEAK %</div>
+              <div className="text-[#F59E0B]">
+                {(activeRoute.peak_grade_pct ?? 0).toFixed(1)}%
+              </div>
+            </div>
+            <div>
+              <div className="text-[#8B949E]">AVG SPD</div>
+              <div className="text-[#E6EDF3]">
+                {(activeRoute.avg_speed_kmh ?? 0).toFixed(0)} km/h
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          <div className="text-[9px] font-mono uppercase tracking-wider text-[#8B949E]">
+            STANDARD CYCLES
+          </div>
+          <div className="grid grid-cols-3 border border-[#222933] bg-[#0B0E11] p-0.5 gap-0.5">
+            {STANDARD_ROUTE_BUTTONS.map((rt) => {
+              const active = activeRouteId === rt.id
+              return (
+                <button
+                  key={rt.id}
+                  type="button"
+                  onClick={() => onRouteChange(rt.id)}
+                  className={`py-1.5 px-2 text-[10px] font-mono border transition-colors ${
+                    active
+                      ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                      : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
+                  }`}
+                >
+                  {rt.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="text-[9px] font-mono uppercase tracking-wider text-[#8B949E]">
+            REAL INDIAN CORRIDOR PROFILES
+          </div>
+          <div className="grid grid-cols-2 border border-[#222933] bg-[#0B0E11] p-0.5 gap-0.5">
+            {INDIAN_CORRIDOR_BUTTONS.map((rt) => {
+              const active = activeRouteId === rt.id
+              return (
+                <button
+                  key={rt.id}
+                  type="button"
+                  onClick={() => onRouteChange(rt.id)}
+                  className={`py-1.5 px-2 text-[10px] font-mono border flex items-center justify-between gap-1 transition-colors ${
+                    active
+                      ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                      : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
+                  }`}
+                >
+                  <span className="truncate">{rt.label}</span>
+                  <span className="text-[9px] text-[#8B949E] shrink-0">{rt.badge}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         {activeRoute !== undefined && (
@@ -641,6 +733,8 @@ export function OverviewRightPanel({
             {activeRoute.description}
           </p>
         )}
+
+        <SegmentedHintStrip options={ROUTE_HINT_OPTIONS} activeId={activeRouteId} />
       </section>
 
       <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">
@@ -742,6 +836,11 @@ export function OverviewRightPanel({
             )
           })}
         </div>
+
+        <ToggleHint
+          labelPrefix="ML Risk"
+          hint="Predicts probability of battery cell overheating within the next 120 seconds."
+        />
       </section>
     </aside>
   )

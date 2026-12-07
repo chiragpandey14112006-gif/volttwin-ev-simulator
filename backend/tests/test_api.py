@@ -38,7 +38,15 @@ def test_rest_endpoints_health_presets_routes_and_metrics() -> None:
         assert routes.status_code == 200
         route_data = routes.json()
         route_ids = {item["id"] for item in route_data["routes"]}
-        assert route_ids == {"urban_stop_go", "expressway_cruise", "ghat_climb"}
+        assert route_ids == {
+            "urban_stop_go",
+            "expressway_cruise",
+            "ghat_climb",
+            "mumbai_pune_corridor",
+            "bengaluru_orr_traffic",
+            "delhi_jaipur_nh48",
+            "manali_rohtang_climb",
+        }
         for route in route_data["routes"]:
             assert len(route["points"]) >= 50
             assert "elevation_m" in route["points"][0]

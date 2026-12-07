@@ -92,7 +92,7 @@ def test_cached_endpoints_return_independent_copies_and_cors_env(monkeypatch: py
     routes_a = get_routes()
     routes_a["routes"] = []  # type: ignore[index]
     routes_b = get_routes()
-    assert len(routes_b["routes"]) == 3  # type: ignore[arg-type]
+    assert len(routes_b["routes"]) == 7  # type: ignore[arg-type]
 
     cat_a = get_design_v2_catalog()
     cat_a["total_parts"] = -1

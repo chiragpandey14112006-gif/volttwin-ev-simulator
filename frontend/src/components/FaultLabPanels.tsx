@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { AlertTriangle, Flame, ShieldAlert, Terminal, Wrench } from 'lucide-react'
 import type {
   DesignPartCatalogItem,
@@ -9,11 +10,13 @@ import type {
   SubsystemGroup,
   TelemetryFrame,
 } from '../types/telemetry'
+import { ComplexControlCard, ToggleHint } from './ToggleHint'
 
 interface ScenarioShortcut {
   id: string
   label: string
   detail: string
+  hint: string
   presetId: EnvironmentPresetId
   overload: boolean
 }
@@ -23,6 +26,7 @@ const FAULT_SCENARIOS: readonly ScenarioShortcut[] = [
     id: 'heatwave_46',
     label: '46°C Highway Heatwave',
     detail: 'Indian Summer + 45 kW HV Pack Thermal Overload',
+    hint: 'Applies 46°C sun plus +45 kW overload to trigger thermal risk.',
     presetId: 'indian_summer_heatwave',
     overload: true,
   },
@@ -30,6 +34,7 @@ const FAULT_SCENARIOS: readonly ScenarioShortcut[] = [
     id: 'monsoon_ghat',
     label: 'Monsoon Wet Ghat',
     detail: '55 mm/h rain, μ=0.45 traction & brake heat',
+    hint: 'Simulates slick 55 mm/h rain forcing hydraulic brakes to overheat.',
     presetId: 'monsoon_ghat',
     overload: false,
   },
@@ -37,10 +42,26 @@ const FAULT_SCENARIOS: readonly ScenarioShortcut[] = [
     id: 'subzero_winter',
     label: 'Sub-Zero Cold Soak (-5°C)',
     detail: '3200m altitude snow/ice & cold ESR spike',
+    hint: 'Freezes pack at -5°C, spiking internal resistance and HVAC draw.',
     presetId: 'himalayan_winter',
     overload: false,
   },
 ]
+
+const PART_FAULT_ONE_LINERS: Record<PartId, string> = {
+  battery_pack: 'Triples Module 04 internal resistance, creating a localized hot-spot.',
+  bms_controller: 'Stalls cell balancing and accelerates high-voltage contactor contact wear.',
+  obc_charger: 'Simulates AC/DC rectifier leakage causing standby heating and insulation drop.',
+  traction_inverter: 'Drops switching efficiency 8%, rapidly overheating inverter semiconductor junctions.',
+  dcdc_converter: 'Causes 12V bus voltage sag and converter core overheating.',
+  hv_busbar_harness: 'Raises splice resistance 3.5x, causing severe I2R cable heating.',
+  pmsm_motor: 'Cuts motor efficiency 6% while adding stator heat and shaft vibration.',
+  cooling_loop: 'Seizes coolant pump, cutting active liquid cooling flow by 85%.',
+  hvac_heat_pump: 'Collapses heat pump efficiency, spiking auxiliary battery power draw.',
+  brake_system: 'Adds 280 N caliper drag, rapidly heating rotors and wearing pads.',
+  suspension_struts: 'Simulates damper seal leak, multiplying rough-road shock fatigue by 2.5x.',
+  tyres_hubs: 'Simulates low tyre pressure, increasing rolling drag 45% and cutting grip.',
+}
 
 const SUBSYSTEM_GROUPS: readonly SubsystemGroup[] = [
   'Energy Storage',
@@ -70,6 +91,7 @@ export function FaultLabLeftSwitchesPanel({
     overload: boolean,
   ) => void
 }) {
+  const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null)
   const parts = frame?.parts ?? []
   const partMap = new Map(parts.map((p) => [p.part_id, p]))
   const activeFaultSet = new Set(frame?.active_faults ?? [])
@@ -84,50 +106,72 @@ export function FaultLabLeftSwitchesPanel({
         </div>
 
         <div className="flex flex-col gap-2">
-          {FAULT_SCENARIOS.map((scen) => (
-            <button
-              key={scen.id}
-              type="button"
-              onClick={() => {
-                const matched = envPresets.find((p) => p.id === scen.presetId)
-                onApplyStressScenario(scen.presetId, matched?.config, scen.overload)
-              }}
-              className="border border-[#222933] bg-[#0B0E11] hover:border-[#F59E0B] p-2.5 text-left transition-colors"
-            >
-              <div className="text-[11px] font-mono font-semibold text-[#E6EDF3]">{scen.label}</div>
-              <div className="text-[9px] font-mono text-[#8B949E] mt-0.5">{scen.detail}</div>
-            </button>
-          ))}
+          {FAULT_SCENARIOS.map((scen) => {
+            const isSelected = activeScenarioId === scen.id
+            return (
+              <ComplexControlCard
+                key={scen.id}
+                active={isSelected}
+                tone="warn"
+                labelPrefix={isSelected ? 'ACTIVE' : undefined}
+                hint={scen.hint}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveScenarioId(scen.id)
+                    const matched = envPresets.find((p) => p.id === scen.presetId)
+                    onApplyStressScenario(scen.presetId, matched?.config, scen.overload)
+                  }}
+                  className={`w-full border p-2.5 text-left transition-colors ${
+                    isSelected
+                      ? 'border-[#F59E0B] bg-[#171C24]'
+                      : 'border-[#222933] bg-[#0B0E11] hover:border-[#F59E0B]'
+                  }`}
+                >
+                  <div className="text-[11px] font-mono font-semibold text-[#E6EDF3]">{scen.label}</div>
+                  <div className="text-[9px] font-mono text-[#8B949E] mt-0.5">{scen.detail}</div>
+                </button>
+              </ComplexControlCard>
+            )
+          })}
         </div>
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={overloadActive}
-          onClick={() => onToggleLegacyFault('aggressive_thermal_load', !overloadActive)}
-          className="border bg-[#171C24] p-2.5 flex items-center justify-between text-left"
-          style={{ borderColor: overloadActive ? '#EF4444' : '#222933' }}
+        <ComplexControlCard
+          active={overloadActive}
+          tone="critical"
+          labelPrefix={overloadActive ? 'OVERLOAD ON' : undefined}
+          hint="Draws continuous 45 kW extra load, rapidly heating cells and busbars."
         >
-          <div className="min-w-0 pr-2">
-            <div className="text-[11px] font-mono font-semibold text-[#E6EDF3]">
-              +45 kW Pack Overload
-            </div>
-            <div className="text-[9px] font-mono text-[#8B949E]">P0A7E Sustained HV Load</div>
-          </div>
-          <div
-            className="h-4 w-8 shrink-0 border p-0.5 flex items-center"
-            style={{
-              borderColor: overloadActive ? '#EF4444' : '#222933',
-              backgroundColor: '#0B0E11',
-              justifyContent: overloadActive ? 'flex-end' : 'flex-start',
-            }}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={overloadActive}
+            onClick={() => onToggleLegacyFault('aggressive_thermal_load', !overloadActive)}
+            className="w-full border bg-[#171C24] p-2.5 flex items-center justify-between text-left transition-colors"
+            style={{ borderColor: overloadActive ? '#EF4444' : '#222933' }}
           >
-            <span
-              className="h-2.5 w-3"
-              style={{ backgroundColor: overloadActive ? '#EF4444' : '#8B949E' }}
-            />
-          </div>
-        </button>
+            <div className="min-w-0 pr-2">
+              <div className="text-[11px] font-mono font-semibold text-[#E6EDF3]">
+                +45 kW Pack Overload
+              </div>
+              <div className="text-[9px] font-mono text-[#8B949E]">P0A7E Sustained HV Load</div>
+            </div>
+            <div
+              className="h-4 w-8 shrink-0 border p-0.5 flex items-center"
+              style={{
+                borderColor: overloadActive ? '#EF4444' : '#222933',
+                backgroundColor: '#0B0E11',
+                justifyContent: overloadActive ? 'flex-end' : 'flex-start',
+              }}
+            >
+              <span
+                className="h-2.5 w-3"
+                style={{ backgroundColor: overloadActive ? '#EF4444' : '#8B949E' }}
+              />
+            </div>
+          </button>
+        </ComplexControlCard>
       </section>
 
       <section className="border border-[#222933] bg-[#12161C] divide-y divide-[#222933]">
@@ -155,45 +199,54 @@ export function FaultLabLeftSwitchesPanel({
                     <div
                       key={entry.part_id}
                       onClick={() => onSelectPart(entry.part_id)}
-                      className="px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#171C24] transition-colors"
+                      className="px-3 py-2.5 flex flex-col gap-1.5 cursor-pointer hover:bg-[#171C24] transition-colors"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-[11px] font-mono text-[#E6EDF3] truncate">
-                            {entry.fault_label}
-                          </span>
-                          {hasAutoDtc && (
-                            <span className="shrink-0 px-1 py-0.5 border border-[#F59E0B] bg-[#0B0E11] text-[8px] font-mono uppercase tracking-[0.06em] text-[#F59E0B]">
-                              AUTO DTC
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-[11px] font-mono text-[#E6EDF3] truncate">
+                              {entry.fault_label}
                             </span>
-                          )}
+                            {hasAutoDtc && (
+                              <span className="shrink-0 px-1 py-0.5 border border-[#F59E0B] bg-[#0B0E11] text-[8px] font-mono uppercase tracking-[0.06em] text-[#F59E0B]">
+                                AUTO DTC
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[9px] font-mono tabular-nums text-[#8B949E] mt-0.5">
+                            {(live?.temp_c ?? 25).toFixed(1)}°C | {(live?.health_pct ?? 100).toFixed(1)}%
+                          </div>
                         </div>
-                        <div className="text-[9px] font-mono tabular-nums text-[#8B949E] mt-0.5">
-                          {(live?.temp_c ?? 25).toFixed(1)}°C | {(live?.health_pct ?? 100).toFixed(1)}%
-                        </div>
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={active}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onSelectPart(entry.part_id)
+                            onTriggerPartFault(entry.part_id, !active)
+                          }}
+                          className="h-4 w-8 shrink-0 border p-0.5 flex items-center"
+                          style={{
+                            borderColor: active ? '#EF4444' : '#222933',
+                            backgroundColor: '#0B0E11',
+                            justifyContent: active ? 'flex-end' : 'flex-start',
+                          }}
+                        >
+                          <span
+                            className="h-2.5 w-3"
+                            style={{ backgroundColor: active ? '#EF4444' : '#8B949E' }}
+                          />
+                        </button>
                       </div>
 
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={active}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onSelectPart(entry.part_id)
-                          onTriggerPartFault(entry.part_id, !active)
-                        }}
-                        className="h-4 w-8 shrink-0 border p-0.5 flex items-center"
-                        style={{
-                          borderColor: active ? '#EF4444' : '#222933',
-                          backgroundColor: '#0B0E11',
-                          justifyContent: active ? 'flex-end' : 'flex-start',
-                        }}
-                      >
-                        <span
-                          className="h-2.5 w-3"
-                          style={{ backgroundColor: active ? '#EF4444' : '#8B949E' }}
-                        />
-                      </button>
+                      <ToggleHint
+                        active={active}
+                        tone={active ? 'critical' : 'neutral'}
+                        labelPrefix={active ? 'FAULT ON' : undefined}
+                        hint={PART_FAULT_ONE_LINERS[entry.part_id]}
+                      />
                     </div>
                   )
                 })}
@@ -264,6 +317,11 @@ export function FaultLabRightDiagnosticsPanel({
             style={{ width: `${riskPct}%`, backgroundColor: riskColor }}
           />
         </div>
+
+        <ToggleHint
+          labelPrefix="AI Risk"
+          hint="Forecasts likelihood of thermal threshold breach over the next 120 seconds."
+        />
       </section>
 
       <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">
@@ -332,6 +390,11 @@ export function FaultLabRightDiagnosticsPanel({
             <span>CLEAR FAULTS</span>
           </button>
         </div>
+
+        <ToggleHint
+          labelPrefix="Clear Faults"
+          hint="Resets all injected faults and restores temperatures and health."
+        />
 
         <div className="max-h-60 overflow-y-auto border border-[#222933] bg-[#0B0E11] divide-y divide-[#171C24] font-mono text-[10px]">
           {recentEvents.length === 0 ? (

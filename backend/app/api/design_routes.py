@@ -202,6 +202,7 @@ def _apply_build_to_simulators(
             "mode": rest_sim.mode,
             "speed_multiplier": rest_sim.speed_multiplier,
             "regen_level": rest_sim.manual_inputs.regen_level,
+            "charging": rest_sim.charging.config.model_copy(),
         }
     )
     rest_sim.reset(rest_cfg)
@@ -224,6 +225,7 @@ def _apply_build_to_simulators(
                     "custom_overrides": session_overrides,
                     "part_specs": rest_cfg.part_specs,
                     "environment": session_env,
+                    "charging": session_sim.charging.config.model_copy(),
                     "extra_powertrain_eff_delta": rest_cfg.extra_powertrain_eff_delta,
                     "apply_legacy_mass_deltas": rest_cfg.apply_legacy_mass_deltas,
                     "design_cooling_mult": rest_cfg.design_cooling_mult,

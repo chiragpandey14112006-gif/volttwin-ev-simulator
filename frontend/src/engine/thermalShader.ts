@@ -99,8 +99,8 @@ uniform vec3 uPeakColor;
 varying vec2 vUv;
 
 void main() {
-  float active = clamp(uIntensity, 0.0, 1.0);
-  if (active < 0.01) {
+  float flowStrength = clamp(uIntensity, 0.0, 1.0);
+  if (flowStrength < 0.01) {
     gl_FragColor = vec4(uBaseColor, 0.10);
     return;
   }
@@ -117,7 +117,7 @@ void main() {
     uIsRegen
   );
 
-  float alpha = (0.18 + 0.78 * packet) * (0.35 + 0.65 * active);
+  float alpha = (0.18 + 0.78 * packet) * (0.35 + 0.65 * flowStrength);
   gl_FragColor = vec4(color, alpha);
 }
 `

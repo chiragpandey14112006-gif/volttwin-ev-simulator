@@ -178,6 +178,7 @@ export class ViewportEngine {
   private simClockS = 0
   private flowPhase = 0
   private coolantPhase = 0
+  private chargingFlowPhase = 0
 
   private width = 1
   private height = 1
@@ -196,6 +197,10 @@ export class ViewportEngine {
   private targetFlowPowerKw = 0.0
   private displayedFlowPowerKw = 0.0
   private targetIsRegen = false
+  private targetIsCharging = false
+  private targetChargingPowerKw = 0.0
+  private displayedChargingPowerKw = 0.0
+  private targetChargingThrottled = false
   private targetPumpDutyPct = 25.0
   private targetBrakeTempC = 25.0
   private targetRoadRoughness = 0.12
@@ -518,6 +523,18 @@ export class ViewportEngine {
     } else {
       this.targetIsRegen = false
       this.targetFlowPowerKw = Math.abs(frame.motor_power_kw)
+    }
+
+    const prevCharging = this.targetIsCharging
+    const prevThrottled = this.targetChargingThrottled
+    this.targetIsCharging = frame.charging.is_charging
+    this.targetChargingPowerKw = frame.charging.is_charging
+      ? Math.max(frame.charging.grid_power_kw, 0.0)
+      : 0.0
+    this.targetChargingThrottled =
+      frame.charging.is_charging && frame.charging.thermal_throttling
+    if (prevCharging !== this.targetIsCharging || prevThrottled !== this.targetChargingThrottled) {
+      this.visualsDirty = true
     }
   }
 
@@ -930,9 +947,17 @@ export class ViewportEngine {
     } else if (partId === 'ccs2_charge_port') {
       this.rig.specHooks.ccs2LedMat.transparent = isCategoryDimmed
       this.rig.specHooks.ccs2LedMat.opacity = isCategoryDimmed ? 0.20 : 1.0
-      this.rig.specHooks.ccs2LedMat.emissiveIntensity = isSwapTarget
-        ? 0.65 + 0.35 * swapEnvelope
-        : 0.72
+      if (this.targetIsCharging) {
+        this.rig.specHooks.ccs2LedMat.emissive.setHex(
+          this.targetChargingThrottled ? 0xf59e0b : 0x10b981,
+        )
+        this.rig.specHooks.ccs2LedMat.emissiveIntensity = 0.50 + 0.50 * pulseWave
+      } else {
+        this.rig.specHooks.ccs2LedMat.emissive.setHex(0x38bdf8)
+        this.rig.specHooks.ccs2LedMat.emissiveIntensity = isSwapTarget
+          ? 0.65 + 0.35 * swapEnvelope
+          : 0.72
+      }
     }
 
     const emissiveHex =
@@ -1003,6 +1028,7 @@ export class ViewportEngine {
     return (
       isSwapTarget ||
       status === 'CRITICAL' ||
+      (partId === 'ccs2_charge_port' && this.targetIsCharging) ||
       (partId === 'brake_system' && !inHealthMode && brakeGlowFactor > 0.05)
     )
   }
@@ -1323,6 +1349,8 @@ export class ViewportEngine {
       (this.targetFaultIntensity - this.displayedFaultIntensity) * smoothAlpha
     this.displayedSpeedMps += (this.targetSpeedMps - this.displayedSpeedMps) * smoothAlpha
     this.displayedFlowPowerKw += (this.targetFlowPowerKw - this.displayedFlowPowerKw) * smoothAlpha
+    this.displayedChargingPowerKw +=
+      (this.targetChargingPowerKw - this.displayedChargingPowerKw) * smoothAlpha
 
     if (this.swapHighlightRemainingS > 0.0) {
       this.swapHighlightRemainingS = Math.max(0.0, this.swapHighlightRemainingS - dt)
@@ -1411,6 +1439,21 @@ export class ViewportEngine {
     for (const coolMat of this.rig.specHooks.coolantFlowMaterials) {
       if (coolMat.uniforms.uPhase) coolMat.uniforms.uPhase.value = this.coolantPhase
       if (coolMat.uniforms.uIntensity) coolMat.uniforms.uIntensity.value = dutyNorm
+    }
+
+    const showStation = this.targetIsCharging
+    this.rig.specHooks.chargeStationGroup.visible = showStation
+    this.rig.specHooks.ccs2InternalFlowMesh.visible = showStation
+    const chargeLedHex = this.targetChargingThrottled ? 0xf59e0b : 0x10b981
+    this.rig.specHooks.stationStatusLedMat.color.setHex(chargeLedHex)
+    this.rig.specHooks.stationStatusLedMat.emissive.setHex(chargeLedHex)
+    const chargeNorm = showStation
+      ? Math.min(Math.max(this.displayedChargingPowerKw / 60.0, 0.16), 1.0)
+      : 0.0
+    this.chargingFlowPhase = (this.chargingFlowPhase + (0.85 + 2.9 * chargeNorm) * dt) % 100.0
+    for (const cMat of this.rig.specHooks.chargingFlowMaterials) {
+      if (cMat.uniforms.uPhase) cMat.uniforms.uPhase.value = this.chargingFlowPhase
+      if (cMat.uniforms.uIntensity) cMat.uniforms.uIntensity.value = chargeNorm
     }
 
     this.updateEnvironmentEffects(dt)

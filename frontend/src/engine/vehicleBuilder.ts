@@ -65,6 +65,11 @@ export interface SpecVisualHooks {
   alloyMat: THREE.MeshStandardMaterial
   inverterBodyMat: THREE.MeshStandardMaterial
   batteryRailMat: THREE.MeshStandardMaterial
+  chargeStationGroup: THREE.Group
+  chargeGunGroup: THREE.Group
+  chargingFlowMaterials: THREE.ShaderMaterial[]
+  stationStatusLedMat: THREE.MeshStandardMaterial
+  ccs2InternalFlowMesh: THREE.Mesh
 }
 
 export interface VehicleRig {
@@ -325,6 +330,7 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
       applyEntry(entry)
     }
   }
+  rig.specHooks.chargeGunGroup.position.set(t.overhangDeltaX, t.rideHeightDelta, 0)
 }
 
 export function buildVehicleDigitalTwin(): VehicleRig {
@@ -946,6 +952,98 @@ export function buildVehicleDigitalTwin(): VehicleRig {
     new THREE.Vector3(-0.92, -0.14, -0.14),
   ])
   ccs2Group.add(new THREE.Mesh(new THREE.TubeGeometry(ccs2CableCurve, 20, 0.011, 8, false), ccs2PinMat))
+  const ccs2InternalFlowMat = createEnergyFlowMaterial()
+  ccs2InternalFlowMat.uniforms.uIsRegen.value = 1.0
+  const ccs2InternalFlowMesh = new THREE.Mesh(
+    new THREE.TubeGeometry(ccs2CableCurve, 28, 0.017, 10, false),
+    ccs2InternalFlowMat,
+  )
+  ccs2InternalFlowMesh.userData.skipPick = true
+  ccs2InternalFlowMesh.visible = false
+  ccs2Group.add(ccs2InternalFlowMesh)
+
+  // External EVSE charging pedestal + plugged CCS2 connector gun + animated energy pulse cable
+  const chargeStationGroup = new THREE.Group()
+  chargeStationGroup.visible = false
+  root.add(chargeStationGroup)
+
+  const chargingFlowMaterials: THREE.ShaderMaterial[] = [ccs2InternalFlowMat]
+  const stationBodyMat = new THREE.MeshStandardMaterial({
+    color: 0x171c24,
+    roughness: 0.55,
+    metalness: 0.45,
+  })
+  const stationPlinthMat = new THREE.MeshStandardMaterial({
+    color: 0x0f141b,
+    roughness: 0.72,
+    metalness: 0.35,
+  })
+  const stationStatusLedMat = new THREE.MeshStandardMaterial({
+    color: 0x10b981,
+    emissive: 0x10b981,
+    emissiveIntensity: 0.85,
+    roughness: 0.3,
+    metalness: 0.1,
+  })
+
+  const pedestalGroup = new THREE.Group()
+  pedestalGroup.position.set(2.58, 0.0, 1.02)
+  pedestalGroup.rotation.y = -0.35
+  chargeStationGroup.add(pedestalGroup)
+
+  const plinthMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.34), stationPlinthMat)
+  plinthMesh.position.set(0, 0.04, 0)
+  pedestalGroup.add(plinthMesh)
+
+  const towerGeom = new THREE.BoxGeometry(0.28, 1.32, 0.22)
+  const towerMesh = new THREE.Mesh(towerGeom, stationBodyMat)
+  towerMesh.position.set(0, 0.74, 0)
+  pedestalGroup.add(towerMesh)
+  addWireframeOverlay(pedestalGroup, towerGeom, 0x38bdf8, 0.36, 18).position.set(0, 0.74, 0)
+
+  const screenBezel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.02), stationPlinthMat)
+  screenBezel.position.set(-0.02, 1.08, -0.115)
+  pedestalGroup.add(screenBezel)
+
+  const statusLedBar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.028, 0.022), stationStatusLedMat)
+  statusLedBar.position.set(-0.02, 1.28, -0.115)
+  pedestalGroup.add(statusLedBar)
+
+  const chargeGunGroup = new THREE.Group()
+  chargeStationGroup.add(chargeGunGroup)
+
+  const ccs2GunNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.11, 14), stationBodyMat)
+  ccs2GunNozzle.rotation.z = Math.PI / 2
+  ccs2GunNozzle.position.set(2.04, 0.655, 0.34)
+  chargeGunGroup.add(ccs2GunNozzle)
+
+  const ccs2GunGrip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.078, 0.056), stationBodyMat)
+  ccs2GunGrip.position.set(2.14, 0.648, 0.34)
+  chargeGunGroup.add(ccs2GunGrip)
+
+  const ccs2GunBoot = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.12, 10), stationPlinthMat)
+  ccs2GunBoot.rotation.z = Math.PI / 2 - 0.18
+  ccs2GunBoot.position.set(2.24, 0.625, 0.355)
+  chargeGunGroup.add(ccs2GunBoot)
+
+  const stationCordCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(2.47, 0.92, 0.95),
+    new THREE.Vector3(2.42, 0.42, 0.84),
+    new THREE.Vector3(2.38, 0.12, 0.62),
+    new THREE.Vector3(2.32, 0.38, 0.46),
+    new THREE.Vector3(2.22, 0.615, 0.355),
+  ])
+  const cordOuterMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.72,
+    metalness: 0.18,
+  })
+  chargeStationGroup.add(new THREE.Mesh(new THREE.TubeGeometry(stationCordCurve, 34, 0.017, 10, false), cordOuterMat))
+  const cordFlowMat = createEnergyFlowMaterial()
+  cordFlowMat.uniforms.uIsRegen.value = 1.0
+  chargingFlowMaterials.push(cordFlowMat)
+  chargeStationGroup.add(new THREE.Mesh(new THREE.TubeGeometry(stationCordCurve, 40, 0.025, 10, false), cordFlowMat))
+
   const ccs2Binding = initBinding(
     'ccs2_charge_port',
     'CCS2 DC / Type-2 AC Charge Inlet',
@@ -1456,6 +1554,11 @@ export function buildVehicleDigitalTwin(): VehicleRig {
       alloyMat,
       inverterBodyMat: invMat,
       batteryRailMat: batteryMat,
+      chargeStationGroup,
+      chargeGunGroup,
+      chargingFlowMaterials,
+      stationStatusLedMat,
+      ccs2InternalFlowMesh,
     },
   }
 }

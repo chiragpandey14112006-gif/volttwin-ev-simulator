@@ -600,6 +600,9 @@ class PartsHealthManager:
         wind_speed_mps: float | None = None,
         hvac_power_w: float | None = None,
         effective_mu: float | None = None,
+        charging_grid_kw: float = 0.0,
+        charging_supply_type: str = "DC",
+        ccs2_pin_temp_c: float | None = None,
     ) -> None:
         """Advance coupled thermal, efficiency, and degradation physics for all 12 EV components."""
         self._faults["battery_pack"] = faults.hot_cell_mod04
@@ -648,7 +651,20 @@ class PartsHealthManager:
             0.42 if (pump_fault or is_air_cooled) else (0.16 if is_single_circuit else 0.12)
         )
         self._temps_c["cooling_loop"] = t_coolant_c
-        pump_duty = 0.0 if is_air_cooled else min(100.0, (25.0 + max(0.0, max_pack_c - 26.0) * 3.8) / max(pump_factor, 0.15))
+        charge_fan_boost = (
+            min(48.0, charging_grid_kw * 0.65)
+            if (charging_grid_kw > 1.0 and charging_supply_type == "DC" and not is_air_cooled)
+            else 0.0
+        )
+        pump_duty = (
+            0.0
+            if is_air_cooled
+            else min(
+                100.0,
+                (25.0 + max(0.0, max_pack_c - 26.0) * 3.8 + charge_fan_boost)
+                / max(pump_factor, 0.15),
+            )
+        )
         cool_stress = min(100.0, ((88.0 if pump_fault else 35.0 if is_air_cooled else 0.0) + max(0.0, t_coolant_c - 34.0) * 5.0))
         self._stress_pct["cooling_loop"] = cool_stress
         cool_wear = (0.15 if pump_fault else (0.008 if cool_stress > 45.0 else 0.0)) * cool_spec.wear_rate_mult
@@ -714,7 +730,10 @@ class PartsHealthManager:
         # 3. OBC Charger
         obc_spec = PartDesignCatalog.resolve_spec("obc_charger", self._specs["obc_charger"])
         obc_fault = self._faults["obc_charger"]
-        obc_soak_w = 14.0 + 0.25 * max(0.0, self._temps_c["pmsm_motor"] - t_amb) + (115.0 if obc_fault else 0.0)
+        ac_charging_w = charging_grid_kw * 1000.0 if (charging_grid_kw > 0.1 and charging_supply_type == "AC") else 0.0
+        obc_eff_ratio = 0.84 if obc_fault else 0.955
+        ac_loss_w = ac_charging_w * (1.0 - obc_eff_ratio)
+        obc_soak_w = 14.0 + 0.25 * max(0.0, self._temps_c["pmsm_motor"] - t_amb) + 0.35 * ac_loss_w + (115.0 if obc_fault else 0.0)
         self._temps_c["obc_charger"] += ((obc_soak_w - 1.8 * (self._temps_c["obc_charger"] - (t_amb + solar_soak_c))) / (600.0 * obc_spec.thermal_cap_mult)) * dt_s
         obc_stress = min(100.0, max(74.0 if obc_fault else 0.0, max(0.0, self._temps_c["obc_charger"] - 35.0) * 2.8))
         self._stress_pct["obc_charger"] = obc_stress
@@ -722,8 +741,13 @@ class PartsHealthManager:
         self._wear_rate["obc_charger"] = obc_wear
         self._health_pct["obc_charger"] = max(55.0, self._health_pct["obc_charger"] - obc_wear * dt_s)
         self._eff_pct["obc_charger"] = 84.0 if obc_fault else 95.5
+        port_temp = (
+            max(self._temps_c["obc_charger"] - 2.0, ccs2_pin_temp_c)
+            if ccs2_pin_temp_c is not None
+            else self._temps_c["obc_charger"] - 2.0
+        )
         self._metrics["obc_charger"] = {
-            "port_temp_c": round(self._temps_c["obc_charger"] - 2.0, 2),
+            "port_temp_c": round(port_temp, 2),
             "rectifier_temp_c": round(self._temps_c["obc_charger"], 2),
             "standby_draw_w": 129.0 if obc_fault else 14.0,
             "insulation_mohm": round(max(45.0, 520.0 - env.humidity_pct * 1.4 - (280.0 if obc_fault else 0.0)), 1),

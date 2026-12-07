@@ -24,6 +24,8 @@ class CustomVehicleOverrides(BaseModel):
     battery_chemistry: BatteryChemistry | None = None
     peak_power_kw: float | None = Field(default=None, ge=25.0, le=500.0)
     peak_torque_nm: float | None = Field(default=None, ge=80.0, le=1200.0)
+    obc_power_kw: float | None = Field(default=None, ge=2.0, le=22.0)
+    dc_charge_power_kw: float | None = Field(default=None, ge=15.0, le=350.0)
     ambient_temp_c: float | None = Field(default=None, ge=-20.0, le=55.0)
     initial_soc_pct: float | None = Field(default=None, ge=5.0, le=100.0)
 
@@ -47,6 +49,8 @@ class VehicleProfile(BaseModel):
     battery_chemistry: BatteryChemistry = "lfp"
     peak_power_w: float = Field(ge=25_000.0, le=500_000.0)
     peak_torque_nm: float = Field(ge=80.0, le=1200.0)
+    obc_power_kw: float = Field(default=7.2, ge=2.0, le=22.0)
+    dc_charge_power_kw: float = Field(default=60.0, ge=15.0, le=350.0)
     max_speed_mps: float = Field(default=140.0 / 3.6, ge=15.0, le=90.0)
     auxiliary_load_w: float = Field(default=650.0, ge=0.0, le=10_000.0)
     ambient_temp_k: float = Field(default=25.0 + CELSIUS_TO_KELVIN_OFFSET, ge=253.15, le=328.15)
@@ -76,6 +80,8 @@ VEHICLE_PRESETS: dict[Literal["compact_suv_30", "compact_suv_45"], VehicleProfil
         nominal_voltage_v=320.0,
         peak_power_w=95_000.0,
         peak_torque_nm=215.0,
+        obc_power_kw=3.3,
+        dc_charge_power_kw=50.0,
     ),
     "compact_suv_45": VehicleProfile(
         id="compact_suv_45",
@@ -87,6 +93,8 @@ VEHICLE_PRESETS: dict[Literal["compact_suv_30", "compact_suv_45"], VehicleProfil
         nominal_voltage_v=355.0,
         peak_power_w=106_000.0,
         peak_torque_nm=215.0,
+        obc_power_kw=7.2,
+        dc_charge_power_kw=60.0,
     ),
 }
 
@@ -129,6 +137,10 @@ def build_vehicle_profile(
                 updates["peak_power_w"] = overrides.peak_power_kw * 1000.0
             if overrides.peak_torque_nm is not None:
                 updates["peak_torque_nm"] = overrides.peak_torque_nm
+            if overrides.obc_power_kw is not None:
+                updates["obc_power_kw"] = overrides.obc_power_kw
+            if overrides.dc_charge_power_kw is not None:
+                updates["dc_charge_power_kw"] = overrides.dc_charge_power_kw
         if overrides.ambient_temp_c is not None:
             updates["ambient_temp_k"] = overrides.ambient_temp_c + CELSIUS_TO_KELVIN_OFFSET
         if overrides.initial_soc_pct is not None:

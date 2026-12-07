@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.physics.charging import ChargerId, SupplyType
 from app.physics.environment import EnvironmentPresetId, HvacMode, RoadSurfaceId
 from app.physics.parts_health import PartId, PartStatus, SubsystemGroup
 from app.physics.profiles import VehiclePresetId
@@ -175,3 +176,46 @@ class DesignApplyResponse(BaseModel):
     mass_delta_kg: float
     vehicle_health_score: float
     parts: list[PartTelemetrySchema]
+
+
+class ChargerProfileInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: ChargerId
+    label: str
+    supply_type: SupplyType
+    max_power_kw: float
+    base_tariff_inr_kwh: float
+    gst_pct: float
+    one_liner: str
+
+
+class ChargingCurvePoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    soc_pct: float
+    grid_kw: float
+    pack_kw: float
+
+
+class ChargingConfigUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    charger_id: ChargerId | None = None
+    target_soc_pct: float | None = Field(default=None, ge=20.0, le=100.0)
+    solar_hours_discount: bool | None = None
+    home_tariff_inr_kwh: float | None = Field(default=None, ge=1.0, le=30.0)
+    public_dc_tariff_inr_kwh: float | None = Field(default=None, ge=5.0, le=50.0)
+    active: bool | None = None
+    reset_session: bool = False
+    soc_pct: float | None = Field(default=None, ge=5.0, le=100.0)
+
+
+class ChargingProfilesResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profiles: list[ChargerProfileInfo]
+    vehicle_obc_kw: float
+    vehicle_dc_port_kw: float
+    current: dict[str, object]
+    cc_cv_curve: list[ChargingCurvePoint]

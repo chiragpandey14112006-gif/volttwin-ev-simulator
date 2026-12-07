@@ -113,7 +113,7 @@ export function DesignTestReportModal({
 
                   <p className="text-[11px] leading-snug text-[#8B949E]">{bench.plain_summary}</p>
 
-                  <div className="flex items-center justify-between gap-2 pt-1 text-[10px] font-mono tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] font-mono tabular-nums">
                     <span className="text-[#8B949E]">Target: {bench.target_label}</span>
                     <span style={{ color: bColor }}>
                       {formatDelta(bench.delta_value, bench.unit, lowerBetter)}

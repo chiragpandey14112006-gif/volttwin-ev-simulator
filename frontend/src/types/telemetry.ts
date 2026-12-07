@@ -120,6 +120,62 @@ export interface PartTelemetry {
   metrics: Record<string, number>
 }
 
+export type ChargerId =
+  | 'ac_home_3_3kw'
+  | 'ac_wallbox_7_2kw'
+  | 'dc_highway_60kw'
+  | 'dc_ultrafast_120kw'
+
+export type SupplyType = 'AC' | 'DC'
+
+export interface ChargingTelemetry {
+  is_charging: boolean
+  charger_id: ChargerId
+  charger_label: string
+  supply_type: SupplyType
+  charger_max_kw: number
+  vehicle_limit_kw: number
+  grid_power_kw: number
+  pack_charge_power_kw: number
+  target_soc_pct: number
+  eta_80_min: number
+  eta_100_min: number
+  ccs2_pin_temp_c: number
+  thermal_throttling: boolean
+  throttle_reason: string
+  energy_delivered_kwh: number
+  session_cost_inr: number
+  base_tariff_inr_kwh: number
+  gst_pct: number
+  effective_tariff_inr_kwh: number
+  solar_hours_discount: boolean
+  elapsed_charge_s: number
+}
+
+export interface ChargerProfileMeta {
+  id: ChargerId
+  label: string
+  supply_type: SupplyType
+  max_power_kw: number
+  base_tariff_inr_kwh: number
+  gst_pct: number
+  one_liner: string
+}
+
+export interface ChargingCurvePoint {
+  soc_pct: number
+  grid_kw: number
+  pack_kw: number
+}
+
+export interface ChargingProfilesResponse {
+  profiles: ChargerProfileMeta[]
+  vehicle_obc_kw: number
+  vehicle_dc_port_kw: number
+  current: ChargingTelemetry
+  cc_cv_curve: ChargingCurvePoint[]
+}
+
 export interface TelemetryFrame {
   session_id?: string
   timestamp: number
@@ -140,13 +196,29 @@ export interface TelemetryFrame {
   parts: PartTelemetry[]
   vehicle_health_score: number
   active_dtc_alerts: string[]
+  charging: ChargingTelemetry
 }
 
-export type WorkbenchTab = 'overview' | 'parts' | 'environment' | 'faults' | 'design'
+export type WorkbenchTab =
+  | 'overview'
+  | 'parts'
+  | 'environment'
+  | 'faults'
+  | 'charging'
+  | 'economics'
+  | 'design'
 
 export type VehiclePresetId = 'compact_suv_30' | 'compact_suv_45' | 'custom'
-export type RouteId = 'urban_stop_go' | 'expressway_cruise' | 'ghat_climb'
-export type DriveMode = 'route' | 'manual'
+export type RouteId =
+  | 'urban_stop_go'
+  | 'expressway_cruise'
+  | 'ghat_climb'
+  | 'mumbai_pune_corridor'
+  | 'bengaluru_orr_traffic'
+  | 'delhi_jaipur_nh48'
+  | 'manali_rohtang_climb'
+export type ClimateZoneId = 'mild' | 'hot_indian_summer' | 'himalayan_winter'
+export type DriveMode = 'route' | 'manual' | 'charging'
 export type SpeedMultiplier = 0.5 | 1 | 2 | 5
 export type RegenLevel = 0 | 1 | 2 | 3
 export type FaultName = 'coolant_pump_failure' | 'hot_cell_mod04' | 'aggressive_thermal_load'
@@ -256,9 +328,72 @@ export interface RoutePoint {
 export interface RouteSpec {
   id: RouteId
   label: string
+  short_label?: string
+  region?: string
   description: string
+  one_liner?: string
   length_m: number
+  min_elevation_m?: number
+  max_elevation_m?: number
+  elevation_gain_m?: number
+  peak_grade_pct?: number
+  avg_speed_kmh?: number
   points: RoutePoint[]
+}
+
+export interface TcoCalculationRequest {
+  pack_capacity_kwh: number
+  battery_chemistry: 'lfp' | 'nmc'
+  vehicle_efficiency_wh_per_km: number
+  ev_price_inr_lakhs: number
+  ice_comparable_price_inr_lakhs: number
+  monthly_km: number
+  home_charge_share_pct: number
+  home_tariff_inr_kwh: number
+  public_dc_tariff_inr_kwh: number
+  public_dc_gst_pct: number
+  solar_hours_discount: boolean
+  petrol_price_inr_per_l: number
+  ice_mileage_km_per_l: number
+  climate_zone: ClimateZoneId
+  include_maintenance_savings: boolean
+}
+
+export interface TcoYearSohPoint {
+  year: number
+  cumulative_km: number
+  soh_pct: number
+  calendar_loss_pct: number
+  cycle_loss_pct: number
+  effective_range_km: number
+}
+
+export interface TcoCalculationResponse {
+  ev_running_cost_inr_per_km: number
+  petrol_running_cost_inr_per_km: number
+  savings_per_km_inr: number
+  cost_per_full_charge_home_inr: number
+  cost_per_full_charge_dc_inr: number
+  blended_full_charge_cost_inr: number
+  effective_home_tariff_inr_kwh: number
+  effective_dc_tariff_inr_kwh: number
+  blended_tariff_inr_kwh: number
+  annual_km: number
+  five_year_km: number
+  five_year_ev_energy_inr: number
+  five_year_petrol_fuel_inr: number
+  five_year_fuel_savings_inr: number
+  five_year_maint_savings_inr: number
+  five_year_total_savings_inr: number
+  purchase_premium_inr: number
+  net_5yr_advantage_inr: number
+  breakeven_km: number | null
+  breakeven_months: number | null
+  tailpipe_co2_avoided_kg_5yr: number
+  net_co2_avoided_kg_5yr: number
+  year_5_soh_pct: number
+  warranty_headroom_pct: number
+  soh_curve: TcoYearSohPoint[]
 }
 
 export interface RoutesResponse {

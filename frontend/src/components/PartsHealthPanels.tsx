@@ -7,6 +7,7 @@ import type {
   PartTelemetry,
   SubsystemGroup,
 } from '../types/telemetry'
+import { ToggleHint } from './ToggleHint'
 
 interface PartInspectCheck {
   check: string
@@ -97,6 +98,17 @@ export function PartsLeftTreePanel({
             <span>{isIsolated ? 'SHOW ALL' : 'ISOLATE'}</span>
           </button>
         </div>
+
+        <ToggleHint
+          active={isExploded}
+          labelPrefix="Explode"
+          hint="Separates 3D chassis and subsystems outward for unobstructed internal inspection."
+        />
+        <ToggleHint
+          active={isIsolated}
+          labelPrefix="Isolate"
+          hint="Hides surrounding hardware to examine only the currently selected component."
+        />
       </section>
 
       <section className="border border-[#222933] bg-[#12161C] divide-y divide-[#222933]">
@@ -256,6 +268,7 @@ export function PartsRightInspectorPanel({
   const [inspectResultByPart, setInspectResultByPart] = useState<
     Partial<Record<PartId, PartInspectResponse>>
   >({})
+  const [repairedPartId, setRepairedPartId] = useState<PartId | null>(null)
   const inspectAbortRef = useRef<AbortController | null>(null)
   const activePartId = part?.part_id ?? null
 
@@ -487,7 +500,7 @@ export function PartsRightInspectorPanel({
             type="button"
             disabled={inspectLoading}
             onClick={() => void runSelfTest()}
-            className="flex items-center justify-center gap-1.5 border border-[#38BDF8] bg-[#171C24] hover:bg-[#1E2631] px-2.5 py-2 text-[10px] font-mono uppercase text-[#38BDF8] disabled:opacity-60"
+            className="flex items-center justify-center gap-1.5 border border-[#38BDF8] bg-[#171C24] hover:bg-[#1E2631] px-2.5 py-2 text-[10px] font-mono uppercase text-[#38BDF8] disabled:opacity-60 transition-colors"
           >
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
             <span>{inspectLoading ? 'TESTING...' : 'SELF-TEST'}</span>
@@ -495,13 +508,27 @@ export function PartsRightInspectorPanel({
 
           <button
             type="button"
-            onClick={() => onRepairPart(part.part_id)}
-            className="flex items-center justify-center gap-1.5 border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] px-2.5 py-2 text-[10px] font-mono uppercase text-[#E6EDF3]"
+            onClick={() => {
+              setRepairedPartId(part.part_id)
+              onRepairPart(part.part_id)
+            }}
+            className="flex items-center justify-center gap-1.5 border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] px-2.5 py-2 text-[10px] font-mono uppercase text-[#E6EDF3] transition-colors"
           >
             <Wrench className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
             <span>REPAIR PART</span>
           </button>
         </div>
+
+        <ToggleHint
+          active={scopedResult !== null}
+          labelPrefix="Self-Test"
+          hint="Checks live temperature, health, and fault flags against safe limits."
+        />
+        <ToggleHint
+          active={repairedPartId === part.part_id}
+          labelPrefix="Repair Part"
+          hint="Clears active fault and restores component health to factory baseline."
+        />
 
         {inspectError !== null && (
           <div className="border border-[#EF4444] bg-[#0B0E11] p-2.5 text-[10px] font-mono text-[#EF4444]">

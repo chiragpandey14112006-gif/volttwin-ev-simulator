@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CenterViewport } from './components/CenterViewport'
 import {
+  ChargingLeftControlPanel,
+  ChargingRightTelemetryPanel,
+} from './components/ChargingPanels'
+import {
+  EconomicsLeftControlsPanel,
+  EconomicsRightWorkspacePanel,
+} from './components/EconomicsPanels'
+import { HintsProvider } from './components/HintsProvider'
+import {
   DesignLeftBuilderPanel,
   DesignRightScorecardPanel,
   DesignTestReportModal,
@@ -24,8 +33,9 @@ import {
 } from './components/PartsHealthPanels'
 import { TopCommandBar } from './components/TopCommandBar'
 import type { ViewportDisplayMode, ViewportEngine } from './engine/ViewportEngine'
-import { type EnvironmentPatch, useVoltTwinSocket } from './hooks/useVoltTwinSocket'
+import { type ChargingPatch, type EnvironmentPatch, useVoltTwinSocket } from './hooks/useVoltTwinSocket'
 import type {
+  ChargingProfilesResponse,
   CustomVehicleParams,
   DesignCatalogResponse,
   DesignPartCatalogItem,
@@ -43,6 +53,8 @@ import type {
   RouteSpec,
   RoutesResponse,
   SpeedMultiplier,
+  TcoCalculationRequest,
+  TcoCalculationResponse,
   VehiclePresetId,
   WorkbenchTab,
 } from './types/telemetry'
@@ -116,6 +128,26 @@ export function App() {
   const [partsCatalog, setPartsCatalog] = useState<DesignPartCatalogItem[]>([])
   const [envOptions, setEnvOptions] = useState<EnvironmentOptionsResponse | null>(null)
   const [envPresets, setEnvPresets] = useState<EnvironmentPresetInfo[]>([])
+  const [chargingProfilesResp, setChargingProfilesResp] = useState<ChargingProfilesResponse | null>(null)
+  const [tcoRequest, setTcoRequest] = useState<TcoCalculationRequest>({
+    pack_capacity_kwh: 45.0,
+    battery_chemistry: 'lfp',
+    vehicle_efficiency_wh_per_km: 142.0,
+    ev_price_inr_lakhs: 15.99,
+    ice_comparable_price_inr_lakhs: 14.49,
+    monthly_km: 1500,
+    home_charge_share_pct: 80,
+    home_tariff_inr_kwh: 7.0,
+    public_dc_tariff_inr_kwh: 19.0,
+    public_dc_gst_pct: 18.0,
+    solar_hours_discount: false,
+    petrol_price_inr_per_l: 105.0,
+    ice_mileage_km_per_l: 14.5,
+    climate_zone: 'hot_indian_summer',
+    include_maintenance_savings: true,
+  })
+  const [tcoResponse, setTcoResponse] = useState<TcoCalculationResponse | null>(null)
+  const [tcoLoading, setTcoLoading] = useState<boolean>(false)
 
   const apiBase = useMemo(() => getApiBase(), [])
 
@@ -266,6 +298,57 @@ export function App() {
     return () => controller.abort()
   }, [apiBase])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    const loadChargingProfiles = async () => {
+      try {
+        const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''
+        const res = await fetch(`${apiBase}/api/charging/profiles${qs}`, {
+          signal: controller.signal,
+        })
+        if (res.ok) {
+          const data = (await res.json()) as ChargingProfilesResponse
+          setChargingProfilesResp(data)
+        }
+      } catch {
+        // Backend might be reconnecting; retain latest charging profile cache.
+      }
+    }
+    void loadChargingProfiles()
+    return () => controller.abort()
+  }, [apiBase, sessionId, activeTab, presetId, appliedDesignMeta, latestFrame?.charging.charger_id])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const computeTco = async () => {
+      try {
+        const res = await fetch(`${apiBase}/api/economics/tco`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(tcoRequest),
+          signal: controller.signal,
+        })
+        if (res.ok) {
+          const data = (await res.json()) as TcoCalculationResponse
+          setTcoResponse(data)
+        }
+      } catch {
+        // Retain last TCO calculation while offline or debounced.
+      } finally {
+        if (!controller.signal.aborted) {
+          setTcoLoading(false)
+        }
+      }
+    }
+    void computeTco()
+    return () => controller.abort()
+  }, [apiBase, tcoRequest])
+
+  const handleChangeTcoRequest = useCallback((patch: Partial<TcoCalculationRequest>) => {
+    setTcoLoading(true)
+    setTcoRequest((prev) => ({ ...prev, ...patch }))
+  }, [])
+
   const activePackSpecs = useMemo(() => {
     if (presetId === 'custom') {
       return {
@@ -304,6 +387,42 @@ export function App() {
     }
   }, [presetId, presets, customParams, appliedDesignMeta])
 
+  const handleSyncTcoFromLiveTwin = useCallback(() => {
+    const selectedBattSpec = designStudio.selectedParts.battery_pack ?? ''
+    const chemistry: 'lfp' | 'nmc' = selectedBattSpec.includes('nmc') ? 'nmc' : 'lfp'
+    const packKwh =
+      designStudio.validation?.vehicle_specs.pack_capacity_kwh ?? activePackSpecs.packCapacityKwh
+    const benchRange = designStudio.testBenchResult?.benchmarks.find(
+      (b) => b.benchmark_id === 'indian_mixed_range',
+    )?.measured_value
+    const midcClaimed =
+      designStudio.validation?.vehicle_specs.claimed_range_km ?? activePackSpecs.claimedRangeKm
+    const realRangeKm =
+      benchRange ??
+      (midcClaimed !== null && midcClaimed !== undefined && midcClaimed > 0
+        ? midcClaimed * 0.72
+        : Math.max(packKwh * 7.0, 210))
+    const derivedWhPerKm = Math.min(
+      Math.max((packKwh * 1000) / Math.max(realRangeKm, 100), 115),
+      280,
+    )
+    const evPriceLakhs =
+      designStudio.validation?.bom.estimated_cost_inr_lakhs ??
+      (packKwh >= 55 ? 18.49 : packKwh <= 34 ? 12.99 : 15.99)
+    handleChangeTcoRequest({
+      pack_capacity_kwh: Number(packKwh.toFixed(1)),
+      battery_chemistry: chemistry,
+      vehicle_efficiency_wh_per_km: Number(derivedWhPerKm.toFixed(1)),
+      ev_price_inr_lakhs: Number(evPriceLakhs.toFixed(2)),
+    })
+  }, [
+    designStudio.selectedParts,
+    designStudio.validation,
+    designStudio.testBenchResult,
+    activePackSpecs,
+    handleChangeTcoRequest,
+  ])
+
   const handleTogglePlay = useCallback(() => {
     if (playing) {
       commands.pause()
@@ -330,6 +449,28 @@ export function App() {
     (nextMode: DriveMode) => {
       setMode(nextMode)
       commands.setDriveInput({ mode: nextMode, throttle: 0, brake: 0 })
+      if (nextMode === 'charging') {
+        setActiveTab('charging')
+      }
+    },
+    [commands],
+  )
+
+  const handleToggleChargingPlug = useCallback(
+    (plugIn: boolean) => {
+      if (plugIn && !playing) {
+        commands.play()
+        setPlaying(true)
+      }
+      setMode(plugIn ? 'charging' : 'route')
+      commands.setCharging({ active: plugIn })
+    },
+    [commands, playing],
+  )
+
+  const handleUpdateCharging = useCallback(
+    (patch: ChargingPatch) => {
+      commands.setCharging(patch)
     },
     [commands],
   )
@@ -455,13 +596,15 @@ export function App() {
   const selectedPartTelemetry = liveParts.find((p) => p.part_id === selectedPartId)
 
   return (
-    <div className="h-screen w-screen overflow-hidden grid grid-rows-[56px_44px_minmax(0,1fr)] bg-[#0B0E11] text-[#E6EDF3]">
-      <TopCommandBar
+    <HintsProvider>
+      <div className="h-screen w-screen overflow-hidden grid grid-rows-[56px_44px_minmax(0,1fr)] bg-[#0B0E11] text-[#E6EDF3]">
+        <TopCommandBar
         activeTab={activeTab}
         status={status}
         playing={playing}
         speedMultiplier={speedMultiplier}
         mode={mode}
+        isCharging={latestFrame?.charging.is_charging ?? false}
         vehicleHealthPct={latestFrame?.vehicle_health_score ?? 100}
         activeDtcCount={latestFrame?.active_dtc_alerts.length ?? 0}
         onSelectTab={handleSelectTab}
@@ -518,6 +661,25 @@ export function App() {
           />
         )}
 
+        {activeTab === 'charging' && (
+          <ChargingLeftControlPanel
+            frame={latestFrame}
+            profilesResp={chargingProfilesResp}
+            vehicleLabel={activePackSpecs.vehicleLabel}
+            onTogglePlug={handleToggleChargingPlug}
+            onUpdateCharging={handleUpdateCharging}
+          />
+        )}
+
+        {activeTab === 'economics' && (
+          <EconomicsLeftControlsPanel
+            vehicleLabel={activePackSpecs.vehicleLabel}
+            request={tcoRequest}
+            onChangeRequest={handleChangeTcoRequest}
+            onSyncFromLiveTwin={handleSyncTcoFromLiveTwin}
+          />
+        )}
+
         {activeTab === 'design' && (
           <DesignLeftBuilderPanel
             categories={designStudio.categories}
@@ -543,6 +705,7 @@ export function App() {
         )}
 
         <CenterViewport
+          hidden={activeTab === 'economics'}
           viewportRef={viewportRef}
           frame={latestFrame}
           mode={mode}
@@ -619,6 +782,23 @@ export function App() {
           />
         )}
 
+        {activeTab === 'charging' && (
+          <ChargingRightTelemetryPanel
+            frame={latestFrame}
+            profilesResp={chargingProfilesResp}
+            onNavigateTab={handleSelectTab}
+          />
+        )}
+
+        {activeTab === 'economics' && (
+          <EconomicsRightWorkspacePanel
+            vehicleLabel={activePackSpecs.vehicleLabel}
+            request={tcoRequest}
+            response={tcoResponse}
+            loading={tcoLoading}
+          />
+        )}
+
         {activeTab === 'design' && (
           <DesignRightScorecardPanel
             parts={designStudio.parts}
@@ -645,16 +825,17 @@ export function App() {
         )}
       </main>
 
-      {activeTab === 'design' &&
-        designStudio.showTestModal &&
-        designStudio.testBenchResult !== null && (
-          <DesignTestReportModal
-            result={designStudio.testBenchResult}
-            onClose={designStudio.closeTestModal}
-            onExportJson={designStudio.exportBuildJson}
-          />
-        )}
-    </div>
+        {activeTab === 'design' &&
+          designStudio.showTestModal &&
+          designStudio.testBenchResult !== null && (
+            <DesignTestReportModal
+              result={designStudio.testBenchResult}
+              onClose={designStudio.closeTestModal}
+              onExportJson={designStudio.exportBuildJson}
+            />
+          )}
+      </div>
+    </HintsProvider>
   )
 }
 

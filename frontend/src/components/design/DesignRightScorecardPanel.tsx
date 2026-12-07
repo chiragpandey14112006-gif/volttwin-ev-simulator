@@ -11,6 +11,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import type { DesignPartId, WorkbenchTab } from '../../types/telemetry'
+import { ComplexControlCard, ToggleHint } from '../ToggleHint'
 import type {
   DesignV2PartItem,
   DesignV2TestBenchResult,
@@ -345,14 +346,21 @@ export function DesignRightScorecardPanel({
               ))}
 
               {validation && Object.keys(validation.auto_fix_patch).length > 0 && (
-                <button
-                  type="button"
-                  onClick={onAutoFixMismatch}
-                  className="w-full flex items-center justify-center gap-2 border border-[#F59E0B] bg-[#171C24] hover:bg-[#1E2631] py-2 px-3 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#F59E0B] transition-colors"
+                <ComplexControlCard
+                  active
+                  tone="warn"
+                  labelPrefix="AUTO-FIX"
+                  hint="Automatically upgrades mismatched parts so voltage, cooling, and brakes stay safe."
                 >
-                  <Wrench className="h-3.5 w-3.5" />
-                  <span>Auto-Fix Mismatch</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={onAutoFixMismatch}
+                    className="w-full flex items-center justify-center gap-2 border border-[#F59E0B] bg-[#171C24] hover:bg-[#1E2631] py-2 px-3 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#F59E0B] transition-colors"
+                  >
+                    <Wrench className="h-3.5 w-3.5" />
+                    <span>Auto-Fix Mismatch</span>
+                  </button>
+                </ComplexControlCard>
               )}
             </div>
           )}
@@ -461,25 +469,42 @@ export function DesignRightScorecardPanel({
       </div>
 
       <div className="shrink-0 border-t border-[#222933] bg-[#0B0E11] px-5 py-4 space-y-2.5">
-        <button
-          type="button"
-          disabled={applying}
-          onClick={onApplyAndDrive}
-          className="w-full flex items-center justify-center gap-2 border border-[#38BDF8] bg-[#171C24] hover:bg-[#1E2631] py-2.5 px-3 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#38BDF8] disabled:opacity-60 transition-colors"
+        <ComplexControlCard
+          active={appliedStatusMsg !== null}
+          labelPrefix="Sync Twin"
+          hint="Pushes your custom 24-part build into the live driving simulator."
         >
-          <Sparkles className="h-3.5 w-3.5 shrink-0" />
-          <span>{applying ? 'APPLYING CAR BUILD...' : 'Apply & Drive This Car'}</span>
-        </button>
+          <button
+            type="button"
+            disabled={applying}
+            onClick={onApplyAndDrive}
+            className="w-full flex items-center justify-center gap-2 border border-[#38BDF8] bg-[#171C24] hover:bg-[#1E2631] py-2.5 px-3 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#38BDF8] disabled:opacity-60 transition-colors"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <span>{applying ? 'APPLYING CAR BUILD...' : 'Apply & Drive This Car'}</span>
+          </button>
+        </ComplexControlCard>
 
-        <button
-          type="button"
-          disabled={testing}
-          onClick={onRunAutomatedTest}
-          className="w-full flex items-center justify-center gap-2 border border-[#222933] bg-[#12161C] hover:border-[#10B981] hover:text-[#10B981] py-2.5 px-3 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#E6EDF3] disabled:opacity-60 transition-colors"
+        <ComplexControlCard
+          active={testBenchResult !== null}
+          labelPrefix="Bench Test"
+          hint="Runs 4 Indian acceleration, range, heat soak, and clearance physics tests."
         >
-          <FlaskConical className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
-          <span>{testing ? 'RUNNING 4 INDIAN TESTS...' : 'Run Automated Car Test'}</span>
-        </button>
+          <button
+            type="button"
+            disabled={testing}
+            onClick={onRunAutomatedTest}
+            className="w-full flex items-center justify-center gap-2 border border-[#222933] bg-[#12161C] hover:border-[#10B981] hover:text-[#10B981] py-2.5 px-3 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#E6EDF3] disabled:opacity-60 transition-colors"
+          >
+            <FlaskConical className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+            <span>{testing ? 'RUNNING 4 INDIAN TESTS...' : 'Run Automated Car Test'}</span>
+          </button>
+        </ComplexControlCard>
+
+        <ToggleHint
+          labelPrefix="Scorecard"
+          hint="Live estimates update immediately as you swap any of the 24 parts."
+        />
       </div>
     </aside>
   )

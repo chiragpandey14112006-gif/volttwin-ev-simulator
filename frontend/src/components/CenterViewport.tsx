@@ -5,6 +5,7 @@ import {
   type ViewportDisplayMode,
   ViewportEngine,
 } from '../engine/ViewportEngine'
+import { useHints } from '../hooks/hintsContext'
 import type {
   DesignCategoryId,
   DesignPartId,
@@ -12,6 +13,7 @@ import type {
   PartId,
   TelemetryFrame,
 } from '../types/telemetry'
+import { ToggleHint } from './ToggleHint'
 
 interface CalloutMeta {
   partId: DesignPartId
@@ -58,6 +60,7 @@ interface CenterViewportProps {
   onSelectPart: (partId: PartId) => void
   onDriveInput: (input: { throttle?: number; brake?: number }) => void
   designOverlay?: React.ReactNode
+  hidden?: boolean
 }
 
 const CAMERA_VIEWS: ReadonlyArray<{ id: CameraPreset; label: string }> = [
@@ -180,11 +183,13 @@ export function CenterViewport({
   onSelectPart,
   onDriveInput,
   designOverlay,
+  hidden = false,
 }: CenterViewportProps) {
   const [activeView, setActiveView] = useState<CameraPreset>('iso')
   const [calloutMeta, setCalloutMeta] = useState<CalloutMeta | null>(null)
   const [throttleActive, setThrottleActive] = useState<boolean>(false)
   const [brakeActive, setBrakeActive] = useState<boolean>(false)
+  const { hintsEnabled } = useHints()
 
   const pedalsRef = useRef({ throttle: false, brake: false })
   const onDriveInputRef = useRef(onDriveInput)
@@ -299,7 +304,11 @@ export function CenterViewport({
           : '#38BDF8'
 
   return (
-    <section className="flex-1 min-w-0 h-full relative bg-[#0B0E11] overflow-hidden">
+    <section
+      className={`${
+        hidden ? 'hidden' : 'flex-1 min-w-0'
+      } h-full relative bg-[#0B0E11] overflow-hidden`}
+    >
       <ThreeCanvasMount
         viewportRef={viewportRef}
         onSelectModule={onSelectModule}
@@ -308,65 +317,102 @@ export function CenterViewport({
         calloutElRef={calloutElRef}
       />
 
-      <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-175px)] border border-[#222933] bg-[#12161C] px-2 py-1 flex items-center gap-2 overflow-x-auto">
-        <div className="flex items-center gap-0.5 shrink-0">
-          {CAMERA_VIEWS.map((view) => (
+      <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-175px)] flex flex-col gap-1.5 items-start">
+        <div className="max-w-full border border-[#222933] bg-[#12161C] px-2 py-1 flex items-center gap-2 overflow-x-auto">
+          <div className="flex items-center gap-0.5 shrink-0">
+            {CAMERA_VIEWS.map((view) => (
+              <button
+                key={view.id}
+                type="button"
+                onClick={() => handleCameraPreset(view.id)}
+                className={`px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider border transition-colors ${
+                  activeView === view.id
+                    ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                    : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
+                }`}
+              >
+                {view.label}
+              </button>
+            ))}
+          </div>
+
+          <label className="flex items-center gap-1.5 border-l border-[#222933] pl-2 text-[10px] font-mono uppercase text-[#8B949E] shrink-0">
+            <span>Explode</span>
+            <input
+              type="range"
+              aria-label="Explode Slider"
+              min={0}
+              max={1}
+              step={0.05}
+              value={explodedFactor}
+              onChange={(e) => onExplodedFactorChange(Number(e.target.value))}
+              className="w-14 accent-[#38BDF8]"
+            />
+            <span className="w-7 text-right tabular-nums text-[#E6EDF3]">
+              {explodedFactor.toFixed(2)}
+            </span>
+          </label>
+
+          <div className="flex items-center border-l border-[#222933] pl-2 gap-0.5 shrink-0">
             <button
-              key={view.id}
               type="button"
-              onClick={() => handleCameraPreset(view.id)}
-              className={`px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider border transition-colors ${
-                activeView === view.id
+              onClick={() => onDisplayModeChange('thermal')}
+              className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border transition-colors ${
+                displayMode === 'thermal'
                   ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
                   : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
               }`}
             >
-              {view.label}
+              Thermal
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => onDisplayModeChange('health')}
+              className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border transition-colors ${
+                displayMode === 'health'
+                  ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                  : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
+              }`}
+            >
+              Health
+            </button>
+          </div>
         </div>
 
-        <label className="flex items-center gap-1.5 border-l border-[#222933] pl-2 text-[10px] font-mono uppercase text-[#8B949E] shrink-0">
-          <span>Explode</span>
-          <input
-            type="range"
-            aria-label="Explode Slider"
-            min={0}
-            max={1}
-            step={0.05}
-            value={explodedFactor}
-            onChange={(e) => onExplodedFactorChange(Number(e.target.value))}
-            className="w-14 accent-[#38BDF8]"
-          />
-          <span className="w-7 text-right tabular-nums text-[#E6EDF3]">
-            {explodedFactor.toFixed(2)}
-          </span>
-        </label>
-
-        <div className="flex items-center border-l border-[#222933] pl-2 gap-0.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onDisplayModeChange('thermal')}
-            className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border transition-colors ${
-              displayMode === 'thermal'
-                ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
-            }`}
-          >
-            Thermal
-          </button>
-          <button
-            type="button"
-            onClick={() => onDisplayModeChange('health')}
-            className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border transition-colors ${
-              displayMode === 'health'
-                ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
-            }`}
-          >
-            Health
-          </button>
-        </div>
+        {(hintsEnabled || explodedFactor > 0 || displayMode === 'health') && (
+          <div className="pointer-events-none flex flex-col gap-1 max-w-full">
+            <ToggleHint
+              active={displayMode === 'health' || hintsEnabled}
+              labelPrefix={displayMode === 'thermal' ? 'Thermal Mode' : 'Health Mode'}
+              hint={
+                displayMode === 'thermal'
+                  ? 'Colors battery modules live from cool blue to critical pulsing red.'
+                  : 'Colors all 3D parts by remaining State of Health status.'
+              }
+              className="border border-[#222933] border-l-2 border-l-[#38BDF8] bg-[#12161C]"
+            />
+            <ToggleHint
+              active={explodedFactor > 0}
+              labelPrefix="Explode"
+              hint="Separates 3D chassis and components to inspect hidden internal parts."
+              className="border border-[#222933] border-l-2 border-l-[#38BDF8] bg-[#12161C]"
+            />
+            {hintsEnabled && (
+              <ToggleHint
+                active
+                labelPrefix={activeView === 'iso' ? 'Iso Cam' : activeView === 'battery' ? 'Pack Cam' : 'Drivetrain Cam'}
+                hint={
+                  activeView === 'iso'
+                    ? 'Full 3/4 vehicle view showing chassis, drivetrain, and weather.'
+                    : activeView === 'battery'
+                      ? 'Zooms closely onto the 16-module floor battery thermal grid.'
+                      : 'Focuses on front traction motor, inverter, gearbox, and cooling.'
+                }
+                className="border border-[#222933] border-l-2 border-l-[#334155] bg-[#12161C]"
+              />
+            )}
+          </div>
+        )}
       </div>
 
       <div className="pointer-events-none absolute top-3 right-3 z-10 border border-[#222933] bg-[#12161C] px-3 py-1 flex items-baseline gap-2.5">
@@ -473,42 +519,49 @@ export function CenterViewport({
 
       {mode === 'manual' && (
         <div
-          className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 border border-[#222933] bg-[#12161C] px-3 py-2 flex items-center gap-2.5`}
+          className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 border border-[#222933] bg-[#12161C] px-3 py-2 flex flex-col gap-1.5 max-w-[calc(100%-24px)]`}
         >
-          <div className="flex flex-col text-[10px] font-mono text-[#8B949E] pr-2 border-r border-[#222933]">
-            <span className="text-[#E6EDF3] uppercase tracking-wider">LIVE DRIVE</span>
-            <span>W / S KEYS</span>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="flex flex-col text-[10px] font-mono text-[#8B949E] pr-2 border-r border-[#222933]">
+              <span className="text-[#E6EDF3] uppercase tracking-wider">LIVE DRIVE</span>
+              <span>W / S KEYS</span>
+            </div>
+
+            <button
+              type="button"
+              onPointerDown={() => pushPedals(true, pedalsRef.current.brake)}
+              onPointerUp={() => pushPedals(false, pedalsRef.current.brake)}
+              onPointerLeave={() => pushPedals(false, pedalsRef.current.brake)}
+              onPointerCancel={() => pushPedals(false, pedalsRef.current.brake)}
+              className={`px-2.5 py-1.5 border text-[10px] font-mono uppercase tracking-wider select-none transition-colors ${
+                throttleActive
+                  ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                  : 'border-[#222933] bg-[#0B0E11] text-[#E6EDF3]'
+              }`}
+            >
+              [W] THROTTLE {throttleActive ? '100%' : '0%'}
+            </button>
+
+            <button
+              type="button"
+              onPointerDown={() => pushPedals(pedalsRef.current.throttle, true)}
+              onPointerUp={() => pushPedals(pedalsRef.current.throttle, false)}
+              onPointerLeave={() => pushPedals(pedalsRef.current.throttle, false)}
+              onPointerCancel={() => pushPedals(pedalsRef.current.throttle, false)}
+              className={`px-2.5 py-1.5 border text-[10px] font-mono uppercase tracking-wider select-none transition-colors ${
+                brakeActive
+                  ? 'border-[#F59E0B] bg-[#171C24] text-[#F59E0B]'
+                  : 'border-[#222933] bg-[#0B0E11] text-[#E6EDF3]'
+              }`}
+            >
+              [S] BRAKE {brakeActive ? '100%' : '0%'}
+            </button>
           </div>
-
-          <button
-            type="button"
-            onPointerDown={() => pushPedals(true, pedalsRef.current.brake)}
-            onPointerUp={() => pushPedals(false, pedalsRef.current.brake)}
-            onPointerLeave={() => pushPedals(false, pedalsRef.current.brake)}
-            onPointerCancel={() => pushPedals(false, pedalsRef.current.brake)}
-            className={`px-2.5 py-1.5 border text-[10px] font-mono uppercase tracking-wider select-none transition-colors ${
-              throttleActive
-                ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                : 'border-[#222933] bg-[#0B0E11] text-[#E6EDF3]'
-            }`}
-          >
-            [W] THROTTLE {throttleActive ? '100%' : '0%'}
-          </button>
-
-          <button
-            type="button"
-            onPointerDown={() => pushPedals(pedalsRef.current.throttle, true)}
-            onPointerUp={() => pushPedals(pedalsRef.current.throttle, false)}
-            onPointerLeave={() => pushPedals(pedalsRef.current.throttle, false)}
-            onPointerCancel={() => pushPedals(pedalsRef.current.throttle, false)}
-            className={`px-2.5 py-1.5 border text-[10px] font-mono uppercase tracking-wider select-none transition-colors ${
-              brakeActive
-                ? 'border-[#F59E0B] bg-[#171C24] text-[#F59E0B]'
-                : 'border-[#222933] bg-[#0B0E11] text-[#E6EDF3]'
-            }`}
-          >
-            [S] BRAKE {brakeActive ? '100%' : '0%'}
-          </button>
+          <ToggleHint
+            active
+            labelPrefix="Live Drive"
+            hint="Drive manually with W/S pedals; coasting triggers active regen braking."
+          />
         </div>
       )}
 

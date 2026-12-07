@@ -42,6 +42,13 @@
   *::-webkit-scrollbar-thumb {
     background-color: #222933;
   }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 1px solid #38bdf8;
+    outline-offset: 1px;
+  }
 }
 
 .metric-value {

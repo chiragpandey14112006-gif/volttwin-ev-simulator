@@ -4,6 +4,13 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app.physics.battery import BatteryPack, BatteryStepResult, FaultFlags, NUM_MODULES
+from app.physics.charging import (
+    CHARGER_PROFILES,
+    ChargerId,
+    ChargingConfig,
+    ChargingSessionController,
+    compute_effective_tariff,
+)
 from app.physics.drivetrain import DrivetrainStepResult, RegenLevel, step_drivetrain
 from app.physics.environment import (
     ENVIRONMENT_PRESETS,
@@ -39,7 +46,7 @@ def _validate_speed_multiplier(value: float) -> float:
     return mult
 
 
-DriveMode = Literal["route", "manual"]
+DriveMode = Literal["route", "manual", "charging"]
 SpeedMultiplier = Annotated[float, AfterValidator(_validate_speed_multiplier)]
 
 
@@ -67,6 +74,7 @@ class SimulationConfig(BaseModel):
     regen_level: RegenLevel = 2
     faults: FaultFlags = Field(default_factory=FaultFlags)
     environment: EnvironmentConfig = Field(default_factory=EnvironmentConfig)
+    charging: ChargingConfig = Field(default_factory=ChargingConfig)
     part_specs: dict[PartId, str] = Field(default_factory=dict)
     part_faults: dict[PartId, bool] = Field(default_factory=dict)
     extra_powertrain_eff_delta: float = Field(default=0.0, ge=-0.15, le=0.15)
@@ -122,6 +130,8 @@ class EVSimulator:
         self._design_cooling_mult: float = cfg.design_cooling_mult
         self.battery = BatteryPack(self.profile)
         self.battery.faults = cfg.faults.model_copy()
+        self.charging = ChargingSessionController(ambient_temp_c=self.environment.ambient_temp_c)
+        self.charging.config = cfg.charging.model_copy()
 
         self.parts_health = PartsHealthManager(ambient_temp_c=self.environment.ambient_temp_c)
         for pid, spec_id in cfg.part_specs.items():
@@ -168,6 +178,19 @@ class EVSimulator:
             f_friction_brake_n=0.0,
         )
         self._last_battery: BatteryStepResult = self.battery.snapshot()
+        self.charging.step(
+            dt_s=0.0,
+            active=False,
+            soc=self.battery.soc,
+            pack_voltage_v=self.battery.pack_voltage_v,
+            profile=self.profile,
+            ambient_temp_c=self.environment.ambient_temp_c,
+            solar_load_wm2=self.environment.solar_load_wm2,
+            obc_eff=self.parts_health._eff_pct["obc_charger"] / 100.0,
+            min_mod_temp_c=self.battery.min_temp_c,
+            max_mod_temp_c=self.battery.max_temp_c,
+            obc_temp_c=self.parts_health._temps_c["obc_charger"],
+        )
 
     def reset(self, config: SimulationConfig | None = None) -> None:
         """Reset all vehicle, battery, part health, and route state deterministically."""
@@ -178,6 +201,47 @@ class EVSimulator:
     def set_mode(self, mode: DriveMode) -> None:
         self.mode = mode
         self._driver_integral_err = 0.0
+        if mode == "charging":
+            self.speed_mps = 0.0
+            self.grade_pct = 0.0
+
+    def set_charging_config(
+        self,
+        *,
+        charger_id: ChargerId | None = None,
+        target_soc_pct: float | None = None,
+        solar_hours_discount: bool | None = None,
+        home_tariff_inr_kwh: float | None = None,
+        public_dc_tariff_inr_kwh: float | None = None,
+        reset_session: bool = False,
+        soc_pct: float | None = None,
+    ) -> None:
+        if reset_session:
+            self.charging.reset(ambient_temp_c=self.environment.ambient_temp_c)
+        self.charging.update_config(
+            charger_id=charger_id,
+            target_soc_pct=target_soc_pct,
+            solar_hours_discount=solar_hours_discount,
+            home_tariff_inr_kwh=home_tariff_inr_kwh,
+            public_dc_tariff_inr_kwh=public_dc_tariff_inr_kwh,
+        )
+        if soc_pct is not None:
+            self.battery.soc = min(max(soc_pct / 100.0, 0.02), 1.0)
+            self.battery._refresh_idle_terminal_state()
+            self._last_battery = self.battery.snapshot()
+        self.charging.step(
+            dt_s=0.0,
+            active=(self.mode == "charging"),
+            soc=self.battery.soc,
+            pack_voltage_v=self.battery.pack_voltage_v,
+            profile=self.profile,
+            ambient_temp_c=self.environment.ambient_temp_c,
+            solar_load_wm2=self.environment.solar_load_wm2,
+            obc_eff=self.parts_health._eff_pct["obc_charger"] / 100.0,
+            min_mod_temp_c=self.battery.min_temp_c,
+            max_mod_temp_c=self.battery.max_temp_c,
+            obc_temp_c=self.parts_health._temps_c["obc_charger"],
+        )
 
     def set_route(self, route_id: RouteId) -> None:
         self.route_id = route_id
@@ -340,23 +404,6 @@ class EVSimulator:
 
         last_raw_payload: dict[str, object] | None = None
         for step_idx in range(num_steps):
-            sample = sample_route(self.route_id, self.elapsed_s, self.distance_m)
-            if self.mode == "route":
-                self.grade_pct = sample.grade_pct
-                throttle, brake = self._compute_route_pedals(sample.target_speed_mps)
-                regen_level = self.manual_inputs.regen_level
-                coasting_regen = False
-            else:
-                self.grade_pct = (
-                    self.manual_inputs.grade_pct
-                    if self.manual_inputs.grade_pct is not None
-                    else sample.grade_pct
-                )
-                throttle = self.manual_inputs.throttle
-                brake = self.manual_inputs.brake
-                regen_level = self.manual_inputs.regen_level
-                coasting_regen = True
-
             air_density = compute_moist_air_density(
                 self.environment.altitude_m,
                 self.environment.ambient_temp_c,
@@ -382,29 +429,95 @@ class EVSimulator:
                 active_chiller=mods.has_active_chiller,
             )
 
-            drive = step_drivetrain(
-                profile=self.profile,
-                speed_mps=self.speed_mps,
-                grade_pct=self.grade_pct,
-                throttle=throttle,
-                brake=brake,
-                regen_level=regen_level,
-                soc=self.battery.soc,
-                min_mod_temp_c=self.battery.min_temp_c,
-                max_mod_temp_c=self.battery.max_temp_c,
-                dt_s=FIXED_DT_S,
-                coasting_regen=coasting_regen,
-                air_density_kg_m3=air_density,
-                wind_speed_mps=wind_mps,
-                rolling_resistance_mult=road_spec.rolling_mult * mods.crr_mult,
-                road_friction_mu=effective_mu,
-                motor_eff_delta=mods.motor_eff_delta + self._extra_powertrain_eff_delta,
-                inverter_eff_delta=mods.inverter_eff_delta,
-                extra_aux_load_w=mods.hvac_power_w,
-                mass_delta_kg=mods.mass_delta_kg,
-                extra_drag_force_n=mods.extra_drag_force_n,
-            )
+            obc_eff = self.parts_health._eff_pct["obc_charger"] / 100.0
+            obc_temp_c = self.parts_health._temps_c["obc_charger"]
+
+            if self.mode == "charging":
+                self.speed_mps = 0.0
+                self.grade_pct = 0.0
+                charge_res = self.charging.step(
+                    dt_s=FIXED_DT_S,
+                    active=True,
+                    soc=self.battery.soc,
+                    pack_voltage_v=self.battery.pack_voltage_v,
+                    profile=self.profile,
+                    ambient_temp_c=self.environment.ambient_temp_c,
+                    solar_load_wm2=self.environment.solar_load_wm2,
+                    obc_eff=obc_eff,
+                    min_mod_temp_c=self.battery.min_temp_c,
+                    max_mod_temp_c=self.battery.max_temp_c,
+                    obc_temp_c=obc_temp_c,
+                )
+                net_pack_demand_w = (self.profile.auxiliary_load_w + mods.hvac_power_w) - charge_res.power_to_pack_w
+                drive = DrivetrainStepResult(
+                    next_speed_mps=0.0,
+                    distance_delta_m=0.0,
+                    motor_torque_nm=0.0,
+                    motor_rpm=0.0,
+                    motor_power_w=0.0,
+                    regen_power_w=0.0,
+                    pack_power_demand_w=net_pack_demand_w,
+                    f_drag_n=0.0,
+                    f_roll_n=0.0,
+                    f_grade_n=0.0,
+                    f_friction_brake_n=0.0,
+                )
+            else:
+                sample = sample_route(self.route_id, self.elapsed_s, self.distance_m)
+                if self.mode == "route":
+                    self.grade_pct = sample.grade_pct
+                    throttle, brake = self._compute_route_pedals(sample.target_speed_mps)
+                    regen_level = self.manual_inputs.regen_level
+                    coasting_regen = False
+                else:
+                    self.grade_pct = (
+                        self.manual_inputs.grade_pct
+                        if self.manual_inputs.grade_pct is not None
+                        else sample.grade_pct
+                    )
+                    throttle = self.manual_inputs.throttle
+                    brake = self.manual_inputs.brake
+                    regen_level = self.manual_inputs.regen_level
+                    coasting_regen = True
+
+                drive = step_drivetrain(
+                    profile=self.profile,
+                    speed_mps=self.speed_mps,
+                    grade_pct=self.grade_pct,
+                    throttle=throttle,
+                    brake=brake,
+                    regen_level=regen_level,
+                    soc=self.battery.soc,
+                    min_mod_temp_c=self.battery.min_temp_c,
+                    max_mod_temp_c=self.battery.max_temp_c,
+                    dt_s=FIXED_DT_S,
+                    coasting_regen=coasting_regen,
+                    air_density_kg_m3=air_density,
+                    wind_speed_mps=wind_mps,
+                    rolling_resistance_mult=road_spec.rolling_mult * mods.crr_mult,
+                    road_friction_mu=effective_mu,
+                    motor_eff_delta=mods.motor_eff_delta + self._extra_powertrain_eff_delta,
+                    inverter_eff_delta=mods.inverter_eff_delta,
+                    extra_aux_load_w=mods.hvac_power_w,
+                    mass_delta_kg=mods.mass_delta_kg,
+                    extra_drag_force_n=mods.extra_drag_force_n,
+                )
+                charge_res = self.charging.step(
+                    dt_s=FIXED_DT_S,
+                    active=False,
+                    soc=self.battery.soc,
+                    pack_voltage_v=self.battery.pack_voltage_v,
+                    profile=self.profile,
+                    ambient_temp_c=self.environment.ambient_temp_c,
+                    solar_load_wm2=self.environment.solar_load_wm2,
+                    obc_eff=obc_eff,
+                    min_mod_temp_c=self.battery.min_temp_c,
+                    max_mod_temp_c=self.battery.max_temp_c,
+                    obc_temp_c=obc_temp_c,
+                )
+
             self.battery.advance_state(drive.pack_power_demand_w, FIXED_DT_S)
+            charger_spec = CHARGER_PROFILES[self.charging.config.charger_id]
             self.parts_health.step(
                 dt_s=FIXED_DT_S,
                 env=self.environment,
@@ -418,6 +531,9 @@ class EVSimulator:
                 wind_speed_mps=wind_mps,
                 hvac_power_w=mods.hvac_power_w,
                 effective_mu=effective_mu,
+                charging_grid_kw=charge_res.grid_power_kw,
+                charging_supply_type=charger_spec.supply_type,
+                ccs2_pin_temp_c=charge_res.ccs2_pin_temp_c,
             )
 
             self.speed_mps = drive.next_speed_mps
@@ -549,6 +665,49 @@ class EVSimulator:
             "hvac_power_kw": round(resolved_hvac_w / 1000.0, 2),
         }
 
+    def _serialize_charging(self) -> dict[str, object]:
+        cfg = self.charging.config
+        spec = CHARGER_PROFILES[cfg.charger_id]
+        base_tariff, gst_pct, eff_tariff = compute_effective_tariff(cfg)
+        obc_eff = self.parts_health._eff_pct.get("obc_charger", 92.0) / 100.0
+        obc_temp_c = self.parts_health._temps_c.get("obc_charger", self.environment.ambient_temp_c)
+        eta_80, eta_100 = self.charging.ensure_etas(
+            soc=self.battery.soc,
+            profile=self.profile,
+            obc_eff=obc_eff,
+            min_mod_temp_c=self.battery.min_temp_c,
+            max_mod_temp_c=self.battery.max_temp_c,
+            obc_temp_c=obc_temp_c,
+        )
+        vehicle_limit = (
+            self.profile.obc_power_kw
+            if spec.supply_type == "AC"
+            else min(self.profile.dc_charge_power_kw, self.profile.pack_capacity_kwh * (1.65 if self.profile.battery_chemistry == "nmc" else 1.40))
+        )
+        return {
+            "is_charging": self.mode == "charging",
+            "charger_id": cfg.charger_id,
+            "charger_label": spec.label,
+            "supply_type": spec.supply_type,
+            "charger_max_kw": round(spec.max_power_kw, 1),
+            "vehicle_limit_kw": round(vehicle_limit, 1),
+            "grid_power_kw": round(self.charging.last_grid_kw, 2),
+            "pack_charge_power_kw": round(self.charging.last_pack_kw, 2),
+            "target_soc_pct": round(cfg.target_soc_pct, 1),
+            "eta_80_min": round(eta_80, 1),
+            "eta_100_min": round(eta_100, 1),
+            "ccs2_pin_temp_c": round(self.charging.ccs2_pin_temp_c, 1),
+            "thermal_throttling": self.charging.last_throttling,
+            "throttle_reason": self.charging.last_throttle_reason,
+            "energy_delivered_kwh": round(self.charging.energy_delivered_kwh, 3),
+            "session_cost_inr": round(self.charging.session_cost_inr, 2),
+            "base_tariff_inr_kwh": base_tariff,
+            "gst_pct": gst_pct,
+            "effective_tariff_inr_kwh": eff_tariff,
+            "solar_hours_discount": cfg.solar_hours_discount,
+            "elapsed_charge_s": round(self.charging.elapsed_charge_s, 1),
+        }
+
     def _serialize_raw_telemetry(
         self,
         *,
@@ -596,6 +755,7 @@ class EVSimulator:
             "active_dtc_alerts": self.parts_health.collect_active_dtc_alerts(
                 self.battery.faults, max_t
             ),
+            "charging": self._serialize_charging(),
         }
 
     def to_telemetry_dict(self, precomputed_raw: dict[str, object] | None = None) -> dict[str, object]:

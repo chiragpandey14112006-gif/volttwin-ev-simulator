@@ -1,11 +1,18 @@
 import { ChevronDown, ChevronRight, Layers, Wrench } from 'lucide-react'
+import { useHints } from '../../hooks/hintsContext'
 import type { BodyStyle, DesignCategoryId, DesignPartId } from '../../types/telemetry'
+import { SegmentedHintStrip, type SegmentedHintOption, ToggleHint } from '../ToggleHint'
 import type {
   DesignV2CategoryMeta,
   DesignV2PartItem,
   DesignV2Prototype,
   DesignV2ValidationResult,
 } from './types'
+
+const MODE_HINT_OPTIONS: readonly SegmentedHintOption[] = [
+  { id: 'simple', label: 'Simple Mode', hint: 'Shows plain-English part roles and Indian road buying tips.' },
+  { id: 'pro', label: 'Pro Specs', hint: 'Displays mass, INR Lakhs cost, efficiency, voltage range, and ratings.' },
+]
 
 function formatBodyStyleLabel(bodyStyle: BodyStyle): string {
   if (bodyStyle === 'micro_suv') return 'Urban Micro-SUV'
@@ -59,6 +66,7 @@ export function DesignLeftBuilderPanel({
   onSelectPart: (partId: DesignPartId) => void
   onSwapOption: (partId: DesignPartId, specId: string) => void
 }) {
+  const { hintsEnabled } = useHints()
   const installedCount = validation?.bom.installed_parts_count ?? Object.keys(selectedParts).length
   const totalCount = validation?.bom.total_parts_count ?? (parts.length || 24)
   const categoryCountsMap = new Map(
@@ -108,6 +116,11 @@ export function DesignLeftBuilderPanel({
             Pro Specs
           </button>
         </div>
+
+        <SegmentedHintStrip
+          options={MODE_HINT_OPTIONS}
+          activeId={simpleMode ? 'simple' : 'pro'}
+        />
       </section>
 
       <section className="border border-[#222933] bg-[#12161C] p-3.5 flex flex-col gap-2.5">
@@ -154,6 +167,14 @@ export function DesignLeftBuilderPanel({
                   <span className="text-[10px] font-mono tabular-nums text-[#8B949E]">
                     {formatPrototypeSubtitle(proto)}
                   </span>
+                  {isActive && (
+                    <ToggleHint
+                      active
+                      labelPrefix="LOADED"
+                      hint="Swaps all 24 parts and resizes the 3D car body."
+                      className="mt-1"
+                    />
+                  )}
                 </button>
               )
             })}
@@ -292,21 +313,28 @@ export function DesignLeftBuilderPanel({
                                           {opt.plain_summary}
                                         </span>
                                       ) : (
-                                        <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9px] font-mono tabular-nums text-[#8B949E]">
-                                          <span>Mass: {opt.mass_kg.toFixed(1)} kg</span>
-                                          <span>Cost: ₹{opt.cost_inr_lakhs.toFixed(2)} L</span>
-                                          <span>
-                                            Eff: {opt.efficiency_delta_pct >= 0 ? '+' : ''}
-                                            {opt.efficiency_delta_pct.toFixed(1)}%
-                                          </span>
-                                          <span>
-                                            {opt.compatible_voltage_range[0]}-
-                                            {opt.compatible_voltage_range[1]}V
-                                          </span>
-                                          <span className="col-span-2 text-[#E6EDF3]">
-                                            {opt.thermal_rating}
-                                          </span>
-                                        </div>
+                                        <>
+                                          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9px] font-mono tabular-nums text-[#8B949E]">
+                                            <span>Mass: {opt.mass_kg.toFixed(1)} kg</span>
+                                            <span>Cost: ₹{opt.cost_inr_lakhs.toFixed(2)} L</span>
+                                            <span>
+                                              Eff: {opt.efficiency_delta_pct >= 0 ? '+' : ''}
+                                              {opt.efficiency_delta_pct.toFixed(1)}%
+                                            </span>
+                                            <span>
+                                              {opt.compatible_voltage_range[0]}-
+                                              {opt.compatible_voltage_range[1]}V
+                                            </span>
+                                            <span className="col-span-2 text-[#E6EDF3]">
+                                              {opt.thermal_rating}
+                                            </span>
+                                          </div>
+                                          {hintsEnabled && (
+                                            <span className="text-[10px] leading-snug text-[#9FB0C3] pt-0.5">
+                                              {opt.plain_summary}
+                                            </span>
+                                          )}
+                                        </>
                                       )}
                                     </button>
                                   )

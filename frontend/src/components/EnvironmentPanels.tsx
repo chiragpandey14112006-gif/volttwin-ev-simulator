@@ -9,6 +9,29 @@ import type {
   RoadSurfaceId,
   TelemetryFrame,
 } from '../types/telemetry'
+import { SegmentedHintStrip, type SegmentedHintOption, ToggleHint } from './ToggleHint'
+
+const PRESET_ONE_LINERS: Record<EnvironmentPresetId, string> = {
+  nominal_city: 'Mild 25°C dry road baseline with light Eco cabin cooling.',
+  indian_summer_heatwave: '46°C air and sun force heavy AC draw and battery heat.',
+  monsoon_ghat: 'Heavy rain slashes tyre grip, capping regen and heating brake discs.',
+  himalayan_winter: 'Sub-zero air spikes cell resistance; thin air reduces cooling efficiency.',
+  rough_highway_headwind: '35 km/h headwind increases aero drag; gravel spikes suspension fatigue.',
+}
+
+const SURFACE_HINT_OPTIONS: readonly SegmentedHintOption[] = [
+  { id: 'dry_asphalt', label: 'Dry', hint: 'Maximum tyre grip enables full motor launch and regenerative braking.' },
+  { id: 'wet_monsoon', label: 'Wet', hint: 'Water film halves grip and increases rolling drag and brake blend.' },
+  { id: 'gravel_rough', label: 'Gravel', hint: 'Loose aggregate boosts rolling drag and accelerates suspension damper fatigue.' },
+  { id: 'snow_ice', label: 'Snow/Ice', hint: 'Very low friction caps regen early to prevent wheel lockup.' },
+]
+
+const HVAC_HINT_OPTIONS: readonly SegmentedHintOption[] = [
+  { id: 'off', label: 'OFF', hint: 'Cabin climate disabled; zero compressor draw from high-voltage battery.' },
+  { id: 'eco', label: 'ECO', hint: 'Reduces compressor power by 45% to preserve driving range.' },
+  { id: 'comfort', label: 'COMFORT', hint: 'Full cabin cooling/heating maintains setpoint while drawing extra HV power.' },
+  { id: 'defrost', label: 'DEFROST', hint: 'Maximum blower and heater power clears windshield, spiking auxiliary draw.' },
+]
 
 const FALLBACK_SURFACES: ReadonlyArray<{
   id: RoadSurfaceId
@@ -108,6 +131,13 @@ export function EnvironmentLeftPresetsPanel({
                   <span>{preset.config.wind_speed_kmh.toFixed(0)} km/h</span>
                   <span>{preset.config.altitude_m.toFixed(0)}m ALT</span>
                 </div>
+
+                <ToggleHint
+                  active={active}
+                  labelPrefix={active ? 'ACTIVE' : 'EFFECT'}
+                  hint={PRESET_ONE_LINERS[preset.id]}
+                  className="mt-1"
+                />
               </button>
             )
           })}
@@ -299,6 +329,11 @@ export function EnvironmentRightControlsPanel({
             </label>
           </div>
         </div>
+
+        <ToggleHint
+          labelPrefix="Atmosphere"
+          hint="Altitude thins air; wind and solar load alter drag and AC draw."
+        />
       </section>
 
       <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">
@@ -333,6 +368,8 @@ export function EnvironmentRightControlsPanel({
             )
           })}
         </div>
+
+        <SegmentedHintStrip options={SURFACE_HINT_OPTIONS} activeId={envState.road_surface} />
 
         <label className="border border-[#222933] bg-[#0B0E11] p-2.5 flex flex-col gap-1.5">
           <div className="flex items-center justify-between text-[10px] font-mono">
@@ -371,6 +408,12 @@ export function EnvironmentRightControlsPanel({
             )
           })}
         </div>
+
+        <SegmentedHintStrip
+          options={HVAC_HINT_OPTIONS}
+          activeId={envState.hvac_mode}
+          alwaysShowActive={envState.hvac_mode !== 'off'}
+        />
       </section>
 
       <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">

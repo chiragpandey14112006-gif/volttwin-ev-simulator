@@ -16,6 +16,8 @@ from pydantic import ValidationError
 
 from app.api.design_routes import router as design_v2_router
 from app.api.schemas import (
+    ChargingConfigUpdateRequest,
+    ChargingProfilesResponse,
     DesignApplyRequest,
     DesignApplyResponse,
     DesignCatalogResponse,
@@ -29,6 +31,12 @@ from app.api.schemas import (
 )
 from app.ml.inference import ModelBundle, create_ml_simulator
 from app.physics.battery import FaultFlags
+from app.physics.charging import CHARGER_PROFILES, ChargerId, build_cc_cv_curve_preview
+from app.physics.economics import (
+    TcoCalculationRequest,
+    TcoCalculationResponse,
+    calculate_ev_tco_and_aging,
+)
 from app.physics.environment import (
     ENVIRONMENT_PRESETS,
     EnvironmentPresetId,
@@ -45,7 +53,7 @@ from app.physics.parts_health import (
 )
 from app.physics.drivetrain import RegenLevel
 from app.physics.profiles import CustomVehicleOverrides, VEHICLE_PRESETS, VehiclePresetId
-from app.physics.routes import RouteId, sample_route
+from app.physics.routes import ROUTE_CATALOG, RouteId, sample_route
 from app.physics.simulator import (
     ALLOWED_SPEED_MULTIPLIERS,
     DriveMode,
@@ -54,18 +62,19 @@ from app.physics.simulator import (
     SimulationConfig,
 )
 
-VALID_MODES: dict[str, DriveMode] = {"route": "route", "manual": "manual"}
+VALID_MODES: dict[str, DriveMode] = {
+    "route": "route",
+    "manual": "manual",
+    "charging": "charging",
+}
+VALID_CHARGERS: dict[str, ChargerId] = {key: key for key in CHARGER_PROFILES}
 VALID_REGEN_LEVELS: dict[int, RegenLevel] = {0: 0, 1: 1, 2: 2, 3: 3}
 VALID_PRESETS: dict[str, VehiclePresetId] = {
     "compact_suv_30": "compact_suv_30",
     "compact_suv_45": "compact_suv_45",
     "custom": "custom",
 }
-VALID_ROUTES: dict[str, RouteId] = {
-    "urban_stop_go": "urban_stop_go",
-    "expressway_cruise": "expressway_cruise",
-    "ghat_climb": "ghat_climb",
-}
+VALID_ROUTES: dict[str, RouteId] = {entry.id: entry.id for entry in ROUTE_CATALOG}
 VALID_HVAC_MODES: dict[str, HvacMode] = {
     "off": "off",
     "eco": "eco",
@@ -170,10 +179,14 @@ app.include_router(design_v2_router)
 
 
 def _build_route_points(
-    route_id: RouteId, length_m: float, step_m: float, speed_time_scale: float
+    route_id: RouteId,
+    length_m: float,
+    step_m: float,
+    speed_time_scale: float,
+    base_elevation_m: float = 0.0,
 ) -> list[dict[str, float]]:
     points: list[dict[str, float]] = []
-    elevation_m = 0.0
+    elevation_m = base_elevation_m
     distance_m = 0.0
     steps = int(length_m / step_m)
     for idx in range(steps + 1):
@@ -227,6 +240,7 @@ class WebSocketSimulationSession:
                 "faults": faults,
                 "custom_overrides": synced_overrides,
                 "environment": self.sim.environment.model_copy(),
+                "charging": self.sim.charging.config.model_copy(),
                 "part_specs": self.sim.parts_health.get_specs(),
                 "part_faults": part_faults,
             }
@@ -272,6 +286,34 @@ class WebSocketSimulationSession:
                 throttle=float(throttle_val) if _is_num(throttle_val) else None,
                 brake=float(brake_val) if _is_num(brake_val) else None,
                 grade_pct=float(grade_val) if _is_num(grade_val) else None,
+            )
+        elif cmd_raw == "set_charging":
+            raw_cid = message.get("charger_id")
+            charger_id = VALID_CHARGERS.get(raw_cid) if isinstance(raw_cid, str) else None
+            raw_target_soc = message.get("target_soc_pct")
+            raw_solar = message.get("solar_hours_discount")
+            raw_home = message.get("home_tariff_inr_kwh")
+            raw_dc = message.get("public_dc_tariff_inr_kwh")
+            raw_active = message.get("active")
+            raw_reset = bool(message.get("reset_session", False))
+            raw_soc = message.get("soc_pct")
+
+            if isinstance(raw_active, bool):
+                next_mode: DriveMode = "charging" if raw_active else "route"
+                self.config = self.config.model_copy(update={"mode": next_mode})
+                self.sim.set_mode(next_mode)
+
+            self.sim.set_charging_config(
+                charger_id=charger_id,
+                target_soc_pct=float(raw_target_soc) if _is_num(raw_target_soc) else None,
+                solar_hours_discount=raw_solar if isinstance(raw_solar, bool) else None,
+                home_tariff_inr_kwh=float(raw_home) if _is_num(raw_home) else None,
+                public_dc_tariff_inr_kwh=float(raw_dc) if _is_num(raw_dc) else None,
+                reset_session=raw_reset,
+                soc_pct=float(raw_soc) if _is_num(raw_soc) else None,
+            )
+            self.config = self.config.model_copy(
+                update={"charging": self.sim.charging.config.model_copy()}
             )
         elif cmd_raw == "set_regen":
             raw_regen = message.get("regen_level", message.get("level", message.get("value")))
@@ -572,31 +614,40 @@ def get_presets() -> dict[str, object]:
 
 @lru_cache(maxsize=1)
 def _cached_routes_payload() -> dict[str, object]:
-    return {
-        "routes": [
+    routes_out: list[dict[str, object]] = []
+    for entry in ROUTE_CATALOG:
+        pts = _build_route_points(
+            entry.id,
+            entry.length_m,
+            entry.step_m,
+            entry.speed_time_scale,
+            base_elevation_m=entry.base_elevation_m,
+        )
+        elevs = [p["elevation_m"] for p in pts]
+        grades = [abs(p["grade_pct"]) for p in pts]
+        speeds = [p["target_speed_kmh"] for p in pts]
+        gain_m = sum(
+            max(0.0, pts[idx]["elevation_m"] - pts[idx - 1]["elevation_m"])
+            for idx in range(1, len(pts))
+        )
+        routes_out.append(
             {
-                "id": "urban_stop_go",
-                "label": "Urban Stop & Go",
-                "description": "Frequent 0-55 km/h stop-start cycles with -2% to +3% road grade.",
-                "length_m": 1950.0,
-                "points": _build_route_points("urban_stop_go", 1950.0, 25.0, 1.5),
-            },
-            {
-                "id": "expressway_cruise",
-                "label": "Expressway Cruise",
-                "description": "Sustained 95-115 km/h high-load run with moderate undulations.",
-                "length_m": 5400.0,
-                "points": _build_route_points("expressway_cruise", 5400.0, 60.0, 2.0),
-            },
-            {
-                "id": "ghat_climb",
-                "label": "Ghat Climb & Regen Descent",
-                "description": "Sustained +6% to +11% hill climb followed by a long regen descent.",
-                "length_m": 8000.0,
-                "points": _build_route_points("ghat_climb", 8000.0, 80.0, 1.0),
-            },
-        ]
-    }
+                "id": entry.id,
+                "label": entry.label,
+                "short_label": entry.short_label,
+                "region": entry.region,
+                "description": entry.description,
+                "one_liner": entry.one_liner,
+                "length_m": entry.length_m,
+                "min_elevation_m": round(min(elevs), 1),
+                "max_elevation_m": round(max(elevs), 1),
+                "elevation_gain_m": round(gain_m, 1),
+                "peak_grade_pct": round(max(grades), 1),
+                "avg_speed_kmh": round(sum(speeds) / max(len(speeds), 1), 1),
+                "points": pts,
+            }
+        )
+    return {"routes": routes_out}
 
 
 @app.get("/api/routes")
@@ -658,6 +709,84 @@ def get_environment_presets() -> EnvironmentPresetsResponse:
             for p in ENVIRONMENT_PRESETS.values()
         ]
     )
+
+
+def _build_charging_response(sim: EVSimulator) -> ChargingProfilesResponse:
+    obc_eff = sim.parts_health._eff_pct["obc_charger"] / 100.0
+    return ChargingProfilesResponse.model_validate(
+        {
+            "profiles": [
+                {
+                    "id": p.id,
+                    "label": p.label,
+                    "supply_type": p.supply_type,
+                    "max_power_kw": p.max_power_kw,
+                    "base_tariff_inr_kwh": p.base_tariff_inr_kwh,
+                    "gst_pct": p.gst_pct,
+                    "one_liner": p.one_liner,
+                }
+                for p in CHARGER_PROFILES.values()
+            ],
+            "vehicle_obc_kw": round(sim.profile.obc_power_kw, 1),
+            "vehicle_dc_port_kw": round(sim.profile.dc_charge_power_kw, 1),
+            "current": sim._serialize_charging(),
+            "cc_cv_curve": build_cc_cv_curve_preview(
+                profile=sim.profile,
+                config=sim.charging.config,
+                obc_eff=obc_eff,
+            ),
+        }
+    )
+
+
+def _apply_charging_update_to_sim(
+    sim: EVSimulator, payload: ChargingConfigUpdateRequest
+) -> None:
+    if payload.active is not None:
+        sim.set_mode("charging" if payload.active else "route")
+    sim.set_charging_config(
+        charger_id=payload.charger_id,
+        target_soc_pct=payload.target_soc_pct,
+        solar_hours_discount=payload.solar_hours_discount,
+        home_tariff_inr_kwh=payload.home_tariff_inr_kwh,
+        public_dc_tariff_inr_kwh=payload.public_dc_tariff_inr_kwh,
+        reset_session=payload.reset_session,
+        soc_pct=payload.soc_pct,
+    )
+
+
+@app.get("/api/charging/profiles", response_model=ChargingProfilesResponse)
+def get_charging_profiles(
+    request: Request,
+    session_id: str | None = Query(default=None),
+) -> ChargingProfilesResponse:
+    sim = _resolve_active_sim(request, session_id)
+    return _build_charging_response(sim)
+
+
+@app.put("/api/charging/config", response_model=ChargingProfilesResponse)
+def update_charging_config(
+    payload: ChargingConfigUpdateRequest,
+    request: Request,
+    session_id: str | None = Query(default=None),
+) -> ChargingProfilesResponse:
+    rest_sim = _get_rest_simulator(request.app)
+    _apply_charging_update_to_sim(rest_sim, payload)
+    for session in list(_get_ws_sessions(request.app)):
+        _apply_charging_update_to_sim(session.sim, payload)
+        session.config = session.config.model_copy(
+            update={
+                "mode": session.sim.mode,
+                "charging": session.sim.charging.config.model_copy(),
+            }
+        )
+    active_sim = _resolve_active_sim(request, session_id)
+    return _build_charging_response(active_sim)
+
+
+@app.post("/api/economics/tco", response_model=TcoCalculationResponse)
+def post_economics_tco(payload: TcoCalculationRequest) -> TcoCalculationResponse:
+    return calculate_ev_tco_and_aging(payload)
 
 
 @app.get("/api/design/catalog", response_model=DesignCatalogResponse)

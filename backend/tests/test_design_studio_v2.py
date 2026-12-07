@@ -220,8 +220,10 @@ def test_bench_runs_under_1500ms_and_returns_realistic_indian_ev_results() -> No
 
             assert 6.5 <= accel_s <= 11.5
             assert min_range_km <= range_km <= max_range_km
-            assert 25.0 <= batt_temp_c <= 46.0
+            assert 25.0 <= batt_temp_c <= 47.9
             assert 70.0 <= clearance <= 99.0
+            assert by_id["summer_thermal_soak"]["status"] == "PASS"
+            assert by_id["summer_thermal_soak"]["details"]["delta_t_c"] <= 3.0
 
         # Test modified build delta comparison against baseline
         protos = client.get("/api/design/v2/prototypes").json()["prototypes"]
@@ -242,6 +244,36 @@ def test_bench_runs_under_1500ms_and_returns_realistic_indian_ev_results() -> No
         assert cmp_data["baseline_prototype_id"] == "tata_nexon_ev_45"
         assert cmp_data["range_delta_km"] > 0.0
         assert cmp_data["clearance_score_delta"] > 0.0
+
+        # Test thermal soak WARN (weak cooling) and FAIL (>= 53 C overload) tiers
+        starter = next(p for p in protos if p["prototype_id"] == "beginner_custom_starter")
+        weak_cool = dict(starter["selected_parts"])
+        weak_cool["cooling_loop"] = "cooling_single_chiller"
+        weak_cool["battery_thermal_plate"] = "plate_std_alu"
+        weak_cool["radiator_fan_module"] = "fan_single_speed"
+        weak_res = client.post(
+            "/api/design/v2/test-bench",
+            json={"prototype_id": "beginner_custom_starter", "selected_parts": weak_cool},
+        )
+        assert weak_res.status_code == 200
+        weak_therm = next(
+            b for b in weak_res.json()["benchmarks"] if b["benchmark_id"] == "summer_thermal_soak"
+        )
+        assert weak_therm["status"] == "WARN"
+
+        severe_overload = dict(weak_cool)
+        severe_overload["pmsm_motor"] = "pmsm_128kw"
+        severe_overload["battery_pack"] = "lfp_30"
+        fail_res = client.post(
+            "/api/design/v2/test-bench",
+            json={"prototype_id": "beginner_custom_starter", "selected_parts": severe_overload},
+        )
+        assert fail_res.status_code == 200
+        fail_therm = next(
+            b for b in fail_res.json()["benchmarks"] if b["benchmark_id"] == "summer_thermal_soak"
+        )
+        assert fail_therm["measured_value"] >= 53.0
+        assert fail_therm["status"] == "FAIL"
 
 
 def test_partial_bom_counting_and_design_ws_commands() -> None:

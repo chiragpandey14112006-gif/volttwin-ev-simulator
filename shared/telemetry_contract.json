@@ -23,7 +23,8 @@
     "environment",
     "parts",
     "vehicle_health_score",
-    "active_dtc_alerts"
+    "active_dtc_alerts",
+    "charging"
   ],
   "properties": {
     "session_id": {
@@ -130,6 +131,10 @@
         "type": "string"
       },
       "description": "Active automotive diagnostic trouble code alerts."
+    },
+    "charging": {
+      "$ref": "#/$defs/ChargingTelemetry",
+      "description": "Live AC/DC fast-charging session telemetry, CC-CV power, CCS2 pin thermal throttling, and INR billing."
     }
   },
   "$defs": {
@@ -268,6 +273,59 @@
           "type": "object",
           "additionalProperties": { "type": "number" }
         }
+      }
+    },
+    "ChargingTelemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "is_charging",
+        "charger_id",
+        "charger_label",
+        "supply_type",
+        "charger_max_kw",
+        "vehicle_limit_kw",
+        "grid_power_kw",
+        "pack_charge_power_kw",
+        "target_soc_pct",
+        "eta_80_min",
+        "eta_100_min",
+        "ccs2_pin_temp_c",
+        "thermal_throttling",
+        "throttle_reason",
+        "energy_delivered_kwh",
+        "session_cost_inr",
+        "base_tariff_inr_kwh",
+        "gst_pct",
+        "effective_tariff_inr_kwh",
+        "solar_hours_discount",
+        "elapsed_charge_s"
+      ],
+      "properties": {
+        "is_charging": { "type": "boolean" },
+        "charger_id": {
+          "type": "string",
+          "enum": ["ac_home_3_3kw", "ac_wallbox_7_2kw", "dc_highway_60kw", "dc_ultrafast_120kw"]
+        },
+        "charger_label": { "type": "string" },
+        "supply_type": { "type": "string", "enum": ["AC", "DC"] },
+        "charger_max_kw": { "type": "number", "minimum": 0 },
+        "vehicle_limit_kw": { "type": "number", "minimum": 0 },
+        "grid_power_kw": { "type": "number", "minimum": 0 },
+        "pack_charge_power_kw": { "type": "number", "minimum": 0 },
+        "target_soc_pct": { "type": "number", "minimum": 20, "maximum": 100 },
+        "eta_80_min": { "type": "number", "minimum": 0 },
+        "eta_100_min": { "type": "number", "minimum": 0 },
+        "ccs2_pin_temp_c": { "type": "number" },
+        "thermal_throttling": { "type": "boolean" },
+        "throttle_reason": { "type": "string" },
+        "energy_delivered_kwh": { "type": "number", "minimum": 0 },
+        "session_cost_inr": { "type": "number", "minimum": 0 },
+        "base_tariff_inr_kwh": { "type": "number", "minimum": 0 },
+        "gst_pct": { "type": "number", "minimum": 0 },
+        "effective_tariff_inr_kwh": { "type": "number", "minimum": 0 },
+        "solar_hours_discount": { "type": "boolean" },
+        "elapsed_charge_s": { "type": "number", "minimum": 0 }
       }
     }
   }

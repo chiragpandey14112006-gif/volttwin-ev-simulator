@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ViewportEngine } from '../engine/ViewportEngine'
 import type {
+  ChargerId,
   ConnectionStatus,
   CustomVehicleParams,
   DriveMode,
@@ -86,8 +87,21 @@ function isTelemetryFrame(value: unknown): value is TelemetryFrame {
     obj.environment !== null &&
     Array.isArray(obj.parts) &&
     obj.parts.length === 12 &&
-    Array.isArray(obj.active_dtc_alerts)
+    Array.isArray(obj.active_dtc_alerts) &&
+    typeof obj.charging === 'object' &&
+    obj.charging !== null
   )
+}
+
+export interface ChargingPatch {
+  charger_id?: ChargerId
+  target_soc_pct?: number
+  solar_hours_discount?: boolean
+  home_tariff_inr_kwh?: number
+  public_dc_tariff_inr_kwh?: number
+  active?: boolean
+  reset_session?: boolean
+  soc_pct?: number
 }
 
 export interface EnvironmentPatch {
@@ -115,6 +129,7 @@ export interface VoltTwinCommands {
     grade_pct?: number
   }) => void
   setRegen: (level: RegenLevel) => void
+  setCharging: (patch: ChargingPatch) => void
   setPreset: (profileId: VehiclePresetId) => void
   setRoute: (routeId: RouteId) => void
   setAmbient: (ambientTempC: number) => void
@@ -412,8 +427,11 @@ export function useVoltTwinSocket(
         window.clearTimeout(reconnectTimer)
       }
       if (socketRef.current !== null) {
-        socketRef.current.close()
+        const activeSocket = socketRef.current
         socketRef.current = null
+        if (activeSocket.readyState === WebSocket.OPEN) {
+          activeSocket.close()
+        }
       }
     }
   }, [appendEvent, snapshotSelectedPartHistory, viewportRef])
@@ -457,6 +475,9 @@ export function useVoltTwinSocket(
       },
       setRegen: (level) => {
         sendCommand({ type: 'set_regen', regen_level: level })
+      },
+      setCharging: (patch) => {
+        sendCommand({ type: 'set_charging', ...patch })
       },
       setPreset: (profileId) => {
         distanceMRef.current = 0

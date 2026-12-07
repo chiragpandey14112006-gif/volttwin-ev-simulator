@@ -754,6 +754,8 @@ def build_simulation_config_from_design(
         battery_chemistry=battery_chemistry,
         peak_power_kw=min(max(specs.motor_power_kw, 25.0), 500.0),
         peak_torque_nm=min(max(specs.motor_torque_nm, 80.0), 1200.0),
+        obc_power_kw=opts["obc_charger"].power_kw or 7.2,
+        dc_charge_power_kw=specs.dc_fast_charge_kw,
         ambient_temp_c=env.ambient_temp_c,
         initial_soc_pct=initial_soc_pct,
     )
@@ -921,6 +923,13 @@ def _run_benchmark_suite_raw(
     )
     scaled_rise_c = (sim_rise_c + load_rise_c + overload_rise_c) / max(thermal_cool_factor, 0.35)
     peak_batt_c = round(ambient_soak_c + scaled_rise_c, 1)
+    pack_delta_t_c = round(max(0.0, peak_batt_c - ambient_soak_c), 1)
+    has_active_liquid = sim_thermal.parts_health.get_modifiers(thermal_env).has_active_chiller
+
+    batt_part = next(
+        p for p in thermal_frame["parts"] if p["part_id"] == "battery_pack"  # type: ignore[index]
+    )
+    cell_delta_c = round(float(batt_part["metrics"]["cell_delta_c"]), 2)  # type: ignore[index]
 
     inv_part = next(
         p for p in thermal_frame["parts"] if p["part_id"] == "traction_inverter"  # type: ignore[index]
@@ -984,6 +993,9 @@ def _run_benchmark_suite_raw(
             "details": {
                 "peak_battery_temp_c": peak_batt_c,
                 "peak_inverter_temp_c": peak_inv_c,
+                "delta_t_c": pack_delta_t_c,
+                "cell_delta_c": cell_delta_c,
+                "active_liquid_cooling": 1.0 if has_active_liquid else 0.0,
                 "ambient_temp_c": 45.0,
             },
         },
@@ -1062,11 +1074,19 @@ def run_design_test_bench(
 
     u_batt_t = float(user_metrics["summer_thermal_soak"]["value"])
     b_batt_t = float(base_metrics["summer_thermal_soak"]["value"])
-    u_inv_t = float(user_metrics["summer_thermal_soak"]["details"]["peak_inverter_temp_c"])  # type: ignore[index]
+    thermal_details = user_metrics["summer_thermal_soak"]["details"]
+    u_inv_t = float(thermal_details["peak_inverter_temp_c"])  # type: ignore[index]
+    u_delta_t = float(thermal_details["delta_t_c"])  # type: ignore[index]
+    has_active_liquid = float(thermal_details["active_liquid_cooling"]) >= 0.5  # type: ignore[index]
     temp_delta = round(u_batt_t - b_batt_t, 1)
-    if u_batt_t >= 52.0 or u_inv_t >= 102.0:
+    if u_batt_t >= 53.0 or u_inv_t >= 105.0:
         thermal_status: BenchmarkStatus = "FAIL"
-    elif u_batt_t >= 45.0 or u_inv_t >= 92.0:
+    elif (
+        u_batt_t >= 48.0
+        or u_delta_t > 3.0
+        or not has_active_liquid
+        or u_inv_t >= 95.0
+    ):
         thermal_status = "WARN"
     else:
         thermal_status = "PASS"
@@ -1115,7 +1135,7 @@ def run_design_test_bench(
             status=thermal_status,
             measured_value=u_batt_t,
             unit="°C",
-            target_label="< 45.0 °C Battery / < 92.0 °C Inverter",
+            target_label="< 48.0 °C Battery (dT <= 3.0 °C) / < 95.0 °C Inverter",
             baseline_value=b_batt_t,
             delta_value=temp_delta,
             delta_summary=f"{temp_delta:+.1f} °C vs {baseline_proto.name}",

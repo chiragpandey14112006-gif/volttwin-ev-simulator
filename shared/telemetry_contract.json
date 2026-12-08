@@ -22,6 +22,7 @@
     "modules",
     "environment",
     "parts",
+    "all_parts",
     "vehicle_health_score",
     "active_dtc_alerts",
     "charging"
@@ -117,7 +118,16 @@
       "items": {
         "$ref": "#/$defs/PartTelemetry"
       },
-      "description": "12-element array of interactive EV component health and wear telemetry."
+      "description": "12-element array of legacy EV component health and wear telemetry."
+    },
+    "all_parts": {
+      "type": "array",
+      "minItems": 24,
+      "maxItems": 24,
+      "items": {
+        "$ref": "#/$defs/DesignPartTelemetry"
+      },
+      "description": "24-element array of all Design Studio EV component health and sensor telemetry."
     },
     "vehicle_health_score": {
       "type": "number",
@@ -243,6 +253,83 @@
             "brake_system",
             "suspension_struts",
             "tyres_hubs"
+          ]
+        },
+        "name": { "type": "string" },
+        "subsystem": {
+          "type": "string",
+          "enum": [
+            "Energy Storage",
+            "Power Electronics",
+            "Drivetrain & Thermal",
+            "Chassis & Friction"
+          ]
+        },
+        "health_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "temp_c": { "type": "number" },
+        "stress_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "wear_rate": { "type": "number", "minimum": 0 },
+        "status": {
+          "type": "string",
+          "enum": ["NOMINAL", "ELEVATED", "DEGRADED", "CRITICAL"]
+        },
+        "efficiency_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "active_spec": { "type": "string" },
+        "dtc_codes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        }
+      }
+    },
+    "DesignPartTelemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "part_id",
+        "name",
+        "subsystem",
+        "health_pct",
+        "temp_c",
+        "stress_pct",
+        "wear_rate",
+        "status",
+        "efficiency_pct",
+        "active_spec",
+        "dtc_codes",
+        "metrics"
+      ],
+      "properties": {
+        "part_id": {
+          "type": "string",
+          "enum": [
+            "battery_pack",
+            "bms_controller",
+            "obc_charger",
+            "ccs2_charge_port",
+            "aux_12v_battery",
+            "traction_inverter",
+            "dcdc_converter",
+            "hv_busbar_harness",
+            "hv_pdu_junction",
+            "vcu_controller",
+            "adas_tcu_suite",
+            "pmsm_motor",
+            "reduction_gearbox",
+            "cooling_loop",
+            "hvac_heat_pump",
+            "radiator_fan_module",
+            "battery_thermal_plate",
+            "brake_system",
+            "abs_esp_module",
+            "suspension_struts",
+            "tyres_hubs",
+            "eps_steering_rack",
+            "body_safety_cage",
+            "underbody_skid_plate"
           ]
         },
         "name": { "type": "string" },

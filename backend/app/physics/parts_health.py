@@ -30,6 +30,48 @@ PartId = Literal[
     "tyres_hubs",
 ]
 
+ExtendedPartId = Literal[
+    "ccs2_charge_port",
+    "reduction_gearbox",
+    "vcu_controller",
+    "hv_pdu_junction",
+    "aux_12v_battery",
+    "radiator_fan_module",
+    "battery_thermal_plate",
+    "abs_esp_module",
+    "body_safety_cage",
+    "underbody_skid_plate",
+    "eps_steering_rack",
+    "adas_tcu_suite",
+]
+
+AnyDesignPartId = Literal[
+    "battery_pack",
+    "bms_controller",
+    "obc_charger",
+    "ccs2_charge_port",
+    "aux_12v_battery",
+    "traction_inverter",
+    "dcdc_converter",
+    "hv_busbar_harness",
+    "hv_pdu_junction",
+    "vcu_controller",
+    "adas_tcu_suite",
+    "pmsm_motor",
+    "reduction_gearbox",
+    "cooling_loop",
+    "hvac_heat_pump",
+    "radiator_fan_module",
+    "battery_thermal_plate",
+    "brake_system",
+    "abs_esp_module",
+    "suspension_struts",
+    "tyres_hubs",
+    "eps_steering_rack",
+    "body_safety_cage",
+    "underbody_skid_plate",
+]
+
 SubsystemGroup = Literal[
     "Energy Storage",
     "Power Electronics",
@@ -457,6 +499,28 @@ class PartsHealthManager:
         self._tread_mm = 8.0
         self._damper_fatigue = 0.0
         self._prev_inverter_temp = ambient_temp_c
+        self._aux_12v_soc_pct = 96.5
+        self._gearbox_oil_c = ambient_temp_c
+        self._ext_specs: dict[str, str] = {
+            "ccs2_charge_port": "ccs2_65kw",
+            "reduction_gearbox": "gearbox_std_helical",
+            "vcu_controller": "vcu_standard_modes",
+            "hv_pdu_junction": "pdu_std_pyro",
+            "aux_12v_battery": "aux_12v_agm",
+            "radiator_fan_module": "fan_variable_brushless",
+            "battery_thermal_plate": "plate_dual_channel",
+            "abs_esp_module": "esp_standard",
+            "body_safety_cage": "cage_uhts_5star_bncap",
+            "underbody_skid_plate": "skid_composite_impact",
+            "eps_steering_rack": "eps_city_light",
+            "adas_tcu_suite": "safety_6airbags_tcu",
+        }
+        self._ext_temps_c: dict[str, float] = {}
+        self._ext_health_pct: dict[str, float] = {}
+        self._ext_stress_pct: dict[str, float] = {}
+        self._ext_wear_rate: dict[str, float] = {}
+        self._ext_eff_pct: dict[str, float] = {}
+        self._ext_metrics: dict[str, dict[str, float]] = {}
         self._populate_initial_metrics(ambient_temp_c)
 
     def _populate_initial_metrics(self, t_amb: float) -> None:
@@ -488,6 +552,57 @@ class PartsHealthManager:
             "suspension_struts": {"damper_temp_c": round(t_amb, 2), "fatigue_index": 0.0, "vertical_load_g": 1.0, "road_roughness": 0.12},
             "tyres_hubs": {"tire_temp_c": round(t_amb, 2), "tread_mm": 8.0, "effective_mu": 0.87, "rolling_loss_kw": 0.0},
         }
+        self._ext_temps_c = {
+            "ccs2_charge_port": round(t_amb, 2),
+            "reduction_gearbox": round(t_amb, 2),
+            "vcu_controller": round(t_amb + 6.0, 2),
+            "hv_pdu_junction": round(t_amb + 1.5, 2),
+            "aux_12v_battery": round(t_amb, 2),
+            "radiator_fan_module": round(t_amb, 2),
+            "battery_thermal_plate": round(t_amb, 2),
+            "abs_esp_module": round(t_amb + 2.0, 2),
+            "body_safety_cage": round(t_amb, 2),
+            "underbody_skid_plate": round(t_amb, 2),
+            "eps_steering_rack": round(t_amb + 1.0, 2),
+            "adas_tcu_suite": round(t_amb + 4.0, 2),
+        }
+        self._ext_health_pct = {k: 100.0 for k in self._ext_temps_c}
+        self._ext_stress_pct = {k: 4.0 for k in self._ext_temps_c}
+        self._ext_wear_rate = {k: 0.0 for k in self._ext_temps_c}
+        self._ext_eff_pct = {
+            "ccs2_charge_port": 98.8,
+            "reduction_gearbox": 97.4,
+            "vcu_controller": 99.5,
+            "hv_pdu_junction": 99.3,
+            "aux_12v_battery": 96.5,
+            "radiator_fan_module": 86.0,
+            "battery_thermal_plate": 94.0,
+            "abs_esp_module": 98.2,
+            "body_safety_cage": 100.0,
+            "underbody_skid_plate": 100.0,
+            "eps_steering_rack": 94.5,
+            "adas_tcu_suite": 95.0,
+        }
+        self._ext_metrics = {
+            "ccs2_charge_port": {"pin_temp_c": round(t_amb, 2), "port_current_a": 0.0, "thermal_derate_pct": 0.0},
+            "reduction_gearbox": {"oil_temp_c": round(t_amb, 2), "gear_mesh_torque_nm": 0.0, "ratio": 8.9},
+            "vcu_controller": {"cpu_load_pct": 31.0, "can_bus_load_pct": 24.0, "loop_rate_hz": 20.0},
+            "hv_pdu_junction": {"contactor_temp_c": round(t_amb + 1.5, 2), "bus_current_a": 0.0, "insulation_mohm": 495.0},
+            "aux_12v_battery": {"aux_12v_soc_pct": 96.5, "terminal_v": 13.7, "ripple_mv": 18.0},
+            "radiator_fan_module": {"fan_duty_pct": 25.0, "airflow_cfm": 380.0, "motor_power_w": 36.0},
+            "battery_thermal_plate": {"plate_temp_c": round(t_amb, 2), "heat_rejected_kw": 0.0, "thermal_res_ckw": 0.018},
+            "abs_esp_module": {"slip_intervention_pct": 0.0, "regen_blend_ratio": 1.0, "hydraulic_bar": 0.0},
+            "body_safety_cage": {"chassis_stress_mpa": 18.5, "torsional_load_pct": 6.0, "peak_g": 1.0},
+            "underbody_skid_plate": {"impact_load_g": 1.0, "shield_temp_c": round(t_amb, 2), "clearance_margin_pct": 96.0},
+            "eps_steering_rack": {"eps_load_a": 2.4, "steering_assist_pct": 35.0, "rack_temp_c": round(t_amb + 1.0, 2)},
+            "adas_tcu_suite": {"adas_power_w": 18.0, "radar_temp_c": round(t_amb + 4.0, 2), "packet_rate_hz": 20.0},
+        }
+
+    def set_design_part_specs(self, specs: dict[str, str] | object) -> None:
+        if isinstance(specs, dict):
+            for pid, spec_id in specs.items():
+                if pid in self._ext_specs and isinstance(spec_id, str):
+                    self._ext_specs[pid] = spec_id
 
     def swap_spec(self, part_id: PartId, spec_id: str) -> bool:
         if PartDesignCatalog.is_valid_spec(part_id, spec_id):
@@ -512,6 +627,11 @@ class PartsHealthManager:
             self._damper_fatigue = 0.0
         elif part_id == "tyres_hubs":
             self._tread_mm = 8.0
+        for ext_id in self._ext_temps_c:
+            self._ext_temps_c[ext_id] = ambient_temp_c
+            self._ext_stress_pct[ext_id] = 4.0
+        self._aux_12v_soc_pct = 96.5
+        self._gearbox_oil_c = ambient_temp_c
 
     def repair_all(self, ambient_temp_c: float) -> None:
         for pid in PART_DEF_MAP:
@@ -936,6 +1056,148 @@ class PartsHealthManager:
             "rolling_loss_kw": round(roll_loss_w / 1000.0, 2),
         }
 
+        # =====================================================================
+        # EXTENDED 12 DESIGN STUDIO TELEMETRY SENSORS (24-PART 20 HZ STREAM)
+        # =====================================================================
+        # 13. CCS2 DC / Type-2 AC Charge Port
+        pin_c = float(ccs2_pin_temp_c) if ccs2_pin_temp_c is not None else self._temps_c["obc_charger"]
+        port_i_a = (charging_grid_kw * 1000.0) / max(pack_v, 220.0) if charging_grid_kw > 0.05 else 0.0
+        pin_derate_pct = min(100.0, max(0.0, (pin_c - 63.0) / 15.0 * 65.0)) if (charging_supply_type == "DC" and pin_c >= 63.0) else 0.0
+        self._ext_temps_c["ccs2_charge_port"] = pin_c
+        self._ext_stress_pct["ccs2_charge_port"] = min(100.0, max(3.0, (pin_c - 30.0) / 48.0 * 100.0))
+        self._ext_health_pct["ccs2_charge_port"] = max(72.0, 100.0 - max(0.0, pin_c - 58.0) * 0.45)
+        self._ext_metrics["ccs2_charge_port"] = {
+            "pin_temp_c": round(pin_c, 2),
+            "port_current_a": round(port_i_a, 1),
+            "thermal_derate_pct": round(pin_derate_pct, 1),
+        }
+
+        # 14. Single-Speed / Precision Reduction Gearbox
+        gb_spec_id = self._ext_specs.get("reduction_gearbox", "gearbox_std_helical")
+        shaft_power_w = abs(drive.motor_torque_nm * (drive.motor_rpm * 0.10472))
+        is_precision_gb = "precision" in gb_spec_id or "2spd" in gb_spec_id
+        gb_loss_w = shaft_power_w * (0.017 if is_precision_gb else 0.024) + 18.0
+        gb_cool = (9.0 + airflow_cool * 0.65) * (self._gearbox_oil_c - t_amb)
+        self._gearbox_oil_c += ((gb_loss_w - gb_cool) / 1450.0) * dt_s
+        gb_ratio = 9.2 if is_precision_gb else 8.9
+        self._ext_temps_c["reduction_gearbox"] = self._gearbox_oil_c
+        self._ext_stress_pct["reduction_gearbox"] = min(100.0, max(4.0, abs(drive.motor_torque_nm) / 260.0 * 65.0 + max(0.0, self._gearbox_oil_c - 75.0)))
+        self._ext_eff_pct["reduction_gearbox"] = 98.3 if is_precision_gb else 97.4
+        self._ext_metrics["reduction_gearbox"] = {
+            "oil_temp_c": round(self._gearbox_oil_c, 2),
+            "gear_mesh_torque_nm": round(abs(drive.motor_torque_nm) * gb_ratio, 1),
+            "ratio": gb_ratio,
+        }
+
+        # 15. Vehicle Control Unit (VCU)
+        active_fault_count = sum(1 for v in self._faults.values() if v)
+        vcu_cpu_pct = min(98.0, 28.0 + (18.0 if speed_mps > 0.5 else 4.0) + min(18.0, c_rate * 8.0) + active_fault_count * 12.0 + (10.0 if charging_grid_kw > 0.5 else 0.0))
+        self._ext_temps_c["vcu_controller"] = t_amb + 7.5 + (vcu_cpu_pct - 25.0) * 0.18
+        self._ext_stress_pct["vcu_controller"] = min(100.0, vcu_cpu_pct)
+        self._ext_metrics["vcu_controller"] = {
+            "cpu_load_pct": round(vcu_cpu_pct, 1),
+            "can_bus_load_pct": round(min(92.0, 22.0 + vcu_cpu_pct * 0.45), 1),
+            "loop_rate_hz": 20.0,
+        }
+
+        # 16. HV Power Distribution Unit (PDU)
+        pdu_r_ohm = 0.00045
+        pdu_heat_w = (pack_i_abs ** 2) * pdu_r_ohm + 6.0
+        self._ext_temps_c["hv_pdu_junction"] += ((pdu_heat_w - (4.5 + airflow_cool * 0.2) * (self._ext_temps_c["hv_pdu_junction"] - t_amb)) / 420.0) * dt_s
+        self._ext_stress_pct["hv_pdu_junction"] = min(100.0, max(3.0, c_rate * 22.0 + max(0.0, self._ext_temps_c["hv_pdu_junction"] - 55.0) * 1.4))
+        self._ext_metrics["hv_pdu_junction"] = {
+            "contactor_temp_c": round(self._ext_temps_c["hv_pdu_junction"], 2),
+            "bus_current_a": round(pack_i_abs, 1),
+            "insulation_mohm": round(max(120.0, 495.0 - bus_wear * 25.0), 1),
+        }
+
+        # 17. 12V Auxiliary Battery
+        bus_12v = float(self._metrics["dcdc_converter"]["bus_voltage_12v"])
+        soc_12v_delta = (0.04 if bus_12v >= 13.2 else -0.35) * dt_s
+        self._aux_12v_soc_pct = min(99.5, max(25.0, self._aux_12v_soc_pct + soc_12v_delta))
+        self._ext_temps_c["aux_12v_battery"] = t_amb + (2.5 if dcdc_fault else 0.9)
+        self._ext_stress_pct["aux_12v_battery"] = min(100.0, max(4.0, (98.0 - self._aux_12v_soc_pct) * 3.0 + (28.0 if dcdc_fault else 0.0)))
+        self._ext_health_pct["aux_12v_battery"] = min(100.0, max(40.0, self._aux_12v_soc_pct * 0.95 + 5.0))
+        self._ext_metrics["aux_12v_battery"] = {
+            "aux_12v_soc_pct": round(self._aux_12v_soc_pct, 2),
+            "terminal_v": round(bus_12v if not dcdc_fault else 11.8, 2),
+            "ripple_mv": round(48.0 if dcdc_fault else 18.0, 1),
+        }
+
+        # 18. Radiator Fan Assembly
+        fan_duty_pct = float(self._metrics["cooling_loop"]["pump_duty_pct"])
+        fan_power_w = 22.0 + (fan_duty_pct / 100.0) ** 2.1 * 260.0
+        self._ext_temps_c["radiator_fan_module"] = t_amb + 0.08 * fan_duty_pct
+        self._ext_stress_pct["radiator_fan_module"] = min(100.0, max(5.0, fan_duty_pct))
+        self._ext_metrics["radiator_fan_module"] = {
+            "fan_duty_pct": round(fan_duty_pct, 1),
+            "airflow_cfm": round(180.0 + fan_duty_pct * 11.5, 0),
+            "motor_power_w": round(fan_power_w, 1),
+        }
+
+        # 19. Battery Liquid Cold Plate
+        plate_temp_c = 0.55 * float(self._metrics["cooling_loop"]["coolant_temp_c"]) + 0.45 * max_pack_c
+        heat_rej_kw = float(self._metrics["cooling_loop"]["heat_rejected_kw"])
+        self._ext_temps_c["battery_thermal_plate"] = plate_temp_c
+        self._ext_stress_pct["battery_thermal_plate"] = min(100.0, max(4.0, max(0.0, max_pack_c - 32.0) * 3.8 + (25.0 if pump_fault else 0.0)))
+        self._ext_metrics["battery_thermal_plate"] = {
+            "plate_temp_c": round(plate_temp_c, 2),
+            "heat_rejected_kw": round(heat_rej_kw, 2),
+            "thermal_res_ckw": 0.012 if "dual" in self._ext_specs.get("battery_thermal_plate", "") else 0.018,
+        }
+
+        # 20. ABS / ESP Stability Module
+        slip_pct = min(95.0, max(0.0, (0.75 - tire_eff_mu) * 120.0 * (1.0 if speed_mps > 2.0 else 0.1)))
+        self._ext_temps_c["abs_esp_module"] = t_amb + 3.0 + slip_pct * 0.14
+        self._ext_stress_pct["abs_esp_module"] = min(100.0, max(4.0, slip_pct + hydraulic_blend_pct * 0.4))
+        self._ext_metrics["abs_esp_module"] = {
+            "slip_intervention_pct": round(slip_pct, 1),
+            "regen_blend_ratio": round(1.0 - (hydraulic_blend_pct / 100.0), 2),
+            "hydraulic_bar": round(hydraulic_blend_pct * 0.85, 1),
+        }
+
+        # 21. BIW High-Strength Safety Cage
+        vert_g = float(self._metrics["suspension_struts"]["vertical_load_g"])
+        chassis_mpa = 18.0 + road_spec.roughness_index * (speed_mps / 18.0) * 65.0 + abs(drive.motor_torque_nm) * 0.045
+        torsional_pct = min(100.0, max(4.0, (chassis_mpa - 15.0) / 90.0 * 100.0))
+        self._ext_temps_c["body_safety_cage"] = t_amb + solar_soak_c * 0.5
+        self._ext_stress_pct["body_safety_cage"] = torsional_pct
+        self._ext_metrics["body_safety_cage"] = {
+            "chassis_stress_mpa": round(chassis_mpa, 1),
+            "torsional_load_pct": round(torsional_pct, 1),
+            "peak_g": round(vert_g, 2),
+        }
+
+        # 22. Underbody Battery Skid Shield
+        impact_g = round(vert_g * (1.0 + road_spec.roughness_index * 0.5), 2)
+        self._ext_temps_c["underbody_skid_plate"] = t_amb + 0.2 * max(0.0, max_pack_c - t_amb)
+        self._ext_stress_pct["underbody_skid_plate"] = min(100.0, max(4.0, (impact_g - 1.0) * 85.0))
+        self._ext_metrics["underbody_skid_plate"] = {
+            "impact_load_g": impact_g,
+            "shield_temp_c": round(self._ext_temps_c["underbody_skid_plate"], 2),
+            "clearance_margin_pct": round(max(45.0, 96.0 - road_spec.roughness_index * 30.0), 1),
+        }
+
+        # 23. EPS Steering Rack
+        eps_load_a = min(65.0, 2.2 + (24.0 / max(speed_mps + 2.5, 2.5)) * 4.5 + road_spec.roughness_index * 16.0)
+        self._ext_temps_c["eps_steering_rack"] = t_amb + 2.0 + eps_load_a * 0.35
+        self._ext_stress_pct["eps_steering_rack"] = min(100.0, max(4.0, (eps_load_a / 65.0) * 100.0))
+        self._ext_metrics["eps_steering_rack"] = {
+            "eps_load_a": round(eps_load_a, 1),
+            "steering_assist_pct": round(min(95.0, max(20.0, 88.0 - speed_mps * 1.6)), 1),
+            "rack_temp_c": round(self._ext_temps_c["eps_steering_rack"], 2),
+        }
+
+        # 24. ADAS & Telematics Suite
+        adas_w = 18.0 + (12.0 if env.precipitation_mmh > 2.0 else 0.0) + (8.0 if speed_mps > 12.0 else 2.0)
+        self._ext_temps_c["adas_tcu_suite"] = t_amb + 5.0 + adas_w * 0.38
+        self._ext_stress_pct["adas_tcu_suite"] = min(100.0, max(6.0, (adas_w / 45.0) * 100.0))
+        self._ext_metrics["adas_tcu_suite"] = {
+            "adas_power_w": round(adas_w, 1),
+            "radar_temp_c": round(self._ext_temps_c["adas_tcu_suite"], 2),
+            "packet_rate_hz": 20.0,
+        }
+
     def _effective_max_safe_temp_c(self, part_def: PartDefinition) -> float:
         pid = part_def.part_id
         if pid == "battery_pack" and self._specs[pid] == "nmc_high_density":
@@ -999,6 +1261,70 @@ class PartsHealthManager:
                 }
             )
         return result
+
+    def serialize_all_parts(self, max_mod_temp_c: float = 25.0) -> list[dict[str, object]]:
+        """Serialize all 24 Design Studio components with live 20 Hz telemetry while preserving legacy parts."""
+        legacy_by_id = {str(item["part_id"]): item for item in self.serialize_parts(max_mod_temp_c)}
+        ext_defs: tuple[tuple[str, str, SubsystemGroup], ...] = (
+            ("ccs2_charge_port", "CCS2 DC / Type-2 AC Charge Inlet", "Energy Storage"),
+            ("aux_12v_battery", "12V Auxiliary Battery", "Energy Storage"),
+            ("hv_pdu_junction", "HV Power Distribution Unit (PDU)", "Power Electronics"),
+            ("vcu_controller", "Vehicle Control Unit (VCU)", "Power Electronics"),
+            ("adas_tcu_suite", "ADAS Sensor & Telematics Suite", "Power Electronics"),
+            ("reduction_gearbox", "Reduction Gearbox & Differential", "Drivetrain & Thermal"),
+            ("radiator_fan_module", "Radiator Fan & Shroud Assembly", "Drivetrain & Thermal"),
+            ("battery_thermal_plate", "Battery Liquid Cold Plate", "Drivetrain & Thermal"),
+            ("abs_esp_module", "ABS / ESP Braking & Stability ECU", "Chassis & Friction"),
+            ("eps_steering_rack", "Electric Power Steering (EPS) Rack", "Chassis & Friction"),
+            ("body_safety_cage", "BIW High-Strength Safety Cage", "Chassis & Friction"),
+            ("underbody_skid_plate", "Underbody Battery Skid Shield", "Chassis & Friction"),
+        )
+        all_rows: dict[str, dict[str, object]] = dict(legacy_by_id)
+        for pid, label, subsystem in ext_defs:
+            health = round(self._ext_health_pct.get(pid, 100.0), 2)
+            stress = round(self._ext_stress_pct.get(pid, 4.0), 2)
+            temp_c = round(self._ext_temps_c.get(pid, 25.0), 2)
+            all_rows[pid] = {
+                "part_id": pid,
+                "name": label,
+                "subsystem": subsystem,
+                "health_pct": health,
+                "temp_c": temp_c,
+                "stress_pct": stress,
+                "wear_rate": round(self._ext_wear_rate.get(pid, 0.0), 5),
+                "status": _classify_status(health, stress, False),
+                "efficiency_pct": round(self._ext_eff_pct.get(pid, 96.0), 2),
+                "active_spec": self._ext_specs.get(pid, "standard"),
+                "dtc_codes": [],
+                "metrics": dict(self._ext_metrics.get(pid, {})),
+            }
+        ordered_ids = (
+            "battery_pack",
+            "bms_controller",
+            "obc_charger",
+            "ccs2_charge_port",
+            "aux_12v_battery",
+            "traction_inverter",
+            "dcdc_converter",
+            "hv_busbar_harness",
+            "hv_pdu_junction",
+            "vcu_controller",
+            "adas_tcu_suite",
+            "pmsm_motor",
+            "reduction_gearbox",
+            "cooling_loop",
+            "hvac_heat_pump",
+            "radiator_fan_module",
+            "battery_thermal_plate",
+            "brake_system",
+            "abs_esp_module",
+            "suspension_struts",
+            "tyres_hubs",
+            "eps_steering_rack",
+            "body_safety_cage",
+            "underbody_skid_plate",
+        )
+        return [all_rows[pid] for pid in ordered_ids]
 
     def serialize_part_detail(self, part_id: PartId, max_mod_temp_c: float = 25.0) -> dict[str, object]:
         part_def = PART_DEF_MAP[part_id]

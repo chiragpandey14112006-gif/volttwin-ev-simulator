@@ -1,101 +1,86 @@
 # VoltTwin EV Simulator
 
-Real-time Full-Vehicle EV Digital Twin and Hardware-in-the-Loop (HIL) engineering workbench combining a 20 Hz SI electro-thermal & environmental physics solver, 12-component subsystem health degradation models, online XGBoost inference, FastAPI WebSocket + REST APIs, and a persistent 60 FPS Three.js WebGL CAD viewport.
+Real-time Full-Vehicle EV Digital Twin and Hardware-in-the-Loop (HIL) engineering workbench combining a 20 Hz SI electro-thermal & environmental physics solver, 24-component hardware telemetry & degradation models, online XGBoost inference, AC/DC charging & Indian corridor TCO/aging engines, FastAPI WebSocket + REST APIs, SQLite build persistence + PDF reporting, an offline deterministic engineering assistant (`Ask VoltTwin`), and a 60 FPS Three.js WebGL CAD viewport.
 
 ## System Architecture & Data Flow
 
 ```text
 +---------------------------------------------------------------------------------+
-| Backend (/backend — Python 3.13, FastAPI, NumPy, XGBoost)                       |
+| Backend (/backend — Python 3.13, FastAPI, NumPy, XGBoost, SQLite, ReportLab)    |
 |                                                                                 |
-|  VehicleProfile (SI) + EnvironmentConfig + RouteSample + PartSpecs + FaultFlags |
+|  VehicleProfile (SI) + EnvironmentConfig + RouteSample + 24-Part Specs + Faults |
 |         |                                                                       |
-|         v  (Fixed timestep dt = 0.05s / 20 Hz, 0.5x / 1x / 2x / 5x scale)  |
+|         v  (Fixed timestep dt = 0.05s / 20 Hz, 0.5x / 1x / 2x / 5x scale)       |
 |  Environment Coupling (Barometric rho, Wind Vector, Friction mu, HVAC Draw)     |
 |  + Longitudinal Drivetrain + 16-Module ECM/Thermal ODEs                         |
-|  + 12-Part Health & Degradation Engine (thermal cycling, wear rate, DTC emission)|
+|  + CC-CV AC/DC Charging Solver & CCS2 Pin Thermal Model (INR Tariff + GST)      |
+|  + 24-Part Live Sensor Telemetry & Degradation Engine (`parts` + `all_parts`)    |
 |         |                                                                       |
 |         v  (O(1) Causal Ring Buffer -> 23 leakage-free features)                |
 |  XGBoost Inference (< 5 ms via Booster.inplace_predict)                         |
 |         |                                                                       |
 |         v  (20 Hz JSON conforming to shared/telemetry_contract.json)            |
-|  FastAPI WS /ws/telemetry  <===>  Low-latency JSON Control Command Queue        |
+|  FastAPI WS /ws/telemetry  <===>  REST APIs (Compare, TCO, Missions, CSV, AI)   |
 +---------------------------------------------------------------------------------+
           |                                                           ^
           v  ws://localhost:8000/ws/telemetry + REST APIs             | commands
 +---------------------------------------------------------------------------------+
 | Frontend (/frontend — Vite, React, TypeScript strict, Tailwind CSS, Three.js)   |
 |                                                                                 |
-|  useVoltTwinSocket.ts                                                           |
-|   ├── Immediate ref push ──> ViewportEngine (12 interactive 3D assemblies,      |
-|   │                          exploded CAD view, isolation, weather FX)          |
-|   └── Throttled UI sync  ──> 5-Tab Engineering Workbench (Overview, Parts &     |
-|                              Health, Environment, Fault Lab, Design Studio v2)|
+|  useVoltTwinSocket.ts (+ pure-software CSV Rec & Replay controller)             |
+|   ├── Immediate ref push ──> ViewportEngine (24-part 3D rig, CAD moving road,   |
+|   │                          grade pitch tilt, CCS2 charging FX, weather FX)    |
+|   └── Throttled UI sync  ──> 8-Tab CAD Workbench + Hints + Auto-Demo Kiosk      |
+|                              + Lab Missions Modal + Ask VoltTwin Drawer         |
 +---------------------------------------------------------------------------------+
 ```
 
-- **Shared Contract**: [`shared/telemetry_contract.json`](shared/telemetry_contract.json) defines the JSON Schema Draft 2020-12 payload for 20 Hz telemetry frames (`timestamp`, `speed_kmh`, `grade_pct`, `motor_power_kw`, `regen_power_kw`, `torque_nm`, `motor_rpm`, `pack_voltage_v`, `pack_current_a`, `soc_pct`, `remaining_range_km`, `thermal_risk_score`, `active_faults`, 16 battery `modules`, nested `environment`, 12 `parts`, `vehicle_health_score`, and `active_dtc_alerts`).
-- **5-Tab Engineering Workbench**:
-  - **Overview**: Pack bus voltage sparkline, SoC arc gauge, ML vs ARAI range comparison, power/regen selector (`L0–L3`), route elevation profile (`Urban`, `Expressway`, `Ghat Climb`), powertrain readouts, and subsystem health summary.
-  - **Parts & Health**: Categorized 12-part component tree across 4 subsystem groups (`Energy Storage`, `Power Electronics`, `Drivetrain & Thermal`, `Chassis & Friction`), 3D exploded CAD slider/toggle, part isolation, circular SoH inspector, active DTCs, backend self-test (`POST /api/health/parts/{part_id}/inspect`), and repair action.
-  - **Environment**: 5 one-click climate presets (`Nominal City`, `Indian Summer Heatwave`, `Monsoon Ghat`, `Himalayan Winter`, `Rough Highway Headwind`), sliders for ambient temperature (`-10°C` to `50°C`), humidity, wind speed & heading, altitude (`0–4,500 m`), road surface traction (`Dry Asphalt`, `Wet Monsoon`, `Rough Gravel`, `Snow / Ice`), cabin HVAC setpoint/mode, and live aero/friction/HVAC impact readouts.
-  - **Fault Lab**: Stress scenario presets, HV pack thermal overload toggle, per-part fault switches, XGBoost thermal risk gauge, clickable automotive DTC alerts jumping straight into 3D inspection, and live event log with fault reset.
-  - **Design Studio v2**: 24 swappable EV hardware assemblies organized across 6 beginner-friendly categories (`Energy & Charging`, `Powertrain & Drive`, `Power Electronics & Control`, `Thermal & Cabin`, `Chassis, Brakes & Tyres`, `Body, Safety & Smart Tech`), 5 Indian EV prototypes (`Tata Nexon.ev 45`, `Tata Punch.ev 40`, `Maruti e VITARA 49`, `Maruti e VITARA 61`, `Beginner Custom Starter`) with parametric 3D CAD chassis morphing, `Simple` / `Pro Specs` inspection, automated BOM & compatibility validation with `Auto-Fix`, live digital-twin synchronization (`Apply & Drive`), and an automated 4-suite Indian EV Test Bench (`0-100 km/h Acceleration`, `Real-World Indian Mixed Range`, `45°C Indian Summer Thermal Soak`, and `Speed-Breaker & Rough Road Clearance`).
+- **Shared Contract**: [`shared/telemetry_contract.json`](shared/telemetry_contract.json) defines the JSON Schema Draft 2020-12 payload for 20 Hz telemetry frames (`timestamp`, `speed_kmh`, `grade_pct`, `motor_power_kw`, `regen_power_kw`, `torque_nm`, `motor_rpm`, `pack_voltage_v`, `pack_current_a`, `soc_pct`, `remaining_range_km`, `thermal_risk_score`, `active_faults`, 16 battery `modules`, nested `environment`, 12 legacy `parts`, all 24 `all_parts` telemetry streams, `vehicle_health_score`, `active_dtc_alerts`, and `charging`).
+- **8-Tab Engineering Workbench & Kiosk Tools**:
+  - **Overview**: Pack bus voltage sparkline, SoC arc gauge, ML vs MIDC range comparison, power/regen selector (`L0–L3`), route elevation selector (`Urban`, `Expressway`, `Ghat Climb`, plus 4 Indian corridors: `Mumbai-Pune Expressway & Lonavala Ghat`, `Bengaluru Outer Ring Road Traffic`, `Delhi-Jaipur NH48 Highway`, and `Manali-Rohtang Pass Climb`), powertrain readouts, and subsystem health summary.
+  - **Parts & Health**: All 24 live EV parts grouped across 4 subsystems (`Energy Storage`, `Power Electronics`, `Drivetrain & Thermal`, `Chassis & Friction`) with instant search, non-nominal alert filter, 3D exploded CAD slider/toggle, part isolation, circular SoH inspector, active DTCs, backend self-test (`POST /api/health/parts/{part_id}/inspect`), and repair actions.
+  - **Environment**: 5 one-click climate presets (`Nominal City`, `Indian Summer Heatwave`, `Monsoon Ghat`, `Himalayan Winter`, `Rough Highway Headwind`), atmospheric/altitude (`0–4,500 m`), wind vector, road surface traction (`Dry Asphalt`, `Wet Monsoon`, `Rough Gravel`, `Snow / Ice`), cabin HVAC setpoint/mode, and live aero/friction/HVAC impact readouts.
+  - **Fault Lab**: Stress scenario presets, HV pack thermal overload toggle, per-part fault switches, XGBoost thermal risk gauge (with Auto-Demo focus highlight), clickable automotive DTC alerts jumping straight into 3D inspection, and live event log with fault reset.
+  - **Charging**: Live AC & DC fast-charging simulator (`3.3 kW Home Socket`, `7.2 kW AC Wallbox`, `60 kW Highway DC`, `120 kW Ultra-Fast DC`) honoring vehicle OBC/CCS2 limits, CC-CV taper chart, connector pin thermal throttling, active radiator fan speed-up, INR billing (₹7/kWh home, ₹19/kWh public DC + 18% GST, 9 AM–4 PM solar discount toggle), and animated 3D CCS2 cable pulses.
+  - **TCO & Aging**: Interactive Indian EV vs Petrol (₹105/L baseline) running cost & 5-year TCO savings calculator (`POST /api/economics/tco`), CO₂ avoided, home/public DC charging mix slider, and physics-informed 5-year / 1,00,000 km SoH battery degradation curve (LFP vs NMC, climate heat, DC ratio).
+  - **Compare**: Side-by-side 2-build comparison workspace (`POST /api/design/compare`) comparing prototypes or custom Design Studio builds across Range, Price (`₹ Lakhs`), 0–100 km/h, 45°C Thermal Safety, Curb Mass, and `₹/km` running cost with 1-click *Load Into Live Twin*.
+  - **Design Studio v2 + Saved Garage & PDF Certificates**: 24 swappable EV hardware assemblies across 6 categories, 5 Indian EV baselines (`Tata Nexon.ev 45`, `Tata Punch.ev 40`, `Maruti e VITARA 49`, `Maruti e VITARA 61`, `Beginner Custom Starter`) with parametric 3D CAD morphing, `Simple`/`Pro Specs` views, BOM compatibility checker + `Auto-Fix`, `Apply & Drive`, automated 4-suite Indian EV Test Bench, local SQLite Saved Garage (`volttwin_garage.db`), JSON export, and 1-click branded 2-page PDF Engineering Test Certificates (`POST /api/reports/pdf`).
+  - **Guided Lab Missions (`Missions`)**: 4 timed hands-on engineering challenges (`Hidden DTC Rescue (90s)`, `₹14.5L 45°C Thermal Survivor`, `Lonavala Ghat Regen Mastery`, `Himalayan Winter Range Target`) with live 3-point checklists and win/fail scoring.
+  - **Software CSV Record & Replay (`Rec CSV` / `Replay CSV`)**: Pure-software 20 Hz telemetry recording to `.csv` download and offline CSV upload replay (`POST /api/telemetry/csv/parse`) driving the 3D twin and live charts with pause/scrub controls.
+  - **3D Moving Road & Dynamic Chassis Pitch (`Road Motion`)**: Optional subtle dark CAD moving road strip scrolling at exact vehicle `speed_kmh` beneath spinning wheels, longitudinal pitch tilt matching `grade_pct`, and front/rear suspension squat/dive compression.
+  - **1-Click `Auto-Demo` Kiosk Mode & Global `Hints` Toggle**: Global `Hints ON/OFF` toggle revealing concise <=12-word physical descriptions across complex controls, plus a 1-click 7-step `Auto-Demo` tour orbiting the 3D twin, climbing Lonavala Ghat, injecting a coolant fault, highlighting XGBoost risk escalation, exploding the hot battery pack, running Auto-Repair, and switching to 60 kW DC fast charging (exits cleanly on any mouse click or keypress).
+  - **Ask VoltTwin Drawer (`Ask VoltTwin`)**: Collapsible right-edge engineering advisor (`POST /api/assistant/ask`) reading live 20 Hz telemetry, environment traction/HVAC losses, active DTCs, and the 24-part BOM via an offline deterministic reasoning engine (plus optional `GEMINI_API_KEY` synthesis hook).
 
-## 12-Part EV Health Architecture & Environmental Physics
+## Physical & Simulation Engines (`/backend`)
 
-### Environmental Coupling (`backend/app/physics/environment.py`)
-- Barometric altitude model scales ambient air density $\rho(h, T_{\text{amb}})$ for exact aerodynamic drag calculations from `0 m` to `5,000 m`.
-- Relative airflow speed accounts for directional wind projection $v_{\text{rel}} = \max(0, v_{\text{veh}} + v_{\text{wind}} \cos\theta_{\text{wind}})$.
-- Road surfaces (`dry_asphalt`, `wet_monsoon`, `gravel_rough`, `snow_ice`) adjust tyre friction limit $\mu$, rolling resistance multiplier $C_{rr}$, and suspension excitation.
-- Cabin HVAC compressor load couples ambient temperature, solar load ($\text{W/m}^2$), humidity, and cabin setpoint (`16–28 °C`) onto the HV DC bus.
-
-### 12 Tracked EV Subsystems (`backend/app/physics/parts_health.py`)
-1. `battery_pack` — 400V Skateboard Battery Pack (16 thermal/ECM modules)
-2. `bms_controller` — BMS Controller & Balancing Board
-3. `obc_charger` — On-Board Charger & Charge Port
-4. `traction_inverter` — HV Traction Inverter (IGBT / SiC)
-5. `dcdc_converter` — HV-to-12V DC-DC Converter
-6. `hv_busbar_harness` — High-Voltage Orange Busbar Harness
-7. `pmsm_motor` — Permanent Magnet Synchronous Motor & Gearset
-8. `cooling_loop` — Dual-Loop Liquid Radiator & Pump
-9. `hvac_heat_pump` — Cabin HVAC Heat Pump & Compressor
-10. `brake_system` — Hydraulic Friction Brake Discs & Calipers
-11. `suspension_struts` — Front/Rear Damper Struts & Mounts
-12. `tyres_hubs` — Low-Crr / All-Terrain Tyres & Wheel Hubs
-
-### Longitudinal Drivetrain & Battery ECM (`backend/app/physics/drivetrain.py`, `backend/app/physics/battery.py`)
-With road grade angle $\theta = \arctan(\text{grade\_pct} / 100)$ and $g = 9.80665\text{ m/s}^2$:
-
-$$F_{\text{drag}} = \frac{1}{2} \rho C_d A v_{\text{rel}}^2, \qquad F_{\text{roll}} = C_{rr} m g \cos(\theta), \qquad F_{\text{grade}} = m g \sin(\theta)$$
-
-Each of the 16 battery modules evolves under a 1st-order ECM with Arrhenius internal resistance $R_{0,i}(T_i)$ and coupled conductive/coolant/ambient thermal ODEs.
+- **Environmental Coupling (`backend/app/physics/environment.py`)**: Barometric altitude air density $\rho(h, T_{\text{amb}})$, directional headwind projection, road friction $\mu$ / rolling resistance multipliers, and HV-coupled HVAC draw.
+- **Drivetrain, Charging & Battery ECM (`backend/app/physics/drivetrain.py`, `charging.py`, `battery.py`)**: Longitudinal grade/drag/rolling/regen equations, 16-module Arrhenius ECM thermal ODEs, and CC-CV fast-charging thermal management.
+- **24-Part Health Engine (`backend/app/physics/parts_health.py`)**: Real-time wear rates, component temperatures, efficiency curves, DTC alerts, and sensor channels across all 24 Design Studio parts.
 
 ## REST & WebSocket API Endpoints
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| `WS` | `/ws/telemetry` | 20 Hz bi-directional telemetry stream (`session_id`), live controls, and zero-mismatch `inspect_part` checks |
+| `WS` | `/ws/telemetry` | 20 Hz bi-directional telemetry stream (`session_id`, `parts`, `all_parts`, `charging`) and live commands |
 | `WS` | `/ws/design/v2` | Live 24-part Design Studio v2 state, compatibility validation, build apply, and test-bench channel |
 | `GET` | `/api/health` | Service readiness, ML bundle load state, and tick frequency |
 | `GET` | `/api/health/vehicle` | Aggregate `vehicle_health_score`, active DTCs, and per-subsystem health averages (`?session_id=`) |
-| `GET` | `/api/health/parts` | Live telemetry, wear rate, efficiency, status, and DTC codes for all 12 core parts (`?session_id=`) |
+| `GET` | `/api/health/parts` | Live telemetry, wear rate, efficiency, status, and DTC codes for all 12 legacy parts (`?session_id=`) |
+| `GET` | `/api/health/all-parts` | Live 20 Hz sensor telemetry across all 24 Design Studio parts (`?session_id=`) |
 | `GET` | `/api/health/parts/{part_id}` | Detailed operating limits, active hardware spec label, and maintenance action (`?session_id=`) |
 | `POST` | `/api/health/parts/{part_id}/inspect` | Runs part self-test checks against the active live session and returns `PASS`/`WARN`/`FAIL` |
 | `GET` | `/api/presets` | Vehicle platform specs (`compact_suv_30`, `compact_suv_45`) and custom bounds |
-| `GET` | `/api/routes` | Cached elevation & target-speed profiles for `urban_stop_go`, `expressway_cruise`, and `ghat_climb` |
-| `GET` | `/api/environment` | Current atmospheric, road surface, and HVAC settings plus selectable metadata options (`?session_id=`) |
-| `PUT` | `/api/environment` | Applies environment updates or climate presets across REST and active WS sessions |
-| `GET` | `/api/environment/presets` | Lists the 5 climate scenario presets and full environmental configs |
-| `GET` | `/api/design/catalog` | Returns the legacy 12-part swappable hardware specification catalog (`mass`, `cost`, `efficiency`) |
-| `POST` | `/api/design/apply` | Applies a legacy custom build spec dictionary (`part_specs`, `preset_id`) to active simulators |
-| `GET` | `/api/design/v2/catalog` | Returns the 6-category, 24-part Design Studio v2 hardware catalog (cached) |
-| `GET` | `/api/design/v2/prototypes` | Returns the 5 Indian EV prototype definitions and parametric proportions (cached) |
-| `GET` | `/api/design/v2/state` | Returns the current 24-part Design Studio v2 build state, BOM, and mapped simulator profile |
-| `POST` | `/api/design/v2/prototypes/{prototype_id}/load` | Loads a 24-part Indian EV prototype into REST & active WS simulators |
-| `POST` | `/api/design/v2/validate` | Validates a 24-part build for BOM completeness, HV/LV compatibility, MIDC range, and auto-fix patches |
-| `POST` | `/api/design/v2/apply` | Applies a custom 24-part build directly to live REST & WS digital twin sessions |
-| `POST` | `/api/design/v2/test-bench` | Executes the 4-benchmark Indian EV performance, range, thermal soak, and clearance suite |
+| `GET` | `/api/routes` | Elevation & target-speed profiles across standard routes and 4 Indian highway corridors |
+| `GET` | `/api/charging/profiles` | Charger profiles, vehicle OBC/CCS2 limits, CC-CV curve preview, and live charging session state |
+| `POST` | `/api/economics/tco` | Computes EV vs petrol running costs, 5-year INR savings, CO₂ avoided, and 1,00,000 km SoH aging curve |
+| `GET/PUT` | `/api/environment`, `/api/environment/presets` | Reads/updates atmospheric, road surface, and HVAC settings across REST & WS sessions |
+| `GET/POST` | `/api/design/catalog`, `/api/design/apply` | Legacy 12-part swappable catalog and spec patch endpoints |
+| `GET/POST` | `/api/design/v2/*` | 24-part catalog, Indian EV prototypes, compatibility validator, compare (`POST /api/design/compare`), apply, and 4-suite benchmark |
+| `GET/POST/DELETE` | `/api/garage/builds*` | Local SQLite Saved Garage CRUD + loading saved builds into active digital-twin sessions |
+| `POST` | `/api/reports/pdf` | Generates a 2-page branded PDF Engineering Test Certificate with 24-part BOM & benchmarks |
+| `GET/POST` | `/api/missions*` | Lists, starts, and resets the 4 Guided EV Engineering Lab Missions |
+| `POST` | `/api/telemetry/csv/parse` | Pure-software parser converting exported/uploaded `.csv` trip logs into 20 Hz `TelemetryFrame[]` replay sequences |
+| `POST` | `/api/assistant/ask` | Deterministic local engineering Q&A engine grounded in live telemetry & BOM (with optional `GEMINI_API_KEY` hook) |
 | `GET` | `/api/model-metrics` | Returns stored XGBoost cross-validation metrics (`thermal_risk_model`, `dynamic_range_model`) |
 
 ## XGBoost Cross-Validation Metrics
@@ -114,6 +99,7 @@ Evaluated via **5-fold `GroupKFold`** grouped strictly by drive `run_id` across 
 
 - **Backend**:
   - `VOLTTWIN_ALLOWED_ORIGINS`: comma-separated CORS origins (defaults to `http://localhost:5173`, `http://127.0.0.1:5173`, `http://localhost:4173`, `http://127.0.0.1:4173`).
+  - `GEMINI_API_KEY`: optional Google Gemini API key enabling natural-language synthesis over deterministic engineering evidence in `POST /api/assistant/ask`.
 - **Frontend**:
   - `VITE_API_URL`: backend REST base URL (defaults to `http://localhost:8000`).
   - `VITE_WS_URL`: telemetry WebSocket URL or origin (defaults to `ws://localhost:8000/ws/telemetry`).
@@ -141,7 +127,7 @@ From the repository root:
 .\dev.ps1
 ```
 - FastAPI API & WebSocket stream: `http://127.0.0.1:8000` (`ws://localhost:8000/ws/telemetry`)
-- Vite WebGL Workbench: `http://localhost:5173`
+- Vite WebGL Workbench: `http://127.0.0.1:5173`
 
 ### 4. Verification Commands
 ```powershell
@@ -149,7 +135,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 
 cd ..\frontend
-.\node_modules\.bin\tsc.cmd --noEmit -p tsconfig.app.json
-npm.cmd run lint
+npx.cmd tsc --noEmit -p tsconfig.app.json
+npx.cmd oxlint
 npm.cmd run build
 ```

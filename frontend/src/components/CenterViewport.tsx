@@ -10,7 +10,6 @@ import type {
   DesignCategoryId,
   DesignPartId,
   DriveMode,
-  PartId,
   TelemetryFrame,
 } from '../types/telemetry'
 import { ToggleHint } from './ToggleHint'
@@ -53,13 +52,16 @@ interface CenterViewportProps {
   mode: DriveMode
   explodedFactor: number
   displayMode: ViewportDisplayMode
+  roadMotionEnabled?: boolean
   selectedModuleId: number | null
   onExplodedFactorChange: (factor: number) => void
   onDisplayModeChange: (mode: ViewportDisplayMode) => void
+  onRoadMotionChange?: (enabled: boolean) => void
   onSelectModule: (moduleId: number | null) => void
-  onSelectPart: (partId: PartId) => void
+  onSelectPart: (partId: DesignPartId) => void
   onDriveInput: (input: { throttle?: number; brake?: number }) => void
   designOverlay?: React.ReactNode
+  kioskCaption?: React.ReactNode
   hidden?: boolean
 }
 
@@ -78,7 +80,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
 }: {
   viewportRef: React.RefObject<ViewportEngine | null>
   onSelectModule: (moduleId: number | null) => void
-  onSelectPart: (partId: PartId) => void
+  onSelectPart: (partId: DesignPartId) => void
   onCalloutMeta: (meta: CalloutMeta | null) => void
   calloutElRef: React.RefObject<HTMLDivElement | null>
 }) {
@@ -115,7 +117,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
     const unsubMod = engine.onModuleSelect((moduleId) => {
       onSelectModuleRef.current(moduleId)
     })
-    const unsubPart = engine.onPartSelect((partId) => {
+    const unsubPart = engine.onDesignPartSelect((partId) => {
       if (partId !== null) {
         onSelectPartRef.current(partId)
       }
@@ -176,13 +178,16 @@ export function CenterViewport({
   mode,
   explodedFactor,
   displayMode,
+  roadMotionEnabled = true,
   selectedModuleId,
   onExplodedFactorChange,
   onDisplayModeChange,
+  onRoadMotionChange,
   onSelectModule,
   onSelectPart,
   onDriveInput,
   designOverlay,
+  kioskCaption,
   hidden = false,
 }: CenterViewportProps) {
   const [activeView, setActiveView] = useState<CameraPreset>('iso')
@@ -206,6 +211,10 @@ export function CenterViewport({
   useEffect(() => {
     viewportRef.current?.setDisplayMode(displayMode)
   }, [displayMode, viewportRef])
+
+  useEffect(() => {
+    viewportRef.current?.setRoadMotion(roadMotionEnabled)
+  }, [roadMotionEnabled, viewportRef])
 
   const pushPedals = useCallback((throttleDown: boolean, brakeDown: boolean) => {
     if (
@@ -317,15 +326,15 @@ export function CenterViewport({
         calloutElRef={calloutElRef}
       />
 
-      <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-175px)] flex flex-col gap-1.5 items-start">
-        <div className="max-w-full border border-[#222933] bg-[#12161C] px-2 py-1 flex items-center gap-2 overflow-x-auto">
+      <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-148px)] flex flex-col gap-1.5 items-start">
+        <div className="max-w-full border border-[#222933] bg-[#12161C] px-1.5 py-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <div className="flex items-center gap-0.5 shrink-0">
             {CAMERA_VIEWS.map((view) => (
               <button
                 key={view.id}
                 type="button"
                 onClick={() => handleCameraPreset(view.id)}
-                className={`px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider border transition-colors ${
+                className={`px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider border whitespace-nowrap transition-colors ${
                   activeView === view.id
                     ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
                     : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
@@ -336,7 +345,7 @@ export function CenterViewport({
             ))}
           </div>
 
-          <label className="flex items-center gap-1.5 border-l border-[#222933] pl-2 text-[10px] font-mono uppercase text-[#8B949E] shrink-0">
+          <label className="flex items-center gap-1 border-l border-[#222933] pl-1.5 text-[10px] font-mono uppercase text-[#8B949E] shrink-0">
             <span>Explode</span>
             <input
               type="range"
@@ -346,18 +355,18 @@ export function CenterViewport({
               step={0.05}
               value={explodedFactor}
               onChange={(e) => onExplodedFactorChange(Number(e.target.value))}
-              className="w-14 accent-[#38BDF8]"
+              className="w-10 accent-[#38BDF8]"
             />
-            <span className="w-7 text-right tabular-nums text-[#E6EDF3]">
+            <span className="w-6 text-right tabular-nums text-[#E6EDF3]">
               {explodedFactor.toFixed(2)}
             </span>
           </label>
 
-          <div className="flex items-center border-l border-[#222933] pl-2 gap-0.5 shrink-0">
+          <div className="flex items-center border-l border-[#222933] pl-1.5 gap-0.5 shrink-0">
             <button
               type="button"
               onClick={() => onDisplayModeChange('thermal')}
-              className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border transition-colors ${
+              className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border whitespace-nowrap transition-colors ${
                 displayMode === 'thermal'
                   ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
                   : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
@@ -368,7 +377,7 @@ export function CenterViewport({
             <button
               type="button"
               onClick={() => onDisplayModeChange('health')}
-              className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border transition-colors ${
+              className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border whitespace-nowrap transition-colors ${
                 displayMode === 'health'
                   ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
                   : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
@@ -377,9 +386,26 @@ export function CenterViewport({
               Health
             </button>
           </div>
+
+          {onRoadMotionChange && (
+            <div className="flex items-center border-l border-[#222933] pl-1.5 shrink-0">
+              <button
+                type="button"
+                aria-pressed={roadMotionEnabled}
+                onClick={() => onRoadMotionChange(!roadMotionEnabled)}
+                className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border whitespace-nowrap transition-colors ${
+                  roadMotionEnabled
+                    ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                    : 'border-[#222933] bg-[#0B0E11] text-[#8B949E] hover:text-[#E6EDF3]'
+                }`}
+              >
+                Road Motion
+              </button>
+            </div>
+          )}
         </div>
 
-        {(hintsEnabled || explodedFactor > 0 || displayMode === 'health') && (
+        {(hintsEnabled || explodedFactor > 0 || displayMode === 'health' || roadMotionEnabled) && (
           <div className="pointer-events-none flex flex-col gap-1 max-w-full">
             <ToggleHint
               active={displayMode === 'health' || hintsEnabled}
@@ -391,6 +417,14 @@ export function CenterViewport({
               }
               className="border border-[#222933] border-l-2 border-l-[#38BDF8] bg-[#12161C]"
             />
+            {onRoadMotionChange && (
+              <ToggleHint
+                active={roadMotionEnabled || hintsEnabled}
+                labelPrefix="Road Motion"
+                hint="Scrolls floor grid at live speed and tilts chassis on hills."
+                className="border border-[#222933] border-l-2 border-l-[#38BDF8] bg-[#12161C]"
+              />
+            )}
             <ToggleHint
               active={explodedFactor > 0}
               labelPrefix="Explode"
@@ -566,6 +600,12 @@ export function CenterViewport({
       )}
 
       {designOverlay}
+
+      {kioskCaption !== undefined && (
+        <div className="pointer-events-none absolute bottom-3 left-3 right-[108px] z-20 flex justify-center">
+          {kioskCaption}
+        </div>
+      )}
     </section>
   )
 }

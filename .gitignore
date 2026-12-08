@@ -16,3 +16,7 @@ frontend/dist/
 .env
 .env.*
 .DS_Store
+
+# Local SQLite database
+*.db
+volttwin_garage.db

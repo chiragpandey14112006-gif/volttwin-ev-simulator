@@ -120,6 +120,21 @@ export interface PartTelemetry {
   metrics: Record<string, number>
 }
 
+export interface DesignPartTelemetry {
+  part_id: DesignPartId
+  name: string
+  subsystem: SubsystemGroup
+  health_pct: number
+  temp_c: number
+  stress_pct: number
+  wear_rate: number
+  status: PartStatus
+  efficiency_pct: number
+  active_spec: string
+  dtc_codes: string[]
+  metrics: Record<string, number>
+}
+
 export type ChargerId =
   | 'ac_home_3_3kw'
   | 'ac_wallbox_7_2kw'
@@ -194,6 +209,7 @@ export interface TelemetryFrame {
   modules: ModuleTelemetry[]
   environment: EnvironmentTelemetry
   parts: PartTelemetry[]
+  all_parts?: DesignPartTelemetry[]
   vehicle_health_score: number
   active_dtc_alerts: string[]
   charging: ChargingTelemetry
@@ -206,6 +222,7 @@ export type WorkbenchTab =
   | 'faults'
   | 'charging'
   | 'economics'
+  | 'compare'
   | 'design'
 
 export type VehiclePresetId = 'compact_suv_30' | 'compact_suv_45' | 'custom'
@@ -396,6 +413,60 @@ export interface TcoCalculationResponse {
   soh_curve: TcoYearSohPoint[]
 }
 
+export type CompareWinnerSide = 'A' | 'B' | 'TIE'
+
+export interface CompareBuildSummary {
+  slot: 'A' | 'B'
+  label: string
+  prototype_id: string | null
+  body_style: BodyStyle
+  selected_parts: Partial<Record<DesignPartId, string>>
+  compatible: boolean
+  validation_status: 'COMPATIBLE' | 'WARNING' | 'INCOMPATIBLE'
+  overall_benchmark_status: 'PASS' | 'WARN' | 'FAIL'
+  real_world_range_km: number
+  claimed_range_km: number
+  price_inr_lakhs: number
+  accel_0_100_s: number
+  thermal_soak_temp_c: number
+  thermal_safety_status: 'PASS' | 'WARN' | 'FAIL'
+  thermal_delta_t_c: number
+  curb_mass_kg: number
+  running_cost_inr_per_km: number
+  mixed_wh_per_km: number
+  clearance_score: number
+  dc_fast_charge_kw: number
+  pack_capacity_kwh: number
+  motor_power_kw: number
+  composite_score: number
+}
+
+export interface CompareDeltaMetric {
+  metric_id: string
+  label: string
+  unit: string
+  higher_is_better: boolean
+  a_value: number
+  b_value: number
+  delta_b_minus_a: number
+  a_display: string
+  b_display: string
+  delta_display: string
+  winner: CompareWinnerSide
+}
+
+export interface DesignCompareResponse {
+  execution_time_ms: number
+  build_a: CompareBuildSummary
+  build_b: CompareBuildSummary
+  deltas: CompareDeltaMetric[]
+  a_wins_count: number
+  b_wins_count: number
+  winner: CompareWinnerSide
+  winner_label: string
+  winner_reason: string
+}
+
 export interface RoutesResponse {
   routes: RouteSpec[]
 }
@@ -433,4 +504,67 @@ export interface EventLogEntry {
   severity: EventSeverity
   source: string
   message: string
+}
+
+export type MissionId =
+  | 'mission_hidden_dtc_90s'
+  | 'mission_budget_45c_soak'
+  | 'mission_lonavala_regen_brake'
+  | 'mission_himalayan_winter_range'
+
+export type MissionStatus = 'READY' | 'ACTIVE' | 'PASSED' | 'FAILED'
+
+export interface MissionChecklistItem {
+  label: string
+  met: boolean
+  current_display: string
+}
+
+export interface MissionEvaluationState {
+  mission_id: MissionId
+  title: string
+  subtitle: string
+  category: string
+  brief: string
+  hint_one_liner: string
+  target_tab: WorkbenchTab
+  status: MissionStatus
+  elapsed_s: number
+  remaining_s: number
+  time_limit_s: number
+  score: number
+  checklist: MissionChecklistItem[]
+  status_reason: string
+}
+
+export interface MissionsSnapshotResponse {
+  active_mission_id: MissionId | null
+  best_scores: Record<string, number>
+  missions: MissionEvaluationState[]
+}
+
+export interface CsvParseResponse {
+  frame_count: number
+  duration_s: number
+  columns_detected: string[]
+  frames: TelemetryFrame[]
+}
+
+export type AssistantBadgeTone = 'neutral' | 'info' | 'warn' | 'critical' | 'good'
+
+export interface AssistantMetricBadge {
+  label: string
+  value: string
+  tone: AssistantBadgeTone
+}
+
+export interface AssistantAskResponse {
+  question: string
+  intent: string
+  engine_mode: 'deterministic_local' | 'gemini_synthesized'
+  headline: string
+  answer_lines: string[]
+  recommendations: string[]
+  evidence_badges: AssistantMetricBadge[]
+  timestamp_s: number
 }

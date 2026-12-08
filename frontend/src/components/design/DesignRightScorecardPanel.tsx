@@ -1,13 +1,20 @@
 import { useMemo, useState } from 'react'
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
+  Download,
+  FileText,
   FlaskConical,
+  Save,
   ShieldCheck,
   Sparkles,
+  Trash2,
+  Upload,
   Wrench,
 } from 'lucide-react'
 import type { DesignPartId, WorkbenchTab } from '../../types/telemetry'
@@ -16,6 +23,7 @@ import type {
   DesignV2PartItem,
   DesignV2TestBenchResult,
   DesignV2ValidationResult,
+  GarageBuildRecord,
 } from './types'
 
 type ThermalSafetyTier = 'Strong' | 'Moderate' | 'Risk'
@@ -126,12 +134,22 @@ export function DesignRightScorecardPanel({
   validating,
   applying,
   testing,
+  garageBuilds,
+  savingGarage,
+  exportingPdf,
+  garageStatusMsg,
   errorMsg,
   appliedStatusMsg,
   onAutoFixMismatch,
   onApplyAndDrive,
   onRunAutomatedTest,
   onNavigateTab,
+  onSaveToGarage,
+  onLoadFromGarage,
+  onDuplicateGarageBuild,
+  onDeleteGarageBuild,
+  onExportGarageJson,
+  onExportPdfReport,
 }: {
   parts: readonly DesignV2PartItem[]
   selectedParts: Partial<Record<DesignPartId, string>>
@@ -141,14 +159,26 @@ export function DesignRightScorecardPanel({
   validating: boolean
   applying: boolean
   testing: boolean
+  garageBuilds: readonly GarageBuildRecord[]
+  savingGarage: boolean
+  exportingPdf: boolean
+  garageStatusMsg: string | null
   errorMsg: string | null
   appliedStatusMsg: string | null
   onAutoFixMismatch: () => void
   onApplyAndDrive: () => void
   onRunAutomatedTest: () => void
   onNavigateTab: (tab: WorkbenchTab) => void
+  onSaveToGarage: (name: string) => void
+  onLoadFromGarage: (buildId: string) => void
+  onDuplicateGarageBuild: (buildId: string) => void
+  onDeleteGarageBuild: (buildId: string) => void
+  onExportGarageJson: (record: GarageBuildRecord) => void
+  onExportPdfReport: (buildName?: string) => void
 }) {
   const [bomExpanded, setBomExpanded] = useState<boolean>(false)
+  const [garageExpanded, setGarageExpanded] = useState<boolean>(false)
+  const [garageNameInput, setGarageNameInput] = useState<string>('')
 
   const est = useMemo(
     () =>
@@ -435,6 +465,160 @@ export function DesignRightScorecardPanel({
           )}
         </section>
 
+        <section className="border border-[#222933] bg-[#12161C]">
+          <button
+            type="button"
+            onClick={() => setGarageExpanded((prev) => !prev)}
+            aria-expanded={garageExpanded}
+            className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#171C24] transition-colors"
+          >
+            <div className="flex items-center gap-2">
+              {garageExpanded ? (
+                <ChevronDown className="h-3.5 w-3.5 text-[#38BDF8]" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 text-[#8B949E]" />
+              )}
+              <Archive className="h-3.5 w-3.5 text-[#38BDF8]" />
+              <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
+                SAVED GARAGE (SQLITE)
+              </span>
+            </div>
+            <span className="text-[10px] font-mono tabular-nums text-[#38BDF8]">
+              {garageBuilds.length} SAVED
+            </span>
+          </button>
+
+          <ToggleHint
+            active={garageExpanded}
+            labelPrefix="Garage"
+            hint="Saves 24-part custom builds persistently in SQLite across restarts."
+            className="mx-3 mb-2"
+          />
+
+          {garageExpanded && (
+            <div className="border-t border-[#222933] p-3.5 space-y-3 bg-[#0B0E11]">
+              <ComplexControlCard
+                active={garageStatusMsg !== null}
+                tone="nominal"
+                hint="Stores active 24 parts, cost, specs, and bench status into SQLite."
+              >
+                <div className="flex gap-1.5">
+                  <input
+                    id="garage-save-name"
+                    name="garage_build_name"
+                    type="text"
+                    maxLength={80}
+                    placeholder="Build name (e.g. Ladakh SiC 61)"
+                    value={garageNameInput}
+                    onChange={(e) => setGarageNameInput(e.target.value)}
+                    className="flex-1 min-w-0 border border-[#222933] bg-[#12161C] px-2.5 py-1.5 text-[11px] font-mono text-[#E6EDF3] placeholder:text-[#6E7A88] focus:border-[#38BDF8] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingGarage}
+                    onClick={() => {
+                      const nextName =
+                        garageNameInput.trim() ||
+                        `Custom ${est.costLakhs.toFixed(1)}L Build`
+                      onSaveToGarage(nextName)
+                      setGarageNameInput('')
+                    }}
+                    className="shrink-0 px-2.5 py-1.5 border border-[#38BDF8] bg-[#171C24] hover:bg-[#1E2631] text-[10px] font-mono font-semibold uppercase text-[#38BDF8] flex items-center gap-1 disabled:opacity-60 transition-colors"
+                  >
+                    <Save className="h-3 w-3" />
+                    <span>{savingGarage ? 'SAVING' : 'Save Build'}</span>
+                  </button>
+                </div>
+              </ComplexControlCard>
+
+              {garageStatusMsg !== null && (
+                <div className="border border-[#10B981]/60 bg-[#0E241C] px-2.5 py-1.5 text-[10px] font-mono text-[#10B981]">
+                  {garageStatusMsg}
+                </div>
+              )}
+
+              {garageBuilds.length === 0 ? (
+                <p className="text-[10px] font-mono text-[#8B949E] py-1">
+                  No custom builds saved yet. Enter a name and click Save Build.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {garageBuilds.map((rec) => (
+                    <div
+                      key={rec.build_id}
+                      className="border border-[#222933] bg-[#12161C] p-2.5 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-mono font-semibold text-[#E6EDF3] truncate">
+                            {rec.name}
+                          </div>
+                          <div className="text-[9px] font-mono tabular-nums text-[#8B949E]">
+                            {rec.vehicle_specs.pack_capacity_kwh.toFixed(1)} kWh • ₹
+                            {rec.bom.estimated_cost_inr_lakhs.toFixed(2)} L •{' '}
+                            {rec.bom.total_curb_mass_kg.toFixed(0)} kg
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 text-[9px] font-mono border ${
+                            rec.compatible
+                              ? 'border-[#10B981] text-[#10B981]'
+                              : 'border-[#F59E0B] text-[#F59E0B]'
+                          }`}
+                        >
+                          {rec.test_bench?.overall_status ?? rec.validation_status}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1 text-[9px] font-mono">
+                        <button
+                          type="button"
+                          onClick={() => onLoadFromGarage(rec.build_id)}
+                          title="Load build into Design Studio and live twin"
+                          className="border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] hover:text-[#38BDF8] py-1 px-1 flex items-center justify-center gap-1 text-[#E6EDF3] transition-colors"
+                        >
+                          <Upload className="h-2.5 w-2.5" />
+                          <span>Load</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDuplicateGarageBuild(rec.build_id)}
+                          title="Duplicate saved build in SQLite"
+                          className="border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] hover:text-[#38BDF8] py-1 px-1 flex items-center justify-center gap-1 text-[#E6EDF3] transition-colors"
+                        >
+                          <Copy className="h-2.5 w-2.5" />
+                          <span>Dup</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onExportGarageJson(rec)}
+                          title="Export build specification JSON"
+                          className="border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] hover:text-[#38BDF8] py-1 px-1 flex items-center justify-center gap-1 text-[#E6EDF3] transition-colors"
+                        >
+                          <Download className="h-2.5 w-2.5" />
+                          <span>JSON</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteGarageBuild(rec.build_id)}
+                          title="Delete build from SQLite Garage"
+                          className="border border-[#222933] bg-[#0B0E11] hover:border-[#EF4444] hover:text-[#EF4444] py-1 px-1 flex items-center justify-center gap-1 text-[#8B949E] transition-colors"
+                        >
+                          <Trash2 className="h-2.5 w-2.5" />
+                          <span>Del</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  <ToggleHint
+                    hint="Load restores all 24 parts; Dup clones; JSON downloads; Del removes."
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
         {errorMsg !== null && (
           <div className="border border-[#EF4444] bg-[#12161C] p-3 text-[11px] font-mono text-[#EF4444]">
             {errorMsg}
@@ -485,21 +669,40 @@ export function DesignRightScorecardPanel({
           </button>
         </ComplexControlCard>
 
-        <ComplexControlCard
-          active={testBenchResult !== null}
-          labelPrefix="Bench Test"
-          hint="Runs 4 Indian acceleration, range, heat soak, and clearance physics tests."
-        >
-          <button
-            type="button"
-            disabled={testing}
-            onClick={onRunAutomatedTest}
-            className="w-full flex items-center justify-center gap-2 border border-[#222933] bg-[#12161C] hover:border-[#10B981] hover:text-[#10B981] py-2.5 px-3 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#E6EDF3] disabled:opacity-60 transition-colors"
+        <div className="grid grid-cols-2 gap-2">
+          <ComplexControlCard
+            active={testBenchResult !== null}
+            labelPrefix="Bench Test"
+            hint="Runs 4 Indian acceleration, range, heat soak, and clearance physics tests."
           >
-            <FlaskConical className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
-            <span>{testing ? 'RUNNING 4 INDIAN TESTS...' : 'Run Automated Car Test'}</span>
-          </button>
-        </ComplexControlCard>
+            <button
+              type="button"
+              disabled={testing}
+              onClick={onRunAutomatedTest}
+              className="w-full flex items-center justify-center gap-1.5 border border-[#222933] bg-[#12161C] hover:border-[#10B981] hover:text-[#10B981] py-2 px-2 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#E6EDF3] disabled:opacity-60 transition-colors"
+            >
+              <FlaskConical className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+              <span>{testing ? 'TESTING...' : 'Run Car Test'}</span>
+            </button>
+          </ComplexControlCard>
+
+          <ComplexControlCard
+            active={exportingPdf}
+            tone="nominal"
+            labelPrefix="PDF Report"
+            hint="Exports 2-page PDF certificate with 24-part BOM, thermal curve, and TCO."
+          >
+            <button
+              type="button"
+              disabled={exportingPdf}
+              onClick={() => onExportPdfReport(garageNameInput.trim() || undefined)}
+              className="w-full flex items-center justify-center gap-1.5 border border-[#222933] bg-[#12161C] hover:border-[#38BDF8] hover:text-[#38BDF8] py-2 px-2 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#E6EDF3] disabled:opacity-60 transition-colors"
+            >
+              <FileText className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+              <span>{exportingPdf ? 'BUILDING PDF...' : 'Export PDF Report'}</span>
+            </button>
+          </ComplexControlCard>
+        </div>
 
         <ToggleHint
           labelPrefix="Scorecard"

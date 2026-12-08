@@ -1,14 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { HelpCircle, MonitorPlay, Pause, Play, Radio, Square, Target } from 'lucide-react'
+import { AskVoltTwinDrawer } from './components/AskVoltTwinDrawer'
+import { AutoDemoCaptionBar } from './components/AutoDemoCaptionBar'
 import { CenterViewport } from './components/CenterViewport'
+import { LabMissionsModal } from './components/LabMissionsModal'
+import { useAutoDemo } from './hooks/useAutoDemo'
 import {
   ChargingLeftControlPanel,
   ChargingRightTelemetryPanel,
 } from './components/ChargingPanels'
 import {
+  CompareLeftControlsPanel,
+  CompareRightWorkspacePanel,
+  type CompareSlotSource,
+} from './components/ComparePanels'
+import {
   EconomicsLeftControlsPanel,
   EconomicsRightWorkspacePanel,
 } from './components/EconomicsPanels'
 import { HintsProvider } from './components/HintsProvider'
+import { useHints } from './hooks/hintsContext'
 import {
   DesignLeftBuilderPanel,
   DesignRightScorecardPanel,
@@ -38,13 +49,19 @@ import type {
   ChargingProfilesResponse,
   CustomVehicleParams,
   DesignCatalogResponse,
+  DesignCompareResponse,
   DesignPartCatalogItem,
+  DesignPartId,
+  DesignPartTelemetry,
   DriveMode,
   EnvironmentOptionsResponse,
   EnvironmentPresetId,
   EnvironmentPresetInfo,
   EnvironmentPresetsResponse,
   FaultName,
+  MissionEvaluationState,
+  MissionId,
+  MissionsSnapshotResponse,
   PartId,
   PresetSpec,
   PresetsResponse,
@@ -58,6 +75,196 @@ import type {
   VehiclePresetId,
   WorkbenchTab,
 } from './types/telemetry'
+
+interface ActiveSessionStripProps {
+  csvState: ReturnType<typeof useVoltTwinSocket>['csvState']
+  activeMission: MissionEvaluationState | null
+  autoDemoActive: boolean
+  onToggleReplayPause: () => void
+  onSeekReplay: (idx: number) => void
+  onStopReplay: () => void
+  onSaveCsv: () => void
+  onOpenMissions: () => void
+  onNavigateTab: (tab: WorkbenchTab) => void
+}
+
+function ActiveSessionStrip({
+  csvState,
+  activeMission,
+  autoDemoActive,
+  onToggleReplayPause,
+  onSeekReplay,
+  onStopReplay,
+  onSaveCsv,
+  onOpenMissions,
+  onNavigateTab,
+}: ActiveSessionStripProps) {
+  const { hintsEnabled } = useHints()
+  const showStrip =
+    csvState.recording ||
+    csvState.replaying ||
+    csvState.replayError !== null ||
+    activeMission !== null ||
+    autoDemoActive ||
+    hintsEnabled
+
+  if (!showStrip) return null
+
+  return (
+    <div className="shrink-0 border-b border-[#222933] bg-[#12161C] px-4 py-1.5 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono">
+      <div className="flex flex-wrap items-center gap-3 min-w-0">
+        {autoDemoActive && (
+          <div className="flex items-center gap-2 border border-[#38BDF8] bg-[#10202B] px-2.5 py-0.5 text-[#E6EDF3]">
+            <MonitorPlay className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+            <span className="text-[10px] font-semibold uppercase text-[#38BDF8]">
+              AUTO-DEMO KIOSK ACTIVE
+            </span>
+            <span className="text-[10px] text-[#E6EDF3]/85">
+              Self-narrating 3D tour across fault, thermal risk, repair, and DC charge.
+            </span>
+          </div>
+        )}
+        {csvState.recording && (
+          <div className="flex items-center gap-2 border border-[#F59E0B] bg-[#241B0D] px-2.5 py-0.5 text-[#F59E0B]">
+            <Radio className="h-3 w-3 shrink-0" />
+            <span className="tabular-nums">RECORDING CSV · {csvState.recordedCount} ROWS</span>
+            <span className="text-[10px] text-[#E6EDF3]/80">
+              Logging 20 Hz channels for offline replay.
+            </span>
+            <button
+              type="button"
+              onClick={onSaveCsv}
+              className="border border-[#F59E0B] bg-[#0B0E11] px-2 py-px text-[10px] text-[#F59E0B] hover:bg-[#171C24]"
+            >
+              SAVE NOW
+            </button>
+          </div>
+        )}
+
+        {csvState.replaying && (
+          <div className="flex items-center gap-2.5 border border-[#38BDF8] bg-[#10202B] px-2.5 py-0.5 text-[#E6EDF3]">
+            <span className="text-[10px] uppercase text-[#38BDF8] font-semibold shrink-0">
+              CSV REPLAY
+            </span>
+            <span className="truncate max-w-[180px] text-[10px] text-[#8B949E]">
+              {csvState.replayFilename}
+            </span>
+            <button
+              type="button"
+              onClick={onToggleReplayPause}
+              className="flex items-center gap-1 border border-[#222933] bg-[#0B0E11] px-2 py-px text-[10px] hover:border-[#38BDF8]"
+            >
+              {csvState.replayPaused ? (
+                <>
+                  <Play className="h-3 w-3 text-[#38BDF8]" />
+                  <span>RESUME</span>
+                </>
+              ) : (
+                <>
+                  <Pause className="h-3 w-3 text-[#38BDF8]" />
+                  <span>PAUSE</span>
+                </>
+              )}
+            </button>
+            <label htmlFor="csv-replay-scrub-range" className="sr-only">
+              CSV replay frame scrubber
+            </label>
+            <input
+              id="csv-replay-scrub-range"
+              type="range"
+              min={0}
+              max={Math.max(csvState.replayTotal - 1, 0)}
+              value={csvState.replayIndex}
+              onChange={(e) => onSeekReplay(Number(e.target.value))}
+              className="w-28 accent-[#38BDF8]"
+            />
+            <span className="tabular-nums text-[10px] text-[#8B949E]">
+              {csvState.replayIndex + 1}/{csvState.replayTotal} ({csvState.replayDurationS.toFixed(1)}s)
+            </span>
+            <button
+              type="button"
+              onClick={onStopReplay}
+              className="flex items-center gap-1 border border-[#EF4444]/70 bg-[#0B0E11] px-2 py-px text-[10px] text-[#EF4444] hover:bg-[#261215]"
+            >
+              <Square className="h-2.5 w-2.5" />
+              <span>EXIT REPLAY</span>
+            </button>
+          </div>
+        )}
+
+        {csvState.replayError !== null && (
+          <div className="border border-[#EF4444] bg-[#261215] px-2.5 py-0.5 text-[10px] text-[#EF4444]">
+            CSV ERROR: {csvState.replayError}
+          </div>
+        )}
+
+        {activeMission !== null && (
+          <div
+            className="flex items-center gap-2.5 border px-2.5 py-0.5"
+            style={{
+              borderColor:
+                activeMission.status === 'PASSED'
+                  ? '#10B981'
+                  : activeMission.status === 'FAILED'
+                    ? '#EF4444'
+                    : '#38BDF8',
+              backgroundColor: '#0B0E11',
+            }}
+          >
+            <Target className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
+            <span className="text-[#E6EDF3] font-semibold">{activeMission.title}</span>
+            <span
+              className="tabular-nums font-semibold"
+              style={{
+                color:
+                  activeMission.status === 'PASSED'
+                    ? '#10B981'
+                    : activeMission.status === 'FAILED'
+                      ? '#EF4444'
+                      : '#38BDF8',
+              }}
+            >
+              {activeMission.status === 'ACTIVE'
+                ? `${activeMission.remaining_s.toFixed(0)}s LEFT`
+                : activeMission.status === 'PASSED'
+                  ? `PASSED · ${activeMission.score} PTS`
+                  : 'FAILED'}
+            </span>
+            {activeMission.checklist.length > 0 && (
+              <span className="tabular-nums text-[10px] text-[#8B949E]">
+                {activeMission.checklist.filter((c) => c.met).length}/
+                {activeMission.checklist.length} CHECKS
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onOpenMissions}
+              className="border border-[#222933] bg-[#171C24] px-2 py-px text-[10px] text-[#38BDF8] hover:border-[#38BDF8]"
+            >
+              CHECKLIST
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab(activeMission.target_tab)}
+              className="border border-[#222933] bg-[#171C24] px-2 py-px text-[10px] text-[#E6EDF3] hover:border-[#38BDF8]"
+            >
+              TARGET TAB
+            </button>
+          </div>
+        )}
+      </div>
+
+      {hintsEnabled && (
+        <div className="flex items-center gap-2 text-[10px] text-[#38BDF8]">
+          <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            Hints ON: Missions score diagnostic speed; CSV logs drive offline 3D playback.
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
 
 const DEFAULT_API_BASE = 'http://localhost:8000'
 
@@ -79,9 +286,10 @@ export function App() {
   const [regenLevel, setRegenLevel] = useState<RegenLevel>(2)
   const [explodedFactor, setExplodedFactor] = useState<number>(0)
   const [displayMode, setDisplayMode] = useState<ViewportDisplayMode>('thermal')
+  const [roadMotionEnabled, setRoadMotionEnabled] = useState<boolean>(true)
   const [selectedModuleId, setSelectedModuleId] = useState<number | null>(null)
-  const [selectedPartId, setSelectedPartId] = useState<PartId>('battery_pack')
-  const [isolatedPartId, setIsolatedPartId] = useState<PartId | null>(null)
+  const [selectedPartId, setSelectedPartId] = useState<DesignPartId>('battery_pack')
+  const [isolatedPartId, setIsolatedPartId] = useState<DesignPartId | null>(null)
 
   const {
     status,
@@ -91,6 +299,7 @@ export function App() {
     partTempHistory,
     distanceM,
     eventLog,
+    csvState,
     commands,
   } = useVoltTwinSocket(viewportRef, {
     activePartId: selectedPartId,
@@ -148,6 +357,20 @@ export function App() {
   })
   const [tcoResponse, setTcoResponse] = useState<TcoCalculationResponse | null>(null)
   const [tcoLoading, setTcoLoading] = useState<boolean>(false)
+  const [compareSourceA, setCompareSourceA] = useState<CompareSlotSource>('tata_nexon_ev_45')
+  const [compareSourceB, setCompareSourceB] = useState<CompareSlotSource>('maruti_evitara_61')
+  const [compareHomeSharePct, setCompareHomeSharePct] = useState<number>(80)
+  const [compareSolarDiscount, setCompareSolarDiscount] = useState<boolean>(false)
+  const [compareResult, setCompareResult] = useState<DesignCompareResponse | null>(null)
+  const [compareLoading, setCompareLoading] = useState<boolean>(false)
+  const [compareErrorMsg, setCompareErrorMsg] = useState<string | null>(null)
+  const [compareLoadedSlot, setCompareLoadedSlot] = useState<'A' | 'B' | null>(null)
+  const [compareRunNonce, setCompareRunNonce] = useState<number>(0)
+  const [missionsSnapshot, setMissionsSnapshot] = useState<MissionsSnapshotResponse | null>(null)
+  const [missionsModalOpen, setMissionsModalOpen] = useState<boolean>(false)
+  const [missionsLoading, setMissionsLoading] = useState<boolean>(false)
+  const [missionsError, setMissionsError] = useState<string | null>(null)
+  const [assistantOpen, setAssistantOpen] = useState<boolean>(false)
 
   const apiBase = useMemo(() => getApiBase(), [])
 
@@ -349,6 +572,124 @@ export function App() {
     setTcoRequest((prev) => ({ ...prev, ...patch }))
   }, [])
 
+  useEffect(() => {
+    if (activeTab !== 'compare' && compareRunNonce === 0) return
+    const controller = new AbortController()
+    const resolveTarget = (src: CompareSlotSource) => {
+      if (src === 'active_design') {
+        const activeProto = designStudio.prototypes.find(
+          (p) => p.prototype_id === designStudio.activePrototypeId,
+        )
+        return {
+          label: activeProto ? `${activeProto.name} (Design Studio)` : 'Current Design Studio Build',
+          prototype_id: designStudio.activePrototypeId,
+          body_style: designStudio.validation?.proportions.body_style ?? null,
+          selected_parts: designStudio.selectedParts,
+        }
+      }
+      return { prototype_id: src }
+    }
+
+    const executeCompare = async () => {
+      try {
+        const res = await fetch(`${apiBase}/api/design/compare`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            build_a: resolveTarget(compareSourceA),
+            build_b: resolveTarget(compareSourceB),
+            home_charge_share_pct: compareHomeSharePct,
+            solar_hours_discount: compareSolarDiscount,
+          }),
+          signal: controller.signal,
+        })
+        if (!res.ok) {
+          setCompareErrorMsg(`Comparison benchmark failed (HTTP ${res.status})`)
+          return
+        }
+        const data = (await res.json()) as DesignCompareResponse
+        setCompareResult(data)
+        setCompareErrorMsg(null)
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        setCompareErrorMsg('Unable to reach Design Comparison API')
+      } finally {
+        if (!controller.signal.aborted) {
+          setCompareLoading(false)
+        }
+      }
+    }
+
+    void executeCompare()
+    return () => controller.abort()
+  }, [
+    activeTab,
+    apiBase,
+    compareHomeSharePct,
+    compareRunNonce,
+    compareSolarDiscount,
+    compareSourceA,
+    compareSourceB,
+    designStudio.activePrototypeId,
+    designStudio.prototypes,
+    designStudio.selectedParts,
+    designStudio.validation?.proportions.body_style,
+  ])
+
+  const triggerCompareRun = useCallback(() => {
+    setCompareLoading(true)
+    setCompareLoadedSlot(null)
+    setCompareErrorMsg(null)
+    setCompareRunNonce((n) => n + 1)
+  }, [])
+
+  const handleSelectCompareA = useCallback((src: CompareSlotSource) => {
+    setCompareSourceA(src)
+    setCompareLoading(true)
+    setCompareLoadedSlot(null)
+    setCompareErrorMsg(null)
+  }, [])
+
+  const handleSelectCompareB = useCallback((src: CompareSlotSource) => {
+    setCompareSourceB(src)
+    setCompareLoading(true)
+    setCompareLoadedSlot(null)
+    setCompareErrorMsg(null)
+  }, [])
+
+  const handleApplyCompareQuickPair = useCallback(
+    (a: CompareSlotSource, b: CompareSlotSource) => {
+      setCompareSourceA(a)
+      setCompareSourceB(b)
+      setCompareLoading(true)
+      setCompareLoadedSlot(null)
+      setCompareErrorMsg(null)
+    },
+    [],
+  )
+
+  const handleLoadCompareSlotIntoTwin = useCallback(
+    async (slot: 'A' | 'B') => {
+      if (!compareResult) return
+      const target = slot === 'A' ? compareResult.build_a : compareResult.build_b
+      const ok = await designStudio.loadBuildIntoLiveTwin(
+        target.selected_parts,
+        target.prototype_id,
+        target.body_style,
+      )
+      if (ok) {
+        setCompareLoadedSlot(slot)
+      }
+    },
+    [compareResult, designStudio],
+  )
+
+  const handleLoadCompareWinnerIntoTwin = useCallback(async () => {
+    if (!compareResult) return
+    const winSlot: 'A' | 'B' = compareResult.winner === 'B' ? 'B' : 'A'
+    await handleLoadCompareSlotIntoTwin(winSlot)
+  }, [compareResult, handleLoadCompareSlotIntoTwin])
+
   const activePackSpecs = useMemo(() => {
     if (presetId === 'custom') {
       return {
@@ -548,8 +889,108 @@ export function App() {
     viewportRef.current?.selectModule(moduleId)
   }, [])
 
+  const activeMission = useMemo(() => {
+    if (!missionsSnapshot || !missionsSnapshot.active_mission_id) return null
+    return (
+      missionsSnapshot.missions.find(
+        (m) => m.mission_id === missionsSnapshot.active_mission_id,
+      ) ?? null
+    )
+  }, [missionsSnapshot])
+
+  const missionsClearedCount = useMemo(() => {
+    if (!missionsSnapshot) return 0
+    return missionsSnapshot.missions.filter(
+      (m) =>
+        m.status === 'PASSED' || (missionsSnapshot.best_scores[m.mission_id] ?? 0) > 0,
+    ).length
+  }, [missionsSnapshot])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const fetchMissions = async () => {
+      try {
+        const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''
+        const res = await fetch(`${apiBase}/api/missions${qs}`, {
+          signal: controller.signal,
+        })
+        if (res.ok) {
+          const data = (await res.json()) as MissionsSnapshotResponse
+          setMissionsSnapshot(data)
+          setMissionsError(null)
+        }
+      } catch {
+        // Ignore transient offline or abort errors during reconnect
+      }
+    }
+
+    void fetchMissions()
+    const shouldPoll = missionsModalOpen || activeMission?.status === 'ACTIVE'
+    if (!shouldPoll) {
+      return () => controller.abort()
+    }
+    const timer = window.setInterval(() => {
+      void fetchMissions()
+    }, 1000)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [apiBase, sessionId, missionsModalOpen, activeMission?.status])
+
+  const handleStartMission = useCallback(
+    async (missionId: MissionId, targetTab: WorkbenchTab) => {
+      setMissionsLoading(true)
+      setMissionsError(null)
+      try {
+        const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''
+        const res = await fetch(`${apiBase}/api/missions/${missionId}/start${qs}`, {
+          method: 'POST',
+        })
+        if (!res.ok) {
+          setMissionsError(`Failed to start mission (HTTP ${res.status})`)
+          return
+        }
+        const data = (await res.json()) as MissionsSnapshotResponse
+        setMissionsSnapshot(data)
+        setPlaying(true)
+        setActiveTab(targetTab)
+        setMissionsModalOpen(false)
+      } catch {
+        setMissionsError('Unable to reach Lab Missions backend service')
+      } finally {
+        setMissionsLoading(false)
+      }
+    },
+    [apiBase, sessionId],
+  )
+
+  const handleResetMission = useCallback(async () => {
+    setMissionsLoading(true)
+    setMissionsError(null)
+    try {
+      const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''
+      const res = await fetch(`${apiBase}/api/missions/reset${qs}`, { method: 'POST' })
+      if (res.ok) {
+        const data = (await res.json()) as MissionsSnapshotResponse
+        setMissionsSnapshot(data)
+      }
+    } catch {
+      setMissionsError('Unable to reset Lab Mission timer')
+    } finally {
+      setMissionsLoading(false)
+    }
+  }, [apiBase, sessionId])
+
+  const handleUploadCsvReplay = useCallback(
+    (filename: string, csvText: string) => {
+      void commands.loadCsvReplay(filename, csvText)
+    },
+    [commands],
+  )
+
   const handleSelectPart = useCallback(
-    (partId: PartId) => {
+    (partId: DesignPartId) => {
       setSelectedPartId(partId)
       viewportRef.current?.selectPart(partId)
       commands.syncPartHistory(partId)
@@ -563,7 +1004,7 @@ export function App() {
   }, [selectedPartId])
 
   const handleInspectPart = useCallback(
-    (partId: PartId) => {
+    (partId: DesignPartId) => {
       setSelectedPartId(partId)
       viewportRef.current?.selectPart(partId)
       commands.syncPartHistory(partId)
@@ -592,29 +1033,78 @@ export function App() {
     [commands, selectedPartId],
   )
 
-  const liveParts = latestFrame?.parts ?? []
+  const autoDemo = useAutoDemo({
+    viewportRef,
+    setActiveTab,
+    setPlaying,
+    setMode,
+    setSpeedMult: handleSpeedMultChange,
+    setRoute: handleRouteChange,
+    setRegen: handleRegenChange,
+    setExplodedFactor,
+    setDisplayMode,
+    setSelectedPartId,
+    setIsolatedPartId,
+    play: commands.play,
+    setDriveInput: commands.setDriveInput,
+    applyEnvPreset: commands.applyEnvPreset,
+    toggleFault: commands.toggleFault,
+    repairAllParts: commands.repairAllParts,
+    setCharging: commands.setCharging,
+  })
+
+  const liveParts: readonly DesignPartTelemetry[] =
+    latestFrame?.all_parts && latestFrame.all_parts.length > 0
+      ? latestFrame.all_parts
+      : (latestFrame?.parts ?? [])
   const selectedPartTelemetry = liveParts.find((p) => p.part_id === selectedPartId)
 
   return (
     <HintsProvider>
-      <div className="h-screen w-screen overflow-hidden grid grid-rows-[56px_44px_minmax(0,1fr)] bg-[#0B0E11] text-[#E6EDF3]">
-        <TopCommandBar
-        activeTab={activeTab}
-        status={status}
-        playing={playing}
-        speedMultiplier={speedMultiplier}
-        mode={mode}
-        isCharging={latestFrame?.charging.is_charging ?? false}
-        vehicleHealthPct={latestFrame?.vehicle_health_score ?? 100}
-        activeDtcCount={latestFrame?.active_dtc_alerts.length ?? 0}
-        onSelectTab={handleSelectTab}
-        onTogglePlay={handleTogglePlay}
-        onReset={handleReset}
-        onSpeedMultChange={handleSpeedMultChange}
-        onModeChange={handleModeChange}
-      />
+      <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0B0E11] text-[#E6EDF3]">
+        <div className="shrink-0">
+          <TopCommandBar
+            activeTab={activeTab}
+            status={status}
+            playing={playing}
+            speedMultiplier={speedMultiplier}
+            mode={mode}
+            isCharging={latestFrame?.charging.is_charging ?? false}
+            vehicleHealthPct={latestFrame?.vehicle_health_score ?? 100}
+            activeDtcCount={latestFrame?.active_dtc_alerts.length ?? 0}
+            activeMission={activeMission}
+            missionsClearedCount={missionsClearedCount}
+            csvRecording={csvState.recording}
+            csvRecordedCount={csvState.recordedCount}
+            csvReplaying={csvState.replaying}
+            autoDemoActive={autoDemo.active}
+            assistantOpen={assistantOpen}
+            onSelectTab={handleSelectTab}
+            onTogglePlay={handleTogglePlay}
+            onReset={handleReset}
+            onSpeedMultChange={handleSpeedMultChange}
+            onModeChange={handleModeChange}
+            onOpenMissions={() => setMissionsModalOpen(true)}
+            onStartCsvRec={commands.startCsvRecording}
+            onSaveCsv={commands.stopAndDownloadCsv}
+            onUploadCsvFile={handleUploadCsvReplay}
+            onToggleAutoDemo={autoDemo.toggleAutoDemo}
+            onToggleAssistant={() => setAssistantOpen((prev) => !prev)}
+          />
+          <ActiveSessionStrip
+            csvState={csvState}
+            activeMission={activeMission}
+            autoDemoActive={autoDemo.active}
+            onToggleReplayPause={commands.toggleCsvReplayPause}
+            onSeekReplay={commands.seekCsvReplay}
+            onStopReplay={commands.stopCsvReplay}
+            onSaveCsv={commands.stopAndDownloadCsv}
+            onOpenMissions={() => setMissionsModalOpen(true)}
+            onNavigateTab={handleSelectTab}
+          />
+        </div>
 
-      <main className="min-h-0 flex w-full overflow-hidden divide-x divide-[#222933]">
+        <main className="flex-1 min-h-0 flex w-full overflow-hidden divide-x divide-[#222933]">
         {activeTab === 'overview' && (
           <OverviewLeftPanel
             frame={latestFrame}
@@ -680,6 +1170,32 @@ export function App() {
           />
         )}
 
+        {activeTab === 'compare' && (
+          <CompareLeftControlsPanel
+            prototypes={designStudio.prototypes}
+            activePrototypeId={designStudio.activePrototypeId}
+            sourceA={compareSourceA}
+            sourceB={compareSourceB}
+            homeChargeSharePct={compareHomeSharePct}
+            solarDiscount={compareSolarDiscount}
+            comparing={compareLoading}
+            onSelectSourceA={handleSelectCompareA}
+            onSelectSourceB={handleSelectCompareB}
+            onChangeHomeShare={(pct) => {
+              setCompareHomeSharePct(pct)
+              setCompareLoading(true)
+              setCompareLoadedSlot(null)
+            }}
+            onToggleSolarDiscount={() => {
+              setCompareSolarDiscount((prev) => !prev)
+              setCompareLoading(true)
+              setCompareLoadedSlot(null)
+            }}
+            onApplyQuickPair={handleApplyCompareQuickPair}
+            onRunCompare={triggerCompareRun}
+          />
+        )}
+
         {activeTab === 'design' && (
           <DesignLeftBuilderPanel
             categories={designStudio.categories}
@@ -705,18 +1221,28 @@ export function App() {
         )}
 
         <CenterViewport
-          hidden={activeTab === 'economics'}
+          hidden={activeTab === 'economics' || activeTab === 'compare'}
           viewportRef={viewportRef}
           frame={latestFrame}
           mode={mode}
           explodedFactor={explodedFactor}
           displayMode={displayMode}
+          roadMotionEnabled={roadMotionEnabled}
           selectedModuleId={selectedModuleId}
           onExplodedFactorChange={setExplodedFactor}
           onDisplayModeChange={setDisplayMode}
+          onRoadMotionChange={setRoadMotionEnabled}
           onSelectModule={handleSelectModule}
           onSelectPart={handleSelectPart}
           onDriveInput={handleDriveInput}
+          kioskCaption={
+            autoDemo.active ? (
+              <AutoDemoCaptionBar
+                step={autoDemo.currentStep}
+                progressPct={autoDemo.progressPct}
+              />
+            ) : undefined
+          }
           designOverlay={
             activeTab === 'design' ? (
               <DesignViewportOverlay
@@ -746,6 +1272,7 @@ export function App() {
             routes={routes}
             activeRouteId={routeId}
             distanceM={distanceM}
+            highlightRisk={autoDemo.highlightThermalRisk}
             onRouteChange={handleRouteChange}
             onNavigateTab={handleSelectTab}
           />
@@ -777,6 +1304,7 @@ export function App() {
             frame={latestFrame}
             catalog={partsCatalog}
             eventLog={eventLog}
+            highlightRisk={autoDemo.highlightThermalRisk}
             onInspectFailingPart={handleInspectPart}
             onRepairAllParts={() => commands.repairAllParts()}
           />
@@ -799,6 +1327,23 @@ export function App() {
           />
         )}
 
+        {activeTab === 'compare' && (
+          <CompareRightWorkspacePanel
+            result={compareResult}
+            catalogParts={designStudio.parts}
+            comparing={compareLoading}
+            loadingIntoTwin={designStudio.applying}
+            justLoadedSlot={compareLoadedSlot}
+            errorMsg={compareErrorMsg}
+            onLoadSlotIntoTwin={(slot) => {
+              void handleLoadCompareSlotIntoTwin(slot)
+            }}
+            onLoadWinnerIntoTwin={() => {
+              void handleLoadCompareWinnerIntoTwin()
+            }}
+          />
+        )}
+
         {activeTab === 'design' && (
           <DesignRightScorecardPanel
             parts={designStudio.parts}
@@ -809,6 +1354,10 @@ export function App() {
             validating={designStudio.validating}
             applying={designStudio.applying}
             testing={designStudio.testing}
+            garageBuilds={designStudio.garageBuilds}
+            savingGarage={designStudio.savingGarage}
+            exportingPdf={designStudio.exportingPdf}
+            garageStatusMsg={designStudio.garageStatusMsg}
             errorMsg={designStudio.errorMsg}
             appliedStatusMsg={designStudio.appliedStatusMsg}
             onAutoFixMismatch={() => {
@@ -821,17 +1370,63 @@ export function App() {
               void designStudio.runAutomatedTest()
             }}
             onNavigateTab={handleSelectTab}
+            onSaveToGarage={(name) => {
+              void designStudio.saveToGarage(name)
+            }}
+            onLoadFromGarage={(buildId) => {
+              void designStudio.loadFromGarage(buildId)
+            }}
+            onDuplicateGarageBuild={(buildId) => {
+              void designStudio.duplicateGarageBuild(buildId)
+            }}
+            onDeleteGarageBuild={(buildId) => {
+              void designStudio.deleteGarageBuild(buildId)
+            }}
+            onExportGarageJson={(rec) => {
+              designStudio.exportGarageBuildJson(rec)
+            }}
+            onExportPdfReport={(name) => {
+              void designStudio.exportEngineeringPdf(name)
+            }}
           />
         )}
       </main>
+
+        <AskVoltTwinDrawer
+          open={assistantOpen}
+          apiBase={apiBase}
+          sessionId={sessionId}
+          frame={latestFrame}
+          onClose={() => setAssistantOpen(false)}
+        />
+
+        {missionsModalOpen && (
+          <LabMissionsModal
+            snapshot={missionsSnapshot}
+            loading={missionsLoading}
+            errorMsg={missionsError}
+            onStartMission={(missionId, targetTab) => {
+              void handleStartMission(missionId, targetTab)
+            }}
+            onResetMission={() => {
+              void handleResetMission()
+            }}
+            onNavigateTab={handleSelectTab}
+            onClose={() => setMissionsModalOpen(false)}
+          />
+        )}
 
         {activeTab === 'design' &&
           designStudio.showTestModal &&
           designStudio.testBenchResult !== null && (
             <DesignTestReportModal
               result={designStudio.testBenchResult}
+              exportingPdf={designStudio.exportingPdf}
               onClose={designStudio.closeTestModal}
               onExportJson={designStudio.exportBuildJson}
+              onExportPdf={() => {
+                void designStudio.exportEngineeringPdf()
+              }}
             />
           )}
       </div>

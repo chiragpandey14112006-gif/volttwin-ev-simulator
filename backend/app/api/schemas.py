@@ -2,7 +2,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.physics.charging import ChargerId, SupplyType
 from app.physics.environment import EnvironmentPresetId, HvacMode, RoadSurfaceId
-from app.physics.parts_health import PartId, PartStatus, SubsystemGroup
+from app.physics.parts_health import AnyDesignPartId, PartId, PartStatus, SubsystemGroup
 from app.physics.profiles import VehiclePresetId
 
 
@@ -31,6 +31,31 @@ class VehicleHealthResponse(BaseModel):
     subsystem_scores: dict[str, float]
     part_count: int
     timestamp_s: float
+
+
+class DesignPartTelemetrySchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    part_id: AnyDesignPartId
+    name: str
+    subsystem: SubsystemGroup
+    health_pct: float = Field(ge=0.0, le=100.0)
+    temp_c: float
+    stress_pct: float = Field(ge=0.0, le=100.0)
+    wear_rate: float = Field(ge=0.0)
+    status: PartStatus
+    efficiency_pct: float = Field(ge=0.0, le=100.0)
+    active_spec: str
+    dtc_codes: list[str]
+    metrics: dict[str, float]
+
+
+class AllPartsHealthListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vehicle_health_score: float = Field(ge=0.0, le=100.0)
+    total_parts: int
+    parts: list[DesignPartTelemetrySchema]
 
 
 class PartsHealthListResponse(BaseModel):

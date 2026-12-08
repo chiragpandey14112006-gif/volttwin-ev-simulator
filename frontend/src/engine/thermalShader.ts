@@ -135,6 +135,8 @@ void main() {
 const GRID_FRAGMENT_SHADER = `
 uniform vec3 uSurfaceTint;
 uniform float uTintMix;
+uniform float uRoadScrollX;
+uniform float uRoadEnabled;
 
 varying vec3 vWorldPos;
 
@@ -148,26 +150,42 @@ float gridLine(vec2 coord, float spacing, float width) {
 
 void main() {
   float dist = length(vWorldPos.xz);
-  float radialFade = 1.0 - smoothstep(2.8, 9.5, dist);
+  float radialFade = 1.0 - smoothstep(3.2, 10.2, dist);
   if (radialFade <= 0.005) {
     discard;
   }
 
-  float minor = gridLine(vWorldPos.xz, 0.25, 1.0);
-  float major = gridLine(vWorldPos.xz, 1.0, 1.35);
+  vec2 roadCoord = vec2(vWorldPos.x + uRoadScrollX * uRoadEnabled, vWorldPos.z);
+  float minor = gridLine(roadCoord, 0.25, 1.0);
+  float major = gridLine(roadCoord, 1.0, 1.35);
 
   vec3 minorColor = mix(vec3(0.110, 0.137, 0.176), uSurfaceTint * 0.45, uTintMix);
   vec3 majorColor = mix(vec3(0.184, 0.231, 0.294), uSurfaceTint, uTintMix);
   vec3 axisX = vec3(0.220, 0.741, 0.973);
 
-  float centerMask = 1.0 - smoothstep(0.0, 0.025, abs(vWorldPos.z));
+  float absZ = abs(vWorldPos.z);
+  float laneMask = (1.0 - smoothstep(1.36, 1.44, absZ)) * uRoadEnabled;
+  float edgeRail = (1.0 - smoothstep(0.014, 0.036, abs(absZ - 1.36))) * uRoadEnabled;
+  float shoulderRail = (1.0 - smoothstep(0.010, 0.028, abs(absZ - 1.62))) * uRoadEnabled;
+
+  float dashPhase = fract((vWorldPos.x + uRoadScrollX) / 2.2);
+  float dashFill = step(0.45, dashPhase);
+  float centerDash = (1.0 - smoothstep(0.012, 0.032, absZ)) * dashFill * uRoadEnabled;
+  float staticCenter = (1.0 - smoothstep(0.0, 0.025, absZ)) * (1.0 - uRoadEnabled);
+
+  vec3 tarmacTint = mix(vec3(0.067, 0.082, 0.106), uSurfaceTint * 0.22, uTintMix * 0.65);
   vec3 lineColor = mix(minorColor, majorColor, major);
-  lineColor = mix(lineColor, axisX, centerMask * 0.45);
+  lineColor = mix(lineColor, axisX, staticCenter * 0.45);
+  lineColor = mix(lineColor, vec3(0.28, 0.35, 0.44), edgeRail * 0.85);
+  lineColor = mix(lineColor, vec3(0.19, 0.24, 0.31), shoulderRail * 0.65);
+  lineColor = mix(lineColor, mix(vec3(0.32, 0.42, 0.52), axisX, 0.35), centerDash * 0.85);
 
-  float alpha = max(minor * 0.35, major * 0.75) * radialFade;
-  alpha = max(alpha, centerMask * 0.22 * radialFade);
+  float gridAlpha = max(minor * 0.35, major * 0.75);
+  float roadAlpha = max(max(laneMask * 0.28, edgeRail * 0.58), max(shoulderRail * 0.35, centerDash * 0.52));
+  float alpha = max(max(gridAlpha, roadAlpha), staticCenter * 0.22) * radialFade;
 
-  gl_FragColor = vec4(lineColor, alpha);
+  vec3 outColor = mix(lineColor, tarmacTint, laneMask * (1.0 - max(gridAlpha, max(edgeRail, centerDash))) * 0.75);
+  gl_FragColor = vec4(outColor, alpha);
 }
 `
 
@@ -231,6 +249,8 @@ export function createCadGridMaterial(): THREE.ShaderMaterial {
     uniforms: {
       uSurfaceTint: { value: new THREE.Color(0x38bdf8) },
       uTintMix: { value: 0.08 },
+      uRoadScrollX: { value: 0.0 },
+      uRoadEnabled: { value: 1.0 },
     },
   })
 }

@@ -263,12 +263,14 @@ export function FaultLabRightDiagnosticsPanel({
   frame,
   catalog,
   eventLog,
+  highlightRisk = false,
   onInspectFailingPart,
   onRepairAllParts,
 }: {
   frame: TelemetryFrame | null
   catalog: readonly DesignPartCatalogItem[]
   eventLog: readonly EventLogEntry[]
+  highlightRisk?: boolean
   onInspectFailingPart: (partId: PartId) => void
   onRepairAllParts: () => void
 }) {
@@ -291,13 +293,24 @@ export function FaultLabRightDiagnosticsPanel({
 
   return (
     <aside className="w-[340px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-5 space-y-4">
-      <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-[#8B949E]">
-            XGBOOST THERMAL RISK MODEL
-          </span>
+      <section
+        className={`border bg-[#12161C] p-4 flex flex-col gap-3 transition-colors ${
+          highlightRisk ? 'border-[#38BDF8] bg-[#141D26]' : 'border-[#222933]'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[#8B949E] truncate">
+              XGBOOST THERMAL RISK MODEL
+            </span>
+            {highlightRisk && (
+              <span className="shrink-0 border border-[#38BDF8] bg-[#10202B] px-1.5 py-px text-[8px] font-mono font-semibold uppercase text-[#38BDF8]">
+                FOCUS
+              </span>
+            )}
+          </div>
           <span
-            className="border px-2 py-0.5 text-[10px] font-mono font-semibold"
+            className="border px-2 py-0.5 text-[10px] font-mono font-semibold shrink-0"
             style={{ borderColor: riskColor, color: riskColor, backgroundColor: '#0B0E11' }}
           >
             {riskTier}

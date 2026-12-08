@@ -194,6 +194,13 @@ export class ViewportEngine {
   private displayedFaultIntensity = 0.0
   private targetSpeedMps = 0.0
   private displayedSpeedMps = 0.0
+  private roadMotionEnabled = true
+  private roadBlendValue = 1.0
+  private roadScrollDistanceM = 0.0
+  private targetGradePct = 0.0
+  private targetLongitudinalBiasRad = 0.0
+  private displayedChassisPitchRad = 0.0
+  private displayedSquatBiasM = 0.0
   private targetFlowPowerKw = 0.0
   private displayedFlowPowerKw = 0.0
   private targetIsRegen = false
@@ -251,6 +258,7 @@ export class ViewportEngine {
   private calloutCallbacks = new Set<CalloutCoordsCallback>()
 
   private cameraLerpActive = false
+  private autoOrbitEnabled = false
   private cameraTargetPos = CAMERA_PRESETS.iso.position.clone()
   private controlsTargetGoal = CAMERA_PRESETS.iso.target.clone()
 
@@ -480,7 +488,9 @@ export class ViewportEngine {
       }
     }
 
-    for (const part of frame.parts) {
+    const activeParts =
+      frame.all_parts && frame.all_parts.length > 0 ? frame.all_parts : frame.parts
+    for (const part of activeParts) {
       this.partStatuses[part.part_id] = part.status
       this.partStress[part.part_id] = part.stress_pct / 100.0
       this.partSpecs[part.part_id] = part.active_spec
@@ -516,6 +526,12 @@ export class ViewportEngine {
       Math.max(frame.thermal_risk_score, frame.active_faults.length > 0 ? 0.65 : 0.0),
     )
     this.targetSpeedMps = frame.speed_kmh / 3.6
+    this.targetGradePct = Math.min(Math.max(frame.grade_pct, -18.0), 18.0)
+    const netDriveKw =
+      frame.regen_power_kw > 0.1 ? -frame.regen_power_kw : frame.motor_power_kw
+    this.targetLongitudinalBiasRad = frame.charging.is_charging
+      ? 0.0
+      : Math.min(Math.max(netDriveKw * 0.0002, -0.02), 0.02)
 
     if (frame.regen_power_kw > 0.15) {
       this.targetIsRegen = true
@@ -582,6 +598,18 @@ export class ViewportEngine {
     this.cameraTargetPos.copy(pose.position)
     this.controlsTargetGoal.copy(pose.target)
     this.cameraLerpActive = true
+  }
+
+  setAutoOrbit(enabled: boolean): void {
+    this.autoOrbitEnabled = enabled
+    if (this.controls) {
+      this.controls.autoRotateSpeed = 0.9
+      this.controls.autoRotate = enabled && !this.cameraLerpActive
+    }
+  }
+
+  setRoadMotion(enabled: boolean): void {
+    this.roadMotionEnabled = enabled
   }
 
   setXRayOpacity(val: number): void {
@@ -770,9 +798,12 @@ export class ViewportEngine {
         entry.explodedPosition,
         this.targetExplodeFactor,
       )
-      return out.copy(binding.anchorLocal).add(this.tmpLerpVec).sub(entry.baseAssembledPosition)
+      out.copy(binding.anchorLocal).add(this.tmpLerpVec).sub(entry.baseAssembledPosition)
+    } else {
+      out.copy(binding.anchorLocal).add(entry.obj.position).sub(entry.baseAssembledPosition)
     }
-    return out.copy(binding.anchorLocal).add(entry.obj.position).sub(entry.baseAssembledPosition)
+    this.rig.root.updateMatrixWorld()
+    return out.applyMatrix4(this.rig.root.matrixWorld)
   }
 
   private focusCameraOnPart(partId: DesignPartId): void {
@@ -1348,6 +1379,37 @@ export class ViewportEngine {
     this.displayedFaultIntensity +=
       (this.targetFaultIntensity - this.displayedFaultIntensity) * smoothAlpha
     this.displayedSpeedMps += (this.targetSpeedMps - this.displayedSpeedMps) * smoothAlpha
+    this.roadBlendValue += ((this.roadMotionEnabled ? 1.0 : 0.0) - this.roadBlendValue) * smoothAlpha
+    if (this.roadMotionEnabled && !this.targetIsCharging) {
+      this.roadScrollDistanceM = (this.roadScrollDistanceM + this.displayedSpeedMps * dt) % 2200.0
+    }
+    if (this.gridMaterial.uniforms.uRoadScrollX) {
+      this.gridMaterial.uniforms.uRoadScrollX.value = this.roadScrollDistanceM
+    }
+    if (this.gridMaterial.uniforms.uRoadEnabled) {
+      this.gridMaterial.uniforms.uRoadEnabled.value = this.roadBlendValue
+    }
+
+    const pitchAlpha = 1.0 - Math.exp(-6.5 * dt)
+    const slopeRad =
+      this.roadMotionEnabled && !this.targetIsCharging
+        ? Math.atan(this.targetGradePct / 100.0)
+        : 0.0
+    const goalPitchRad =
+      slopeRad + (this.roadMotionEnabled ? this.targetLongitudinalBiasRad : 0.0)
+    this.displayedChassisPitchRad += (goalPitchRad - this.displayedChassisPitchRad) * pitchAlpha
+    this.displayedSquatBiasM +=
+      ((this.roadMotionEnabled ? this.targetLongitudinalBiasRad : 0.0) * 0.7 -
+        this.displayedSquatBiasM) *
+      pitchAlpha
+
+    const halfWheelbaseM = Math.max(this.displayedWheelbaseMm / 2000.0, BASE_AXLE_HALF_X * 0.8)
+    const pitchLiftY = Math.abs(Math.sin(this.displayedChassisPitchRad)) * halfWheelbaseM
+    const speedCompression = this.roadMotionEnabled
+      ? Math.min(this.displayedSpeedMps / 28.0, 1.0) * 0.007
+      : 0.0
+    this.rig.root.rotation.z = this.displayedChassisPitchRad
+    this.rig.root.position.y = Math.max(0.0, pitchLiftY - speedCompression)
     this.displayedFlowPowerKw += (this.targetFlowPowerKw - this.displayedFlowPowerKw) * smoothAlpha
     this.displayedChargingPowerKw +=
       (this.targetChargingPowerKw - this.displayedChargingPowerKw) * smoothAlpha
@@ -1405,7 +1467,9 @@ export class ViewportEngine {
     const strutHooks = this.rig.specHooks.strutDynamicGroups
     for (let i = 0; i < strutHooks.length; i++) {
       const phase = this.simClockS * (12.0 + 8.0 * speedFactor) + i * 1.4
-      strutHooks[i].group.position.y = strutHooks[i].baseY + Math.sin(phase) * suspAmp
+      const axleSign = strutHooks[i].group.rotation.z >= 0 ? 1.0 : -1.0
+      strutHooks[i].group.position.y =
+        strutHooks[i].baseY + Math.sin(phase) * suspAmp + axleSign * this.displayedSquatBiasM
     }
 
     if (this.visualsDirty) {
@@ -1472,6 +1536,8 @@ export class ViewportEngine {
       }
     }
 
+    this.controls.autoRotateSpeed = 0.9
+    this.controls.autoRotate = this.autoOrbitEnabled && !this.cameraLerpActive
     this.controls.update()
     this.emitCalloutPosition()
 
@@ -1494,6 +1560,7 @@ export class ViewportEngine {
   }
 
   dispose(): void {
+    this.autoOrbitEnabled = false
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId)
       this.rafId = null

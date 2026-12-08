@@ -7,6 +7,11 @@ import json
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from app.design.compare import (
+    DesignCompareRequest,
+    DesignCompareResponse,
+    compare_ev_builds,
+)
 from app.design.parts_catalog import DesignPartId, get_catalog_payload
 from app.design.prototypes import (
     BodyProportions,
@@ -224,6 +229,7 @@ def _apply_build_to_simulators(
                     "profile_id": "custom",
                     "custom_overrides": session_overrides,
                     "part_specs": rest_cfg.part_specs,
+                    "design_part_specs": rest_cfg.design_part_specs,
                     "environment": session_env,
                     "charging": session_sim.charging.config.model_copy(),
                     "extra_powertrain_eff_delta": rest_cfg.extra_powertrain_eff_delta,
@@ -457,6 +463,24 @@ def run_design_v2_test_bench(
         prototype_id=proto_id,
         body_style=body_style,
     )
+
+
+@router.post("/api/design/compare", response_model=DesignCompareResponse)
+def run_design_compare(
+    payload: DesignCompareRequest,
+    request: Request,
+) -> DesignCompareResponse:
+    """Compare any two EV builds across identical 4-benchmark physics & TCO suites."""
+    design_state = _get_design_state(request.app)
+    try:
+        return compare_ev_builds(
+            payload,
+            active_parts=dict(design_state.selected_parts),
+            active_prototype_id=design_state.prototype_id,
+            active_body_style=design_state.body_style,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.websocket("/ws/design/v2")

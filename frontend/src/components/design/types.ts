@@ -196,3 +196,25 @@ export interface DesignV2TestBenchResult {
   benchmarks: DesignV2TestMetric[]
   baseline_comparison: DesignV2BaselineComparison
 }
+
+export interface GarageBuildRecord {
+  build_id: string
+  name: string
+  notes: string
+  prototype_id: string | null
+  body_style: VehicleProportions['body_style']
+  selected_parts: Partial<Record<DesignPartId, string>>
+  compatible: boolean
+  validation_status: 'COMPATIBLE' | 'WARNING' | 'INCOMPATIBLE'
+  bom: DesignV2BomSummary
+  vehicle_specs: DesignV2VehicleSpecs
+  proportions: VehicleProportions
+  test_bench: DesignV2TestBenchResult | null
+  created_at: string
+  updated_at: string
+}
+
+export interface GarageListResponse {
+  total_builds: number
+  builds: GarageBuildRecord[]
+}

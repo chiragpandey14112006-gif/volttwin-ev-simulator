@@ -1,4 +1,4 @@
-import { Download, X } from 'lucide-react'
+import { Download, FileText, X } from 'lucide-react'
 import type { BenchmarkStatus, DesignV2TestBenchResult } from './types'
 
 function statusColor(status: BenchmarkStatus): string {
@@ -22,12 +22,16 @@ function formatDelta(val: number, unit: string, lowerIsBetter = false): string {
 
 export function DesignTestReportModal({
   result,
+  exportingPdf = false,
   onClose,
   onExportJson,
+  onExportPdf,
 }: {
   result: DesignV2TestBenchResult
+  exportingPdf?: boolean
   onClose: () => void
   onExportJson: () => void
+  onExportPdf: () => void
 }) {
   const overallColor = statusColor(result.overall_status)
   const cmp = result.baseline_comparison
@@ -149,15 +153,27 @@ export function DesignTestReportModal({
           </section>
         </div>
 
-        <footer className="px-5 py-3.5 border-t border-[#222933] bg-[#0B0E11] flex items-center justify-between gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={onExportJson}
-            className="flex items-center gap-2 border border-[#38BDF8] bg-[#171C24] hover:bg-[#1E2631] px-3.5 py-2 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#38BDF8] transition-colors"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>Export Build JSON</span>
-          </button>
+        <footer className="px-5 py-3.5 border-t border-[#222933] bg-[#0B0E11] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onExportJson}
+              className="flex items-center gap-2 border border-[#38BDF8] bg-[#171C24] hover:bg-[#1E2631] px-3.5 py-2 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#38BDF8] transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Export Build JSON</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={exportingPdf}
+              onClick={onExportPdf}
+              className="flex items-center gap-2 border border-[#10B981] bg-[#0E241C] hover:bg-[#143227] px-3.5 py-2 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#10B981] disabled:opacity-60 transition-colors"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>{exportingPdf ? 'Generating PDF...' : 'Export PDF Engineering Report'}</span>
+            </button>
+          </div>
 
           <button
             type="button"

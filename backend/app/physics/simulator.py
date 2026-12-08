@@ -76,6 +76,7 @@ class SimulationConfig(BaseModel):
     environment: EnvironmentConfig = Field(default_factory=EnvironmentConfig)
     charging: ChargingConfig = Field(default_factory=ChargingConfig)
     part_specs: dict[PartId, str] = Field(default_factory=dict)
+    design_part_specs: dict[str, str] = Field(default_factory=dict)
     part_faults: dict[PartId, bool] = Field(default_factory=dict)
     extra_powertrain_eff_delta: float = Field(default=0.0, ge=-0.15, le=0.15)
     apply_legacy_mass_deltas: bool = True
@@ -134,6 +135,7 @@ class EVSimulator:
         self.charging.config = cfg.charging.model_copy()
 
         self.parts_health = PartsHealthManager(ambient_temp_c=self.environment.ambient_temp_c)
+        self.parts_health.set_design_part_specs(cfg.design_part_specs)
         for pid, spec_id in cfg.part_specs.items():
             self.parts_health.swap_spec(pid, spec_id)
         for pid, enabled in cfg.part_faults.items():
@@ -751,6 +753,7 @@ class EVSimulator:
                 hvac_power_w=hvac_power_w,
             ),
             "parts": self.parts_health.serialize_parts(max_t),
+            "all_parts": self.parts_health.serialize_all_parts(max_t),
             "vehicle_health_score": self.parts_health.compute_vehicle_health_score(),
             "active_dtc_alerts": self.parts_health.collect_active_dtc_alerts(
                 self.battery.faults, max_t

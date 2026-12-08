@@ -765,6 +765,7 @@ def build_simulation_config_from_design(
         custom_overrides=overrides,
         environment=env,
         part_specs=part_specs,
+        design_part_specs=dict(complete_parts),
         extra_powertrain_eff_delta=extra_ctrl_eff_delta,
         apply_legacy_mass_deltas=False,
         design_cooling_mult=design_cooling_mult,

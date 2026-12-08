@@ -14,8 +14,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.websockets import WebSocketState
 from pydantic import ValidationError
 
+from app.api.assistant_routes import router as assistant_router
+from app.api.csv_routes import router as csv_router
 from app.api.design_routes import router as design_v2_router
+from app.api.garage_routes import router as garage_router
+from app.api.mission_routes import router as mission_router
 from app.api.schemas import (
+    AllPartsHealthListResponse,
     ChargingConfigUpdateRequest,
     ChargingProfilesResponse,
     DesignApplyRequest,
@@ -176,6 +181,10 @@ app.add_middleware(
 )
 
 app.include_router(design_v2_router)
+app.include_router(garage_router)
+app.include_router(mission_router)
+app.include_router(csv_router)
+app.include_router(assistant_router)
 
 
 def _build_route_points(
@@ -549,6 +558,22 @@ def get_all_parts_health(
         {
             "vehicle_health_score": sim.parts_health.compute_vehicle_health_score(),
             "parts": sim.parts_health.serialize_parts(sim.battery.max_temp_c),
+        }
+    )
+
+
+@app.get("/api/health/all-parts", response_model=AllPartsHealthListResponse)
+def get_all_24_parts_health(
+    request: Request,
+    session_id: str | None = Query(default=None),
+) -> AllPartsHealthListResponse:
+    sim = _resolve_active_sim(request, session_id)
+    all_parts = sim.parts_health.serialize_all_parts(sim.battery.max_temp_c)
+    return AllPartsHealthListResponse.model_validate(
+        {
+            "vehicle_health_score": sim.parts_health.compute_vehicle_health_score(),
+            "total_parts": len(all_parts),
+            "parts": all_parts,
         }
     )
 

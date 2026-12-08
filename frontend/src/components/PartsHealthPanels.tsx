@@ -1,11 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Cpu, Focus, Layers, Thermometer, Wrench } from 'lucide-react'
-import type {
-  DesignPartCatalogItem,
-  PartId,
-  PartStatus,
-  PartTelemetry,
-  SubsystemGroup,
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  Filter,
+  Focus,
+  Layers,
+  Search,
+  Thermometer,
+  Wrench,
+} from 'lucide-react'
+import {
+  type DesignPartCatalogItem,
+  type DesignPartId,
+  type DesignPartTelemetry,
+  isLegacyPartId,
+  type PartId,
+  type PartStatus,
+  type SubsystemGroup,
 } from '../types/telemetry'
 import { ToggleHint } from './ToggleHint'
 
@@ -17,7 +29,7 @@ interface PartInspectCheck {
 }
 
 interface PartInspectResponse {
-  part_id: PartId
+  part_id: DesignPartId
   name: string
   overall_result: string
   checks: PartInspectCheck[]
@@ -39,6 +51,47 @@ function statusHexColor(status: PartStatus): string {
   return '#38BDF8'
 }
 
+function buildExtendedPartInspect(part: DesignPartTelemetry): PartInspectResponse {
+  const thermalStatus = part.temp_c >= 78 ? 'FAIL' : part.temp_c >= 60 ? 'WARN' : 'PASS'
+  const healthStatus = part.health_pct < 75 ? 'FAIL' : part.health_pct < 90 ? 'WARN' : 'PASS'
+  const stressStatus = part.stress_pct >= 80 ? 'FAIL' : part.stress_pct >= 60 ? 'WARN' : 'PASS'
+  const overall =
+    part.dtc_codes.length > 0 || thermalStatus === 'FAIL' || healthStatus === 'FAIL'
+      ? 'FAIL'
+      : thermalStatus === 'WARN' || healthStatus === 'WARN' || stressStatus === 'WARN'
+        ? 'WARN'
+        : 'PASS'
+  return {
+    part_id: part.part_id,
+    name: part.name,
+    overall_result: overall,
+    checks: [
+      {
+        check: 'Sensor Thermal Operating Window',
+        status: thermalStatus,
+        measured: `${part.temp_c.toFixed(1)} °C`,
+        limit: '< 78.0 °C',
+      },
+      {
+        check: 'Component State-of-Health',
+        status: healthStatus,
+        measured: `${part.health_pct.toFixed(1)}%`,
+        limit: '>= 90.0%',
+      },
+      {
+        check: 'Mechanical / Electrical Load Stress',
+        status: stressStatus,
+        measured: `${Math.round(part.stress_pct)}%`,
+        limit: '< 80%',
+      },
+    ],
+    recommended_action:
+      overall === 'PASS'
+        ? `${part.name} 20 Hz sensor bus operating within nominal OEM limits.`
+        : `Inspect ${part.name} coupling & reduce thermal or electrical load.`,
+  }
+}
+
 export function PartsLeftTreePanel({
   parts,
   selectedPartId,
@@ -48,16 +101,36 @@ export function PartsLeftTreePanel({
   onToggleExplode,
   onToggleIsolate,
 }: {
-  parts: readonly PartTelemetry[]
-  selectedPartId: PartId
+  parts: readonly DesignPartTelemetry[]
+  selectedPartId: DesignPartId
   explodedFactor: number
-  isolatedPartId: PartId | null
-  onSelectPart: (partId: PartId) => void
+  isolatedPartId: DesignPartId | null
+  onSelectPart: (partId: DesignPartId) => void
   onToggleExplode: () => void
   onToggleIsolate: () => void
 }) {
+  const [searchQuery, setSearchQuery] = useState<string>('')
+  const [alertsOnly, setAlertsOnly] = useState<boolean>(false)
   const isExploded = explodedFactor >= 0.5
   const isIsolated = isolatedPartId !== null
+
+  const filteredParts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return parts.filter((part) => {
+      if (alertsOnly && part.status === 'NOMINAL' && part.dtc_codes.length === 0) {
+        return false
+      }
+      if (q.length === 0) return true
+      return (
+        part.name.toLowerCase().includes(q) ||
+        part.part_id.toLowerCase().includes(q) ||
+        part.subsystem.toLowerCase().includes(q) ||
+        part.active_spec.toLowerCase().includes(q)
+      )
+    })
+  }, [parts, searchQuery, alertsOnly])
+
+  const alertCount = parts.filter((p) => p.status !== 'NOMINAL' || p.dtc_codes.length > 0).length
 
   return (
     <aside className="w-[280px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-4 space-y-4">
@@ -109,15 +182,61 @@ export function PartsLeftTreePanel({
           labelPrefix="Isolate"
           hint="Hides surrounding hardware to examine only the currently selected component."
         />
+
+        <div className="pt-2 border-t border-[#222933] flex flex-col gap-2">
+          <div className="relative flex items-center">
+            <label htmlFor="parts-health-search" className="sr-only">
+              Search 24 EV parts
+            </label>
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#8B949E]" />
+            <input
+              id="parts-health-search"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search 24 parts (e.g. ccs2, 12v, gearbox)..."
+              className="w-full border border-[#222933] bg-[#0B0E11] pl-8 pr-2.5 py-1.5 text-[11px] font-mono text-[#E6EDF3] placeholder:text-[#8B949E]/70 focus:border-[#38BDF8] focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setAlertsOnly((prev) => !prev)}
+            className={`flex items-center justify-between border px-2.5 py-1.5 text-[10px] font-mono uppercase transition-colors ${
+              alertsOnly
+                ? 'border-[#F59E0B] bg-[#171C24] text-[#F59E0B]'
+                : 'border-[#222933] bg-[#0B0E11] text-[#8B949E] hover:text-[#E6EDF3]'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <Filter className="h-3 w-3 shrink-0" />
+              <span>{alertsOnly ? 'SHOWING ALERTS ONLY' : 'FILTER NON-NOMINAL PARTS'}</span>
+            </span>
+            <span className="tabular-nums">{alertCount}</span>
+          </button>
+
+          <ToggleHint
+            active={alertsOnly}
+            labelPrefix="Alerts Filter"
+            hint="Hides healthy components to spotlight elevated, degraded, or faulted hardware."
+          />
+        </div>
       </section>
 
       <section className="border border-[#222933] bg-[#12161C] divide-y divide-[#222933]">
         {SUBSYSTEM_ORDER.map((group) => {
-          const groupParts = parts.filter((p) => p.subsystem === group)
+          const allGroupParts = parts.filter((p) => p.subsystem === group)
+          const groupParts = filteredParts.filter((p) => p.subsystem === group)
+          if (groupParts.length === 0) return null
           return (
             <div key={group} className="flex flex-col">
-              <div className="bg-[#171C24] px-3 py-1.5 text-[9px] font-mono uppercase tracking-widest text-[#8B949E]">
-                {group}
+              <div className="bg-[#171C24] px-3 py-1.5 flex items-center justify-between text-[9px] font-mono uppercase tracking-widest text-[#8B949E]">
+                <span>{group}</span>
+                <span className="tabular-nums text-[#8B949E]">
+                  {groupParts.length === allGroupParts.length
+                    ? `${groupParts.length}`
+                    : `${groupParts.length}/${allGroupParts.length}`}
+                </span>
               </div>
               <div className="divide-y divide-[#171C24]">
                 {groupParts.map((part) => {
@@ -129,7 +248,7 @@ export function PartsLeftTreePanel({
                       key={part.part_id}
                       type="button"
                       onClick={() => onSelectPart(part.part_id)}
-                      className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-colors ${
+                      className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors ${
                         isSelected
                           ? 'bg-[#171C24] border-l-2 border-[#38BDF8]'
                           : 'hover:bg-[#171C24] border-l-2 border-transparent'
@@ -146,6 +265,9 @@ export function PartsLeftTreePanel({
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {partIsolated && <Focus className="h-3 w-3 text-[#38BDF8]" />}
+                        <span className="text-[10px] font-mono tabular-nums text-[#8B949E]">
+                          {part.temp_c.toFixed(0)}°
+                        </span>
                         <span
                           className="text-[11px] font-mono tabular-nums font-semibold"
                           style={{ color: dotColor }}
@@ -160,6 +282,11 @@ export function PartsLeftTreePanel({
             </div>
           )
         })}
+        {filteredParts.length === 0 && (
+          <div className="p-4 text-center text-[11px] font-mono text-[#8B949E]">
+            NO COMPONENTS MATCH CURRENT FILTER
+          </div>
+        )}
       </section>
     </aside>
   )
@@ -256,19 +383,21 @@ export function PartsRightInspectorPanel({
   sessionId,
   onRepairPart,
 }: {
-  part: PartTelemetry | undefined
+  part: DesignPartTelemetry | undefined
   catalog: readonly DesignPartCatalogItem[]
   tempHistory: readonly number[]
   apiBase: string
   sessionId: string | null
   onRepairPart: (partId: PartId) => void
 }) {
-  const [inspectLoadingPartId, setInspectLoadingPartId] = useState<PartId | null>(null)
-  const [inspectErrorByPart, setInspectErrorByPart] = useState<Partial<Record<PartId, string | null>>>({})
-  const [inspectResultByPart, setInspectResultByPart] = useState<
-    Partial<Record<PartId, PartInspectResponse>>
+  const [inspectLoadingPartId, setInspectLoadingPartId] = useState<DesignPartId | null>(null)
+  const [inspectErrorByPart, setInspectErrorByPart] = useState<
+    Partial<Record<DesignPartId, string | null>>
   >({})
-  const [repairedPartId, setRepairedPartId] = useState<PartId | null>(null)
+  const [inspectResultByPart, setInspectResultByPart] = useState<
+    Partial<Record<DesignPartId, PartInspectResponse>>
+  >({})
+  const [repairedPartId, setRepairedPartId] = useState<DesignPartId | null>(null)
   const inspectAbortRef = useRef<AbortController | null>(null)
   const activePartId = part?.part_id ?? null
 
@@ -307,6 +436,12 @@ export function PartsRightInspectorPanel({
 
   const runSelfTest = async () => {
     const targetPartId = part.part_id
+    if (!isLegacyPartId(targetPartId)) {
+      const localResult = buildExtendedPartInspect(part)
+      setInspectErrorByPart((prev) => ({ ...prev, [targetPartId]: null }))
+      setInspectResultByPart((prev) => ({ ...prev, [targetPartId]: localResult }))
+      return
+    }
     inspectAbortRef.current?.abort()
     const controller = new AbortController()
     inspectAbortRef.current = controller
@@ -508,14 +643,17 @@ export function PartsRightInspectorPanel({
 
           <button
             type="button"
+            disabled={!isLegacyPartId(part.part_id)}
             onClick={() => {
-              setRepairedPartId(part.part_id)
-              onRepairPart(part.part_id)
+              if (isLegacyPartId(part.part_id)) {
+                setRepairedPartId(part.part_id)
+                onRepairPart(part.part_id)
+              }
             }}
-            className="flex items-center justify-center gap-1.5 border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] px-2.5 py-2 text-[10px] font-mono uppercase text-[#E6EDF3] transition-colors"
+            className="flex items-center justify-center gap-1.5 border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] px-2.5 py-2 text-[10px] font-mono uppercase text-[#E6EDF3] disabled:opacity-45 disabled:hover:border-[#222933] transition-colors"
           >
             <Wrench className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
-            <span>REPAIR PART</span>
+            <span>{isLegacyPartId(part.part_id) ? 'REPAIR PART' : 'COUPLED SENSOR'}</span>
           </button>
         </div>
 

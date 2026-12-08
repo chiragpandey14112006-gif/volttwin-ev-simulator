@@ -611,6 +611,7 @@ export function OverviewRightPanel({
   routes,
   activeRouteId,
   distanceM,
+  highlightRisk = false,
   onRouteChange,
   onNavigateTab,
 }: {
@@ -618,6 +619,7 @@ export function OverviewRightPanel({
   routes: readonly RouteSpec[]
   activeRouteId: RouteId
   distanceM: number
+  highlightRisk?: boolean
   onRouteChange: (routeId: RouteId) => void
   onNavigateTab: (tab: WorkbenchTab) => void
 }) {
@@ -801,8 +803,15 @@ export function OverviewRightPanel({
               {vehicleHealth.toFixed(1)}%
             </div>
           </div>
-          <div className="bg-[#171C24] border border-[#222933] p-2.5">
-            <div className="text-[9px] text-[#8B949E]">ML THERMAL RISK</div>
+          <div
+            className={`border p-2.5 transition-colors ${
+              highlightRisk ? 'border-[#38BDF8] bg-[#141D26]' : 'border-[#222933] bg-[#171C24]'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[9px] text-[#8B949E]">
+              <span>ML THERMAL RISK</span>
+              {highlightRisk && <span className="text-[#38BDF8] font-semibold">FOCUS</span>}
+            </div>
             <div className="text-base font-semibold mt-0.5" style={{ color: riskColor }}>
               {riskPct}%
             </div>

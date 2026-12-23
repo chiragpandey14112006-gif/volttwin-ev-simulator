@@ -1202,8 +1202,10 @@ export function App() {
             parts={designStudio.parts}
             prototypes={designStudio.prototypes}
             activePrototypeId={designStudio.activePrototypeId}
+            bodyStyle={designStudio.bodyStyle}
             selectedParts={designStudio.selectedParts}
-            expandedCategory={designStudio.expandedCategory}
+            expandedCategories={designStudio.expandedCategories}
+            focusedCategory={designStudio.focusedCategory}
             selectedPartId={designStudio.selectedPartId}
             simpleMode={designStudio.simpleMode}
             validation={designStudio.validation}
@@ -1212,10 +1214,25 @@ export function App() {
             onSelectPrototype={(pid) => {
               void designStudio.selectPrototype(pid)
             }}
+            onStartCustomFromScratch={() => {
+              void designStudio.startCustomFromScratch()
+            }}
+            onChangeBodyStyle={(style) => {
+              void designStudio.setCustomBodyStyle(style)
+            }}
+            onFillMissingDefaults={() => {
+              void designStudio.autoFixMismatch()
+            }}
             onToggleCategory={designStudio.toggleCategory}
+            onExpandAllCategories={designStudio.expandAllCategories}
+            onCollapseAllCategories={designStudio.collapseAllCategories}
+            onToggleCategoryFocus={designStudio.toggleCategoryFocus}
             onSelectPart={designStudio.selectPart}
             onSwapOption={(partId, specId) => {
               void designStudio.swapPartOption(partId, specId)
+            }}
+            onRemovePart={(partId) => {
+              void designStudio.removePartOption(partId)
             }}
           />
         )}
@@ -1247,9 +1264,11 @@ export function App() {
             activeTab === 'design' ? (
               <DesignViewportOverlay
                 prototypeLabel={
-                  designStudio.prototypes.find(
-                    (p) => p.prototype_id === designStudio.activePrototypeId,
-                  )?.name ?? 'Custom Starter EV'
+                  designStudio.activePrototypeId === 'custom'
+                    ? 'My Custom EV'
+                    : (designStudio.prototypes.find(
+                        (p) => p.prototype_id === designStudio.activePrototypeId,
+                      )?.name ?? 'Custom Starter EV')
                 }
                 installedCount={
                   designStudio.validation?.bom.installed_parts_count ??

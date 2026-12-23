@@ -54,8 +54,12 @@ def save_garage_build(payload: GarageSaveRequest, request: Request) -> GarageBui
     """Validate and persist an EV 24-part build into SQLite garage."""
     store = _get_garage_store(request.app.state)
     design_state = _get_design_state(request.app)
-    parts = dict(payload.selected_parts) if payload.selected_parts else dict(design_state.selected_parts)
-    proto_id = payload.prototype_id if payload.prototype_id is not None else design_state.prototype_id
+    parts = dict(payload.selected_parts) if "selected_parts" in payload.model_fields_set else dict(design_state.selected_parts)
+    proto_id = None if payload.prototype_id == "custom" else (
+        payload.prototype_id
+        if "prototype_id" in payload.model_fields_set
+        else design_state.prototype_id
+    )
     body_style = payload.body_style if payload.body_style is not None else design_state.body_style
     resolved_req = GarageSaveRequest(
         name=payload.name,
@@ -122,8 +126,12 @@ def export_engineering_pdf_report(
 ) -> Response:
     """Generate a 2-page branded PDF Engineering Test Certificate for the active or custom build."""
     design_state = _get_design_state(request.app)
-    parts = dict(payload.selected_parts) if payload.selected_parts else dict(design_state.selected_parts)
-    proto_id = payload.prototype_id if payload.prototype_id is not None else design_state.prototype_id
+    parts = dict(payload.selected_parts) if "selected_parts" in payload.model_fields_set else dict(design_state.selected_parts)
+    proto_id = None if payload.prototype_id == "custom" else (
+        payload.prototype_id
+        if "prototype_id" in payload.model_fields_set
+        else design_state.prototype_id
+    )
     body_style = payload.body_style if payload.body_style is not None else design_state.body_style
     resolved_req = EngineeringPdfRequest(
         build_name=payload.build_name,

@@ -314,3 +314,54 @@ def test_partial_bom_counting_and_design_ws_commands() -> None:
             assert tb_msg["type"] == "test_bench_result"
             assert tb_msg["test_bench"]["execution_time_ms"] < 1500.0
             assert len(tb_msg["test_bench"]["benchmarks"]) == 4
+
+
+def test_custom_diy_empty_shell_and_body_style_workflow() -> None:
+    with TestClient(app) as client:
+        # 1. Start from completely empty 0/24 custom Mid-Size SUV shell
+        empty_res = client.post(
+            "/api/design/v2/validate",
+            json={
+                "selected_parts": {},
+                "prototype_id": None,
+                "body_style": "midsize_suv",
+            },
+        )
+        assert empty_res.status_code == 200
+        empty_data = empty_res.json()
+        assert empty_data["bom"]["installed_parts_count"] == 0
+        assert empty_data["bom"]["total_parts_count"] == 24
+        assert len(empty_data["bom"]["missing_part_ids"]) == 24
+        assert empty_data["proportions"]["body_style"] == "midsize_suv"
+        assert empty_data["proportions"]["wheelbase_mm"] == 2700
+
+        # 2. Install custom pack + motor and verify incremental count + test bench works for custom build
+        custom_parts = {
+            "battery_pack": "lfp_61",
+            "pmsm_motor": "pmsm_128kw",
+            "traction_inverter": "inverter_sic",
+        }
+        part_res = client.post(
+            "/api/design/v2/validate",
+            json={
+                "selected_parts": custom_parts,
+                "prototype_id": "custom",
+                "body_style": "micro_suv",
+            },
+        )
+        assert part_res.status_code == 200
+        part_data = part_res.json()
+        assert part_data["bom"]["installed_parts_count"] == 3
+        assert part_data["proportions"]["body_style"] == "micro_suv"
+        assert part_data["vehicle_specs"]["pack_capacity_kwh"] == pytest.approx(61.1)
+
+        tb_custom = client.post(
+            "/api/design/v2/test-bench",
+            json={
+                "selected_parts": custom_parts,
+                "prototype_id": None,
+                "body_style": "micro_suv",
+            },
+        )
+        assert tb_custom.status_code == 200
+        assert len(tb_custom.json()["benchmarks"]) == 4

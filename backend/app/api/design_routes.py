@@ -379,11 +379,28 @@ async def load_design_v2_prototype(
     )
 
 
+def _resolve_req_proto_id(
+    payload_proto_id: str | None,
+    state_proto_id: str | None,
+    *,
+    proto_explicit: bool,
+) -> str | None:
+    if payload_proto_id == "custom":
+        return None
+    if proto_explicit:
+        return payload_proto_id
+    return state_proto_id
+
+
 @router.post("/api/design/v2/validate", response_model=DesignValidationResult)
 def validate_design_v2(payload: DesignV2BuildRequest, request: Request) -> DesignValidationResult:
     """Validate a 24-part build, returning BOM counts, warnings, tips, and auto_fix_patch."""
     design_state = _get_design_state(request.app)
-    proto_id = payload.prototype_id if payload.prototype_id is not None else design_state.prototype_id
+    proto_id = _resolve_req_proto_id(
+        payload.prototype_id,
+        design_state.prototype_id,
+        proto_explicit="prototype_id" in payload.model_fields_set,
+    )
     body_style = payload.body_style if payload.body_style is not None else design_state.body_style
     return validate_design_build(
         payload.selected_parts,
@@ -398,9 +415,17 @@ async def apply_design_v2(
 ) -> DesignV2ApplyResponse:
     """Apply a 24-part Design Studio build directly into the live physics simulator."""
     design_state = _get_design_state(request.app)
-    proto_id = payload.prototype_id if payload.prototype_id is not None else design_state.prototype_id
+    proto_id = _resolve_req_proto_id(
+        payload.prototype_id,
+        design_state.prototype_id,
+        proto_explicit="prototype_id" in payload.model_fields_set,
+    )
     body_style = payload.body_style if payload.body_style is not None else design_state.body_style
-    parts_input = payload.selected_parts or dict(design_state.selected_parts)
+    parts_input = (
+        payload.selected_parts
+        if "selected_parts" in payload.model_fields_set
+        else dict(design_state.selected_parts)
+    )
 
     updated_state, validation, rest_sim = _apply_build_to_simulators(
         request.app,
@@ -435,13 +460,17 @@ def run_design_v2_test_bench(
 ) -> TestBenchResult:
     """Run the fast headless 4-benchmark Indian EV test suite and compare against baseline."""
     design_state = _get_design_state(request.app)
-    if payload.prototype_id is not None:
+    proto_explicit = "prototype_id" in payload.model_fields_set
+    if payload.prototype_id == "custom" or (proto_explicit and payload.prototype_id is None):
+        proto = None
+        proto_id = None
+    elif payload.prototype_id is not None:
         proto = get_prototype(payload.prototype_id)
         if proto is None:
             raise HTTPException(
                 status_code=404, detail=f"Unknown prototype_id: {payload.prototype_id}"
             )
-        proto_id: str | None = proto.prototype_id
+        proto_id = proto.prototype_id
     else:
         proto = None
         proto_id = design_state.prototype_id

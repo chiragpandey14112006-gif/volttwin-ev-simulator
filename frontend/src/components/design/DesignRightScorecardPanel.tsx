@@ -195,8 +195,9 @@ export function DesignRightScorecardPanel({
     let powertrainKg = 0
     let chassisBodyKg = 0
     for (const part of parts) {
-      const specId = selectedParts[part.part_id] ?? part.default_spec
-      const opt = part.options.find((o) => o.spec_id === specId) ?? part.options[0]
+      const specId = selectedParts[part.part_id]
+      if (!specId) continue
+      const opt = part.options.find((o) => o.spec_id === specId)
       if (!opt) continue
       if (part.category_id === 'energy_charging') {
         batteryKg += opt.mass_kg

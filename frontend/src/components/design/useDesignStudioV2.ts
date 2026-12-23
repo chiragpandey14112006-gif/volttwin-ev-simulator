@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ViewportEngine } from '../../engine/ViewportEngine'
 import type {
+  BodyStyle,
   DesignCategoryId,
   DesignPartId,
   VehicleProportions,
@@ -20,6 +21,15 @@ import type {
   GarageListResponse,
 } from './types'
 
+const ALL_CATEGORIES: readonly DesignCategoryId[] = [
+  'energy_charging',
+  'powertrain_drive',
+  'power_electronics',
+  'thermal_cabin',
+  'chassis_brakes',
+  'body_safety',
+]
+
 export interface DesignV2LoadResponseExt extends DesignV2StateResponse {
   status: string
   name: string
@@ -37,8 +47,10 @@ export interface UseDesignStudioV2Result {
   parts: readonly DesignV2PartItem[]
   prototypes: readonly DesignV2Prototype[]
   activePrototypeId: string
+  bodyStyle: BodyStyle
   selectedParts: Partial<Record<DesignPartId, string>>
-  expandedCategory: DesignCategoryId | null
+  expandedCategories: ReadonlySet<DesignCategoryId>
+  focusedCategory: DesignCategoryId | null
   selectedPartId: DesignPartId | null
   simpleMode: boolean
   showBodyShell: boolean
@@ -57,9 +69,15 @@ export interface UseDesignStudioV2Result {
   appliedStatusMsg: string | null
   setSimpleMode: (simple: boolean) => void
   toggleCategory: (categoryId: DesignCategoryId) => void
+  expandAllCategories: () => void
+  collapseAllCategories: () => void
+  toggleCategoryFocus: (categoryId: DesignCategoryId) => void
   selectPart: (partId: DesignPartId) => void
   selectPrototype: (prototypeId: string) => Promise<void>
+  startCustomFromScratch: () => Promise<void>
+  setCustomBodyStyle: (style: BodyStyle) => Promise<void>
   swapPartOption: (partId: DesignPartId, specId: string) => Promise<void>
+  removePartOption: (partId: DesignPartId) => Promise<void>
   autoFixMismatch: () => Promise<void>
   applyAndDrive: () => Promise<void>
   loadBuildIntoLiveTwin: (
@@ -100,8 +118,12 @@ export function useDesignStudioV2({
   const [prototypes, setPrototypes] = useState<DesignV2Prototype[]>([])
 
   const [activePrototypeId, setActivePrototypeId] = useState<string>('tata_nexon_ev_45')
+  const [bodyStyle, setBodyStyle] = useState<BodyStyle>('compact_suv')
   const [selectedParts, setSelectedParts] = useState<Partial<Record<DesignPartId, string>>>({})
-  const [expandedCategory, setExpandedCategory] = useState<DesignCategoryId | null>(null)
+  const [expandedCategories, setExpandedCategories] = useState<ReadonlySet<DesignCategoryId>>(
+    () => new Set<DesignCategoryId>(ALL_CATEGORIES),
+  )
+  const [focusedCategory, setFocusedCategory] = useState<DesignCategoryId | null>(null)
   const [selectedPartId, setSelectedPartId] = useState<DesignPartId | null>('battery_pack')
   const [simpleMode, setSimpleMode] = useState<boolean>(true)
   const [showBodyShell, setShowBodyShell] = useState<boolean>(true)
@@ -123,6 +145,7 @@ export function useDesignStudioV2({
 
   const selectedPartsRef = useRef(selectedParts)
   const activePrototypeIdRef = useRef(activePrototypeId)
+  const bodyStyleRef = useRef(bodyStyle)
   const prototypesRef = useRef(prototypes)
   const liveProportionsRef = useRef<VehicleProportions | null>(null)
   const wasInDesignRef = useRef<boolean>(false)
@@ -138,6 +161,10 @@ export function useDesignStudioV2({
   }, [activePrototypeId])
 
   useEffect(() => {
+    bodyStyleRef.current = bodyStyle
+  }, [bodyStyle])
+
+  useEffect(() => {
     prototypesRef.current = prototypes
   }, [prototypes])
 
@@ -147,8 +174,15 @@ export function useDesignStudioV2({
     }
   }, [])
 
+  const toApiProtoId = (protoId: string): string | null =>
+    protoId === 'custom' ? null : protoId
+
   const runValidate = useCallback(
-    async (nextParts: Partial<Record<DesignPartId, string>>, protoId: string) => {
+    async (
+      nextParts: Partial<Record<DesignPartId, string>>,
+      protoId: string,
+      nextStyle: BodyStyle,
+    ) => {
       validateAbortRef.current?.abort()
       const controller = new AbortController()
       validateAbortRef.current = controller
@@ -160,7 +194,8 @@ export function useDesignStudioV2({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             selected_parts: nextParts,
-            prototype_id: protoId,
+            prototype_id: toApiProtoId(protoId),
+            body_style: nextStyle,
           }),
           signal: controller.signal,
         })
@@ -172,6 +207,9 @@ export function useDesignStudioV2({
         const data = (await res.json()) as DesignV2ValidationResult
         if (seq !== validateSeqRef.current) return null
         setValidation(data)
+        if (activeTabIsDesign && data.proportions) {
+          viewportRef.current?.setVehicleProportions(data.proportions)
+        }
         setErrorMsg(null)
         return data
       } catch (err) {
@@ -188,7 +226,7 @@ export function useDesignStudioV2({
         }
       }
     },
-    [apiBase],
+    [activeTabIsDesign, apiBase, viewportRef],
   )
 
   useEffect(() => {
@@ -213,9 +251,8 @@ export function useDesignStudioV2({
         }
         if (stateRes.ok) {
           const stData = (await stateRes.json()) as DesignV2StateResponse
-          if (stData.prototype_id) {
-            setActivePrototypeId(stData.prototype_id)
-          }
+          setActivePrototypeId(stData.prototype_id ?? 'custom')
+          setBodyStyle(stData.validation.proportions.body_style)
           setSelectedParts(stData.selected_parts)
           setValidation(stData.validation)
         }
@@ -243,8 +280,11 @@ export function useDesignStudioV2({
       if (validation?.proportions) {
         vp.setVehicleProportions(validation.proportions)
       }
-      vp.setCategoryFocus(expandedCategory)
+      vp.setCategoryFocus(focusedCategory)
       vp.setPartVisibility('body_shell', showBodyShell)
+      for (const part of parts) {
+        vp.setPartVisibility(part.part_id, selectedParts[part.part_id] !== undefined)
+      }
     } else {
       if (wasInDesignRef.current) {
         wasInDesignRef.current = false
@@ -252,8 +292,19 @@ export function useDesignStudioV2({
       }
       vp.setCategoryFocus(null)
       vp.setPartVisibility('body_shell', true)
+      for (const part of parts) {
+        vp.setPartVisibility(part.part_id, true)
+      }
     }
-  }, [activeTabIsDesign, expandedCategory, showBodyShell, validation?.proportions, viewportRef])
+  }, [
+    activeTabIsDesign,
+    focusedCategory,
+    parts,
+    selectedParts,
+    showBodyShell,
+    validation?.proportions,
+    viewportRef,
+  ])
 
   useEffect(() => {
     const vp = viewportRef.current
@@ -263,15 +314,39 @@ export function useDesignStudioV2({
       setSelectedPartId(partId)
       const owner = parts.find((p) => p.part_id === partId)
       if (owner) {
-        setExpandedCategory(owner.category_id)
-        vp.setCategoryFocus(owner.category_id)
+        setExpandedCategories((prev) => {
+          if (prev.has(owner.category_id)) return prev
+          const next = new Set(prev)
+          next.add(owner.category_id)
+          return next
+        })
       }
     })
   }, [activeTabIsDesign, parts, viewportRef])
 
-  const toggleCategory = useCallback(
+  const toggleCategory = useCallback((categoryId: DesignCategoryId) => {
+    setExpandedCategories((prev) => {
+      const next = new Set(prev)
+      if (next.has(categoryId)) {
+        next.delete(categoryId)
+      } else {
+        next.add(categoryId)
+      }
+      return next
+    })
+  }, [])
+
+  const expandAllCategories = useCallback(() => {
+    setExpandedCategories(new Set<DesignCategoryId>(ALL_CATEGORIES))
+  }, [])
+
+  const collapseAllCategories = useCallback(() => {
+    setExpandedCategories(new Set<DesignCategoryId>())
+  }, [])
+
+  const toggleCategoryFocus = useCallback(
     (categoryId: DesignCategoryId) => {
-      setExpandedCategory((prev) => {
+      setFocusedCategory((prev) => {
         const next = prev === categoryId ? null : categoryId
         viewportRef.current?.setCategoryFocus(next)
         return next
@@ -293,6 +368,11 @@ export function useDesignStudioV2({
       setAppliedStatusMsg(null)
       setErrorMsg(null)
       setTestBenchResult(null)
+      if (prototypeId === 'custom') {
+        setActivePrototypeId('custom')
+        await runValidate(selectedPartsRef.current, 'custom', bodyStyleRef.current)
+        return
+      }
       try {
         const res = await fetch(`${apiBase}/api/design/v2/prototypes/${prototypeId}/load`, {
           method: 'POST',
@@ -304,6 +384,7 @@ export function useDesignStudioV2({
         const data = (await res.json()) as DesignV2LoadResponseExt
         const resolvedProtoId = data.prototype_id ?? prototypeId
         setActivePrototypeId(resolvedProtoId)
+        setBodyStyle(data.proportions.body_style)
         setSelectedParts(data.selected_parts)
         setValidation(data.validation)
         liveProportionsRef.current = data.proportions
@@ -321,7 +402,31 @@ export function useDesignStudioV2({
         setErrorMsg('Unable to connect to prototype loader endpoint')
       }
     },
-    [apiBase, onSyncLiveSimulator, viewportRef],
+    [apiBase, onSyncLiveSimulator, runValidate, viewportRef],
+  )
+
+  const startCustomFromScratch = useCallback(async () => {
+    setAppliedStatusMsg(null)
+    setErrorMsg(null)
+    setTestBenchResult(null)
+    setActivePrototypeId('custom')
+    setExpandedCategories(new Set<DesignCategoryId>(ALL_CATEGORIES))
+    setFocusedCategory(null)
+    setSelectedParts({})
+    viewportRef.current?.setCategoryFocus(null)
+    viewportRef.current?.selectPart(null)
+    await runValidate({}, 'custom', bodyStyleRef.current)
+  }, [runValidate, viewportRef])
+
+  const setCustomBodyStyle = useCallback(
+    async (nextStyle: BodyStyle) => {
+      setAppliedStatusMsg(null)
+      setTestBenchResult(null)
+      setBodyStyle(nextStyle)
+      setActivePrototypeId('custom')
+      await runValidate(selectedPartsRef.current, 'custom', nextStyle)
+    },
+    [runValidate],
   )
 
   const swapPartOption = useCallback(
@@ -334,8 +439,23 @@ export function useDesignStudioV2({
       }
       setSelectedParts(nextParts)
       setSelectedPartId(partId)
+      viewportRef.current?.setPartVisibility(partId, true)
       viewportRef.current?.highlightPartSwap(partId, false)
-      await runValidate(nextParts, activePrototypeIdRef.current)
+      await runValidate(nextParts, activePrototypeIdRef.current, bodyStyleRef.current)
+    },
+    [runValidate, viewportRef],
+  )
+
+  const removePartOption = useCallback(
+    async (partId: DesignPartId) => {
+      setAppliedStatusMsg(null)
+      setTestBenchResult(null)
+      const nextParts: Partial<Record<DesignPartId, string>> = { ...selectedPartsRef.current }
+      delete nextParts[partId]
+      setSelectedParts(nextParts)
+      setActivePrototypeId('custom')
+      viewportRef.current?.setPartVisibility(partId, false)
+      await runValidate(nextParts, 'custom', bodyStyleRef.current)
     },
     [runValidate, viewportRef],
   )
@@ -354,7 +474,7 @@ export function useDesignStudioV2({
     if (firstFixed) {
       viewportRef.current?.highlightPartSwap(firstFixed, false)
     }
-    await runValidate(nextParts, activePrototypeIdRef.current)
+    await runValidate(nextParts, activePrototypeIdRef.current, bodyStyleRef.current)
   }, [runValidate, validation?.auto_fix_patch, viewportRef])
 
   const applyAndDrive = useCallback(async () => {
@@ -367,7 +487,8 @@ export function useDesignStudioV2({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           selected_parts: selectedPartsRef.current,
-          prototype_id: activePrototypeIdRef.current,
+          prototype_id: toApiProtoId(activePrototypeIdRef.current),
+          body_style: bodyStyleRef.current,
         }),
       })
       if (!res.ok) {
@@ -377,6 +498,7 @@ export function useDesignStudioV2({
       const data = (await res.json()) as DesignV2ApplyResponse
       setSelectedParts(data.selected_parts)
       setValidation(data.validation)
+      setBodyStyle(data.proportions.body_style)
       liveProportionsRef.current = data.proportions
       viewportRef.current?.setVehicleProportions(data.proportions)
       const resolvedProtoId = data.prototype_id ?? activePrototypeIdRef.current
@@ -386,11 +508,14 @@ export function useDesignStudioV2({
         Object.entries(proto.selected_parts).some(
           ([k, v]) => data.selected_parts[k as DesignPartId] !== v,
         )
-      const label = proto
-        ? isModified
-          ? `${proto.name} (Modified)`
-          : proto.name
-        : 'Custom Build'
+      const label =
+        activePrototypeIdRef.current === 'custom'
+          ? 'My Custom EV'
+          : proto
+            ? isModified
+              ? `${proto.name} (Modified)`
+              : proto.name
+            : 'Custom Build'
       onSyncLiveSimulator(data.simulator_profile, data.applied_legacy_specs, {
         label,
         claimedRangeKm: data.validation.vehicle_specs.claimed_range_km,
@@ -409,7 +534,7 @@ export function useDesignStudioV2({
     async (
       nextParts: Partial<Record<DesignPartId, string>>,
       prototypeId: string | null,
-      bodyStyle?: VehicleProportions['body_style'],
+      nextStyle?: VehicleProportions['body_style'],
     ): Promise<boolean> => {
       setApplying(true)
       setErrorMsg(null)
@@ -420,8 +545,8 @@ export function useDesignStudioV2({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             selected_parts: nextParts,
-            prototype_id: prototypeId,
-            body_style: bodyStyle ?? null,
+            prototype_id: prototypeId === 'custom' ? null : prototypeId,
+            body_style: nextStyle ?? null,
           }),
         })
         if (!res.ok) {
@@ -429,9 +554,8 @@ export function useDesignStudioV2({
           return false
         }
         const data = (await res.json()) as DesignV2ApplyResponse
-        if (data.prototype_id) {
-          setActivePrototypeId(data.prototype_id)
-        }
+        setActivePrototypeId(data.prototype_id ?? 'custom')
+        setBodyStyle(data.proportions.body_style)
         setSelectedParts(data.selected_parts)
         setValidation(data.validation)
         liveProportionsRef.current = data.proportions
@@ -447,7 +571,7 @@ export function useDesignStudioV2({
           ? isModified
             ? `${proto.name} (Modified)`
             : proto.name
-          : 'Custom Build'
+          : 'My Custom EV'
         onSyncLiveSimulator(data.simulator_profile, data.applied_legacy_specs, {
           label,
           claimedRangeKm: data.validation.vehicle_specs.claimed_range_km,
@@ -475,7 +599,8 @@ export function useDesignStudioV2({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           selected_parts: selectedPartsRef.current,
-          prototype_id: activePrototypeIdRef.current,
+          prototype_id: toApiProtoId(activePrototypeIdRef.current),
+          body_style: bodyStyleRef.current,
         }),
       })
       if (!res.ok) {
@@ -508,6 +633,8 @@ export function useDesignStudioV2({
     const vp = viewportRef.current
     if (!vp) return
     vp.setIsolatedPart(null)
+    setFocusedCategory(null)
+    vp.setCategoryFocus(null)
     vp.setCameraView('iso')
   }, [viewportRef])
 
@@ -525,7 +652,8 @@ export function useDesignStudioV2({
   const exportBuildJson = useCallback(() => {
     const payload = {
       exported_at: new Date().toISOString(),
-      prototype_id: activePrototypeIdRef.current,
+      prototype_id: toApiProtoId(activePrototypeIdRef.current),
+      body_style: bodyStyleRef.current,
       selected_parts: selectedPartsRef.current,
       validation,
       test_bench: testBenchResult,
@@ -538,7 +666,8 @@ export function useDesignStudioV2({
 
   const exportGarageBuildJson = useCallback(
     (record: GarageBuildRecord) => {
-      const slug = record.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'build'
+      const slug =
+        record.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'build'
       triggerBlobDownload(
         new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' }),
         `volttwin-${slug}.json`,
@@ -561,8 +690,8 @@ export function useDesignStudioV2({
           body: JSON.stringify({
             name: trimmed,
             notes,
-            prototype_id: activePrototypeIdRef.current,
-            body_style: validation?.proportions.body_style ?? null,
+            prototype_id: toApiProtoId(activePrototypeIdRef.current),
+            body_style: bodyStyleRef.current,
             selected_parts: selectedPartsRef.current,
             test_bench: testBenchResult,
           }),
@@ -582,7 +711,7 @@ export function useDesignStudioV2({
         setSavingGarage(false)
       }
     },
-    [apiBase, testBenchResult, validation],
+    [apiBase, testBenchResult],
   )
 
   const loadFromGarage = useCallback(
@@ -599,9 +728,8 @@ export function useDesignStudioV2({
           return false
         }
         const data = (await res.json()) as DesignV2ApplyResponse
-        if (data.prototype_id) {
-          setActivePrototypeId(data.prototype_id)
-        }
+        setActivePrototypeId(data.prototype_id ?? 'custom')
+        setBodyStyle(data.proportions.body_style)
         setSelectedParts(data.selected_parts)
         setValidation(data.validation)
         liveProportionsRef.current = data.proportions
@@ -680,14 +808,14 @@ export function useDesignStudioV2({
       setErrorMsg(null)
       try {
         const proto = prototypesRef.current.find((p) => p.prototype_id === activePrototypeIdRef.current)
-        const resolvedName = buildName?.trim() || proto?.name || 'Custom EV Build'
+        const resolvedName = buildName?.trim() || proto?.name || 'My Custom EV Build'
         const res = await fetch(`${apiBase}/api/reports/pdf`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             build_name: resolvedName,
-            prototype_id: activePrototypeIdRef.current,
-            body_style: validation?.proportions.body_style ?? null,
+            prototype_id: toApiProtoId(activePrototypeIdRef.current),
+            body_style: bodyStyleRef.current,
             selected_parts: selectedPartsRef.current,
           }),
         })
@@ -696,7 +824,8 @@ export function useDesignStudioV2({
           return
         }
         const pdfBlob = await res.blob()
-        const slug = resolvedName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'build'
+        const slug =
+          resolvedName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'build'
         triggerBlobDownload(pdfBlob, `VoltTwin_Engineering_Certificate_${slug}.pdf`)
         setGarageStatusMsg('Exported 2-page Engineering Certificate PDF')
       } catch {
@@ -705,7 +834,7 @@ export function useDesignStudioV2({
         setExportingPdf(false)
       }
     },
-    [apiBase, triggerBlobDownload, validation],
+    [apiBase, triggerBlobDownload],
   )
 
   return useMemo(
@@ -714,8 +843,10 @@ export function useDesignStudioV2({
       parts,
       prototypes,
       activePrototypeId,
+      bodyStyle,
       selectedParts,
-      expandedCategory,
+      expandedCategories,
+      focusedCategory,
       selectedPartId,
       simpleMode,
       showBodyShell,
@@ -734,9 +865,15 @@ export function useDesignStudioV2({
       appliedStatusMsg,
       setSimpleMode,
       toggleCategory,
+      expandAllCategories,
+      collapseAllCategories,
+      toggleCategoryFocus,
       selectPart,
       selectPrototype,
+      startCustomFromScratch,
+      setCustomBodyStyle,
       swapPartOption,
+      removePartOption,
       autoFixMismatch,
       applyAndDrive,
       loadBuildIntoLiveTwin,
@@ -757,8 +894,10 @@ export function useDesignStudioV2({
       parts,
       prototypes,
       activePrototypeId,
+      bodyStyle,
       selectedParts,
-      expandedCategory,
+      expandedCategories,
+      focusedCategory,
       selectedPartId,
       simpleMode,
       showBodyShell,
@@ -776,9 +915,15 @@ export function useDesignStudioV2({
       errorMsg,
       appliedStatusMsg,
       toggleCategory,
+      expandAllCategories,
+      collapseAllCategories,
+      toggleCategoryFocus,
       selectPart,
       selectPrototype,
+      startCustomFromScratch,
+      setCustomBodyStyle,
       swapPartOption,
+      removePartOption,
       autoFixMismatch,
       applyAndDrive,
       loadBuildIntoLiveTwin,

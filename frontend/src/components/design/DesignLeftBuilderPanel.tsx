@@ -1,4 +1,15 @@
-import { ChevronDown, ChevronRight, Layers, Wrench } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import {
+  ChevronDown,
+  ChevronRight,
+  Eraser,
+  Eye,
+  Layers,
+  Search,
+  Sparkles,
+  Trash2,
+  Wrench,
+} from 'lucide-react'
 import { useHints } from '../../hooks/hintsContext'
 import type { BodyStyle, DesignCategoryId, DesignPartId } from '../../types/telemetry'
 import { SegmentedHintStrip, type SegmentedHintOption, ToggleHint } from '../ToggleHint'
@@ -14,19 +25,11 @@ const MODE_HINT_OPTIONS: readonly SegmentedHintOption[] = [
   { id: 'pro', label: 'Pro Specs', hint: 'Displays mass, INR Lakhs cost, efficiency, voltage range, and ratings.' },
 ]
 
-function formatBodyStyleLabel(bodyStyle: BodyStyle): string {
-  if (bodyStyle === 'micro_suv') return 'Urban Micro-SUV'
-  if (bodyStyle === 'midsize_suv') return 'Mid-Size SUV'
-  return 'Compact SUV'
-}
-
-function formatPrototypeSubtitle(proto: DesignV2Prototype): string {
-  if (proto.prototype_id === 'tata_nexon_ev_45') return '45 kWh | 106 kW | Compact SUV'
-  if (proto.prototype_id === 'tata_punch_ev_40') return '40 kWh | 95 kW | Urban Micro-SUV'
-  if (proto.prototype_id === 'maruti_evitara_49') return '48.8 kWh | 105.8 kW | Mid-Size SUV'
-  if (proto.prototype_id === 'maruti_evitara_61') return '61.1 kWh | 128 kW | Long-Range SUV'
-  return `${proto.pack_capacity_kwh} kWh | ${proto.motor_power_kw} kW | ${formatBodyStyleLabel(proto.proportions.body_style)}`
-}
+const BODY_STYLE_OPTIONS: ReadonlyArray<{ id: BodyStyle; label: string }> = [
+  { id: 'micro_suv', label: 'Micro-SUV' },
+  { id: 'compact_suv', label: 'Compact SUV' },
+  { id: 'midsize_suv', label: 'Mid-Size' },
+]
 
 function formatPrototypeDisplayName(proto: DesignV2Prototype): string {
   if (proto.prototype_id === 'beginner_custom_starter') return 'Custom Starter EV'
@@ -38,44 +41,91 @@ export function DesignLeftBuilderPanel({
   parts,
   prototypes,
   activePrototypeId,
+  bodyStyle,
   selectedParts,
-  expandedCategory,
+  expandedCategories,
+  focusedCategory,
   selectedPartId,
   simpleMode,
   validation,
   loading,
   onToggleMode,
   onSelectPrototype,
+  onStartCustomFromScratch,
+  onChangeBodyStyle,
+  onFillMissingDefaults,
   onToggleCategory,
+  onExpandAllCategories,
+  onCollapseAllCategories,
+  onToggleCategoryFocus,
   onSelectPart,
   onSwapOption,
+  onRemovePart,
 }: {
   categories: readonly DesignV2CategoryMeta[]
   parts: readonly DesignV2PartItem[]
   prototypes: readonly DesignV2Prototype[]
   activePrototypeId: string
+  bodyStyle: BodyStyle
   selectedParts: Partial<Record<DesignPartId, string>>
-  expandedCategory: DesignCategoryId | null
+  expandedCategories: ReadonlySet<DesignCategoryId>
+  focusedCategory: DesignCategoryId | null
   selectedPartId: DesignPartId | null
   simpleMode: boolean
   validation: DesignV2ValidationResult | null
   loading: boolean
   onToggleMode: (simple: boolean) => void
   onSelectPrototype: (prototypeId: string) => void
+  onStartCustomFromScratch: () => void
+  onChangeBodyStyle: (style: BodyStyle) => void
+  onFillMissingDefaults: () => void
   onToggleCategory: (categoryId: DesignCategoryId) => void
+  onExpandAllCategories: () => void
+  onCollapseAllCategories: () => void
+  onToggleCategoryFocus: (categoryId: DesignCategoryId) => void
   onSelectPart: (partId: DesignPartId) => void
   onSwapOption: (partId: DesignPartId, specId: string) => void
+  onRemovePart: (partId: DesignPartId) => void
 }) {
   const { hintsEnabled } = useHints()
+  const [searchQuery, setSearchQuery] = useState<string>('')
+  const [missingOnly, setMissingOnly] = useState<boolean>(false)
+
   const installedCount = validation?.bom.installed_parts_count ?? Object.keys(selectedParts).length
   const totalCount = validation?.bom.total_parts_count ?? (parts.length || 24)
+  const missingCount = Math.max(0, totalCount - installedCount)
+  const effectiveMissingOnly = missingOnly && missingCount > 0
   const categoryCountsMap = new Map(
     (validation?.bom.category_counts ?? []).map((c) => [c.category_id, c]),
   )
 
+  const normalizedQuery = searchQuery.trim().toLowerCase()
+  const allExpanded =
+    categories.length > 0 && categories.every((c) => expandedCategories.has(c.category_id))
+
+  const visiblePartsByCategory = useMemo(() => {
+    const out = new Map<DesignCategoryId, DesignV2PartItem[]>()
+    for (const cat of categories) {
+      const catParts = parts.filter((p) => {
+        if (p.category_id !== cat.category_id) return false
+        const isInstalled = selectedParts[p.part_id] !== undefined
+        if (effectiveMissingOnly && isInstalled) return false
+        if (normalizedQuery.length === 0) return true
+        return (
+          p.name.toLowerCase().includes(normalizedQuery) ||
+          p.part_id.toLowerCase().includes(normalizedQuery) ||
+          p.category_label.toLowerCase().includes(normalizedQuery) ||
+          p.options.some((o) => o.label.toLowerCase().includes(normalizedQuery))
+        )
+      })
+      out.set(cat.category_id, catParts)
+    }
+    return out
+  }, [categories, effectiveMissingOnly, normalizedQuery, parts, selectedParts])
+
   return (
-    <aside className="w-[280px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-4 space-y-4">
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 flex flex-col gap-3">
+    <aside className="w-[300px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-3.5 space-y-3.5">
+      <section className="border border-[#222933] bg-[#12161C] p-3 flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
             <Wrench className="h-3.5 w-3.5 text-[#38BDF8]" />
@@ -88,7 +138,7 @@ export function DesignLeftBuilderPanel({
                 : 'border-[#F59E0B] bg-[#0B0E11] text-[#F59E0B]'
             }`}
           >
-            {installedCount} / {totalCount} Active Parts
+            {installedCount} / {totalCount} Active
           </span>
         </div>
 
@@ -123,124 +173,219 @@ export function DesignLeftBuilderPanel({
         />
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between">
+      <section className="border border-[#222933] bg-[#12161C] p-3 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
-            INDIAN EV PROTOTYPES
+            MAKE YOUR OWN EV
           </span>
-          <span className="text-[9px] font-mono text-[#8B949E] uppercase">
-            {prototypes.length} BASELINES
+          <span className="px-1.5 py-px border border-[#222933] bg-[#0B0E11] text-[9px] font-mono uppercase text-[#38BDF8]">
+            {activePrototypeId === 'custom' ? 'CUSTOM DIY' : 'BASELINE'}
           </span>
         </div>
 
-        {loading && prototypes.length === 0 ? (
-          <div className="border border-[#222933] bg-[#0B0E11] p-3 text-[10px] font-mono text-[#8B949E]">
-            Loading Indian EV baselines...
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {prototypes.map((proto) => {
-              const isActive = proto.prototype_id === activePrototypeId
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="design-baseline-select"
+            className="text-[9px] font-mono uppercase tracking-wider text-[#8B949E]"
+          >
+            BASE PLATFORM / PRESET
+          </label>
+          <select
+            id="design-baseline-select"
+            value={activePrototypeId}
+            disabled={loading && prototypes.length === 0}
+            onChange={(e) => onSelectPrototype(e.target.value)}
+            className="w-full border border-[#222933] bg-[#0B0E11] px-2.5 py-1.5 text-[11px] font-mono text-[#E6EDF3] focus:border-[#38BDF8] focus:outline-none"
+          >
+            <option value="custom">My Custom EV (DIY Mode)</option>
+            {prototypes.map((proto) => (
+              <option key={proto.prototype_id} value={proto.prototype_id}>
+                {formatPrototypeDisplayName(proto)} ({proto.pack_capacity_kwh} kWh ·{' '}
+                {proto.proportions.ground_clearance_mm}mm)
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <span className="text-[9px] font-mono uppercase tracking-wider text-[#8B949E]">
+            3D CHASSIS BODY STYLE
+          </span>
+          <div className="grid grid-cols-3 gap-1">
+            {BODY_STYLE_OPTIONS.map((opt) => {
+              const selected = bodyStyle === opt.id
               return (
                 <button
-                  key={proto.prototype_id}
+                  key={opt.id}
                   type="button"
-                  onClick={() => onSelectPrototype(proto.prototype_id)}
-                  className={`w-full text-left border px-3 py-2.5 transition-colors flex flex-col gap-1 ${
-                    isActive
-                      ? 'border-[#38BDF8] bg-[#171C24]'
-                      : 'border-[#222933] bg-[#0B0E11] hover:bg-[#171C24]'
+                  onClick={() => onChangeBodyStyle(opt.id)}
+                  className={`py-1 px-1 border text-[9px] font-mono uppercase transition-colors ${
+                    selected
+                      ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                      : 'border-[#222933] bg-[#0B0E11] text-[#8B949E] hover:text-[#E6EDF3]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-[11px] font-mono font-semibold truncate ${
-                        isActive ? 'text-[#38BDF8]' : 'text-[#E6EDF3]'
-                      }`}
-                    >
-                      {formatPrototypeDisplayName(proto)}
-                    </span>
-                    <span className="text-[9px] font-mono uppercase px-1.5 py-px border border-[#222933] bg-[#12161C] text-[#8B949E] shrink-0">
-                      {proto.proportions.ground_clearance_mm}mm
-                    </span>
-                  </div>
-                  <span className="text-[10px] font-mono tabular-nums text-[#8B949E]">
-                    {formatPrototypeSubtitle(proto)}
-                  </span>
-                  {isActive && (
-                    <ToggleHint
-                      active
-                      labelPrefix="LOADED"
-                      hint="Swaps all 24 parts and resizes the 3D car body."
-                      className="mt-1"
-                    />
-                  )}
+                  {opt.label}
                 </button>
               )
             })}
           </div>
-        )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={onStartCustomFromScratch}
+            className={`flex items-center justify-center gap-1 border px-2 py-1.5 text-[10px] font-mono uppercase transition-colors ${
+              installedCount === 0
+                ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
+                : 'border-[#222933] bg-[#0B0E11] text-[#E6EDF3] hover:border-[#38BDF8]'
+            }`}
+          >
+            <Eraser className="h-3 w-3 shrink-0 text-[#38BDF8]" />
+            <span>Empty Shell (0/24)</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={missingCount === 0}
+            onClick={onFillMissingDefaults}
+            className="flex items-center justify-center gap-1 border border-[#222933] bg-[#0B0E11] hover:border-[#10B981] px-2 py-1.5 text-[10px] font-mono uppercase text-[#10B981] disabled:opacity-45 disabled:hover:border-[#222933] transition-colors"
+          >
+            <Sparkles className="h-3 w-3 shrink-0" />
+            <span>{missingCount > 0 ? `Fill ${missingCount} Left` : 'All 24 Filled'}</span>
+          </button>
+        </div>
+
+        <ToggleHint
+          active={activePrototypeId === 'custom' || installedCount < totalCount}
+          labelPrefix="Custom Builder"
+          hint="Start from an empty 0/24 chassis or customize any part and shape."
+        />
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between">
+      <section className="border border-[#222933] bg-[#12161C] p-3 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
             <Layers className="h-3.5 w-3.5 text-[#38BDF8]" />
-            <span>24 CAR PARTS</span>
+            <span>ALL {totalCount} CAR PARTS</span>
           </div>
-          <span className="text-[9px] font-mono text-[#8B949E] uppercase">
-            6 CATEGORIES
-          </span>
+          <button
+            type="button"
+            onClick={allExpanded ? onCollapseAllCategories : onExpandAllCategories}
+            className="border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] px-1.5 py-0.5 text-[9px] font-mono uppercase text-[#38BDF8]"
+          >
+            {allExpanded ? 'COLLAPSE ALL' : 'SHOW ALL 24'}
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <div className="relative flex items-center">
+            <label htmlFor="design-parts-search" className="sr-only">
+              Search 24 EV design parts
+            </label>
+            <Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[#8B949E]" />
+            <input
+              id="design-parts-search"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search 24 parts (motor, ccs2, battery)..."
+              className="w-full border border-[#222933] bg-[#0B0E11] pl-7 pr-2 py-1 text-[10px] font-mono text-[#E6EDF3] placeholder:text-[#8B949E]/70 focus:border-[#38BDF8] focus:outline-none"
+            />
+          </div>
+
+          {missingCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setMissingOnly((prev) => !prev)}
+              className={`border px-2 py-1 text-[9px] font-mono uppercase text-left flex items-center justify-between transition-colors ${
+                missingOnly
+                  ? 'border-[#F59E0B] bg-[#171C24] text-[#F59E0B]'
+                  : 'border-[#222933] bg-[#0B0E11] text-[#8B949E] hover:text-[#E6EDF3]'
+              }`}
+            >
+              <span>SHOW MISSING SLOTS ONLY</span>
+              <span className="tabular-nums">{missingCount} LEFT</span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-col gap-2">
           {categories.map((cat) => {
-            const isExpanded = expandedCategory === cat.category_id
+            const catParts = visiblePartsByCategory.get(cat.category_id) ?? []
+            if ((normalizedQuery.length > 0 || effectiveMissingOnly) && catParts.length === 0) {
+              return null
+            }
+            const isExpanded =
+              normalizedQuery.length > 0 ||
+              effectiveMissingOnly ||
+              expandedCategories.has(cat.category_id)
             const catCount = categoryCountsMap.get(cat.category_id)
             const catInstalled = catCount?.installed ?? cat.parts_count
             const catTotal = catCount?.total ?? cat.parts_count
-            const catParts = parts.filter((p) => p.category_id === cat.category_id)
+            const isFocused = focusedCategory === cat.category_id
 
             return (
               <div
                 key={cat.category_id}
                 className={`border transition-colors ${
                   isExpanded
-                    ? 'border-[#38BDF8] bg-[#171C24]'
+                    ? 'border-[#222933] bg-[#171C24]'
                     : 'border-[#222933] bg-[#0B0E11]'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => onToggleCategory(cat.category_id)}
-                  aria-expanded={isExpanded}
-                  className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#171C24] transition-colors"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    {isExpanded ? (
-                      <ChevronDown className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
-                    ) : (
-                      <ChevronRight className="h-3.5 w-3.5 text-[#8B949E] shrink-0" />
-                    )}
+                <div className="flex items-stretch border-b border-transparent">
+                  <button
+                    type="button"
+                    onClick={() => onToggleCategory(cat.category_id)}
+                    aria-expanded={isExpanded}
+                    className="flex-1 min-w-0 px-2.5 py-2 flex items-center justify-between gap-1.5 text-left hover:bg-[#171C24] transition-colors"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {isExpanded ? (
+                        <ChevronDown className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5 text-[#8B949E] shrink-0" />
+                      )}
+                      <span
+                        className={`text-[10px] font-mono font-semibold truncate ${
+                          isExpanded ? 'text-[#E6EDF3]' : 'text-[#8B949E]'
+                        }`}
+                      >
+                        {cat.label}
+                      </span>
+                    </div>
                     <span
-                      className={`text-[11px] font-mono font-semibold truncate ${
-                        isExpanded ? 'text-[#38BDF8]' : 'text-[#E6EDF3]'
-                      }`}
+                      className="px-1.5 py-px border border-[#222933] bg-[#0B0E11] text-[9px] font-mono tabular-nums shrink-0"
+                      style={{ color: catInstalled === catTotal ? '#10B981' : '#F59E0B' }}
                     >
-                      {cat.label}
+                      {catInstalled}/{catTotal}
                     </span>
-                  </div>
-                  <span className="px-1.5 py-0.5 border border-[#222933] bg-[#12161C] text-[9px] font-mono tabular-nums text-[#8B949E] shrink-0">
-                    {catInstalled}/{catTotal} parts
-                  </span>
-                </button>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label={`Solo 3D highlight ${cat.label}`}
+                    onClick={() => onToggleCategoryFocus(cat.category_id)}
+                    className={`border-l border-[#222933] px-2 flex items-center justify-center transition-colors ${
+                      isFocused
+                        ? 'bg-[#10202B] text-[#38BDF8]'
+                        : 'bg-[#0B0E11] text-[#8B949E] hover:text-[#38BDF8]'
+                    }`}
+                  >
+                    <Eye className="h-3 w-3" />
+                  </button>
+                </div>
 
                 {isExpanded && (
-                  <div className="border-t border-[#222933] bg-[#0B0E11] p-2.5 flex flex-col gap-2">
+                  <div className="border-t border-[#222933] bg-[#0B0E11] p-2 flex flex-col gap-1.5">
                     {catParts.map((part) => {
-                      const activeSpecId = selectedParts[part.part_id] ?? part.default_spec
-                      const activeOption =
-                        part.options.find((o) => o.spec_id === activeSpecId) ?? part.options[0]
+                      const activeSpecId = selectedParts[part.part_id]
+                      const isInstalled = activeSpecId !== undefined
+                      const activeOption = isInstalled
+                        ? part.options.find((o) => o.spec_id === activeSpecId)
+                        : undefined
                       const isPartOpen = selectedPartId === part.part_id
 
                       return (
@@ -258,15 +403,26 @@ export function DesignLeftBuilderPanel({
                             className="w-full px-2.5 py-2 flex items-start justify-between gap-2 text-left hover:bg-[#171C24] transition-colors"
                           >
                             <div className="min-w-0 flex-1">
-                              <div className="text-[11px] font-mono font-semibold text-[#E6EDF3] truncate">
-                                {part.name}
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: isInstalled ? '#38BDF8' : '#F59E0B' }}
+                                />
+                                <span className="text-[11px] font-mono font-semibold text-[#E6EDF3] truncate">
+                                  {part.name}
+                                </span>
                               </div>
-                              <div className="text-[10px] font-mono text-[#38BDF8] truncate mt-0.5">
-                                {activeOption?.label ?? activeSpecId}
+                              <div
+                                className="text-[10px] font-mono truncate mt-0.5 pl-3"
+                                style={{ color: isInstalled ? '#38BDF8' : '#F59E0B' }}
+                              >
+                                {isInstalled
+                                  ? activeOption?.label ?? activeSpecId
+                                  : 'EMPTY — CLICK TO INSTALL'}
                               </div>
                             </div>
                             <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 border border-[#222933] bg-[#0B0E11] text-[#8B949E] shrink-0">
-                              {isPartOpen ? 'EDIT' : 'SWAP'}
+                              {isPartOpen ? 'EDIT' : isInstalled ? 'SWAP' : 'ADD'}
                             </span>
                           </button>
 
@@ -340,6 +496,17 @@ export function DesignLeftBuilderPanel({
                                   )
                                 })}
                               </div>
+
+                              {isInstalled && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRemovePart(part.part_id)}
+                                  className="w-full flex items-center justify-center gap-1.5 border border-[#EF4444]/60 bg-[#171C24] hover:bg-[#261215] px-2 py-1.5 text-[10px] font-mono uppercase text-[#EF4444] transition-colors"
+                                >
+                                  <Trash2 className="h-3 w-3 shrink-0" />
+                                  <span>Remove Part From 3D Chassis</span>
+                                </button>
+                              )}
 
                               {activeOption && (
                                 <div className="border border-[#222933] bg-[#12161C] px-2.5 py-1.5 text-[10px] leading-snug text-[#8B949E]">

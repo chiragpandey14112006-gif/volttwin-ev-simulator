@@ -164,8 +164,8 @@ export function CompareLeftControlsPanel({
     sourceA === 'tata_punch_ev_40' && sourceB === 'tata_nexon_ev_45'
 
   return (
-    <div className="p-3 space-y-2.5">
-      <section className="cae-panel p-2.5 space-y-2">
+    <div className="p-3.5 space-y-3">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader icon={ArrowLeftRight} title="QUICK MATCHUPS" />
 
         <ComplexControlCard
@@ -217,7 +217,7 @@ export function CompareLeftControlsPanel({
         </ComplexControlCard>
       </section>
 
-      <section className="cae-panel p-2.5 space-y-2.5">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader icon={SlidersHorizontal} title="SELECT BUILDS" />
 
         <label className="space-y-1 block">
@@ -266,11 +266,11 @@ export function CompareLeftControlsPanel({
         />
       </section>
 
-      <section className="cae-panel p-2.5 space-y-2.5">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[9px] cae-status uppercase">
-            <span className="text-[var(--cae-text-secondary)]">HOME AC SHARE</span>
-            <span className="text-[var(--cae-text-primary)] cae-telemetry">
+          <div className="flex items-center justify-between gap-2 text-[9px] cae-status uppercase">
+            <span className="text-[var(--cae-text-secondary)] truncate">HOME AC SHARE</span>
+            <span className="text-[var(--cae-text-primary)] cae-telemetry shrink-0">
               {homeChargeSharePct.toFixed(0)}% / {(100 - homeChargeSharePct).toFixed(0)}%
             </span>
           </div>
@@ -411,172 +411,176 @@ export function CompareRightWorkspacePanel({
   const winnerLoaded = justLoadedSlot === winnerSlot
 
   return (
-    <section className="flex-1 min-w-0 h-full overflow-y-auto bg-[var(--cae-bg-chassis)] p-4 space-y-3.5">
-      <div
-        className="cae-panel px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-        style={{ borderColor: 'rgba(16, 185, 129, 0.5)' }}
-      >
-        <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2 text-[10px] cae-status uppercase flex-wrap">
-            <Award className="h-3.5 w-3.5 text-[#10b981]" />
-            <span className="text-[#10b981] font-semibold">
-              {result.winner === 'TIE'
-                ? 'OVERALL VERDICT :: BALANCED TIE'
-                : `OVERALL WINNER :: BUILD ${result.winner} — ${result.winner_label}`}
-            </span>
-            <span className="text-[var(--cae-text-secondary)] cae-telemetry">
-              ({result.a_wins_count}A vs {result.b_wins_count}B · {result.execution_time_ms.toFixed(0)} ms)
-            </span>
-          </div>
-          <p className="text-[11px] cae-telemetry text-[var(--cae-text-primary)]">
-            {result.winner_reason}
-          </p>
-          {errorMsg && (
-            <p className="text-[10px] cae-telemetry text-[var(--cae-accent-crimson)]">
-              {errorMsg}
+    <section className="flex-1 min-w-0 h-full overflow-y-auto bg-[var(--cae-bg-chassis)]">
+      <div className="max-w-[1440px] mx-auto p-5 space-y-4">
+        <div
+          className="cae-panel px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          style={{ borderColor: 'rgba(16, 185, 129, 0.5)' }}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 text-[10px] cae-status uppercase flex-wrap">
+              <Award className="h-3.5 w-3.5 text-[#10b981] shrink-0" />
+              <span className="text-[#10b981] font-semibold">
+                {result.winner === 'TIE'
+                  ? 'OVERALL VERDICT :: BALANCED TIE'
+                  : `OVERALL WINNER :: BUILD ${result.winner} — ${result.winner_label}`}
+              </span>
+              <span className="text-[var(--cae-text-secondary)] cae-telemetry">
+                ({result.a_wins_count}A vs {result.b_wins_count}B · {result.execution_time_ms.toFixed(0)} ms)
+              </span>
+            </div>
+            <p className="text-[11px] cae-telemetry text-[var(--cae-text-primary)]">
+              {result.winner_reason}
             </p>
+            {errorMsg && (
+              <p className="text-[10px] cae-telemetry text-[var(--cae-accent-crimson)]">
+                {errorMsg}
+              </p>
+            )}
+          </div>
+
+          <div className="shrink-0 w-full sm:w-auto">
+            <ComplexControlCard
+              active={winnerLoaded}
+              tone="emerald"
+              hint="Applies winning 24-part spec directly to live 3D twin and physics simulator."
+            >
+              <button
+                type="button"
+                disabled={loadingIntoTwin}
+                onClick={onLoadWinnerIntoTwin}
+                className="cae-detent h-8 px-3.5 gap-2 text-[10px] cae-status font-semibold uppercase tracking-wider text-[#10b981]"
+                style={{ borderColor: 'rgba(16, 185, 129, 0.55)' }}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {loadingIntoTwin
+                    ? 'SYNCING...'
+                    : winnerLoaded
+                      ? 'WINNER LOADED IN TWIN'
+                      : 'LOAD WINNER INTO TWIN'}
+                </span>
+              </button>
+            </ComplexControlCard>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <CompareBuildSummaryCard
+            build={result.build_a}
+            isWinner={result.winner === 'A'}
+            loadingIntoTwin={loadingIntoTwin}
+            justLoadedSlot={justLoadedSlot}
+            onLoadIntoTwin={onLoadSlotIntoTwin}
+          />
+          <CompareBuildSummaryCard
+            build={result.build_b}
+            isWinner={result.winner === 'B'}
+            loadingIntoTwin={loadingIntoTwin}
+            justLoadedSlot={justLoadedSlot}
+            onLoadIntoTwin={onLoadSlotIntoTwin}
+          />
+        </div>
+
+        <div className="cae-panel p-3.5 space-y-2.5">
+          <CaeSectionHeader
+            title="SIDE-BY-SIDE PHYSICS & COST DELTAS"
+            right={
+              <span className="text-[9px] cae-status text-[var(--cae-text-muted)] shrink-0">
+                B MINUS A NORMALIZED
+              </span>
+            }
+          />
+
+          <div className="overflow-x-auto border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)]">
+            <div className="divide-y divide-[var(--cae-border-subtle)] cae-telemetry">
+              <div className="grid grid-cols-[minmax(130px,1.35fr)_minmax(76px,1fr)_minmax(92px,0.95fr)_minmax(76px,1fr)] gap-2 px-3 py-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-muted)] bg-[var(--cae-bg-surface)]">
+                <span>Metric</span>
+                <span className="text-right">Build A</span>
+                <span className="text-center">Delta (B - A)</span>
+                <span className="text-right">Build B</span>
+              </div>
+              {result.deltas.map((row) => {
+                const aWon = row.winner === 'A'
+                const bWon = row.winner === 'B'
+                return (
+                  <div
+                    key={row.metric_id}
+                    className="grid grid-cols-[minmax(130px,1.35fr)_minmax(76px,1fr)_minmax(92px,0.95fr)_minmax(76px,1fr)] gap-2 px-3 py-2 items-center text-[11px] hover:bg-[var(--cae-bg-hover)] transition-colors"
+                  >
+                    <div className="text-[var(--cae-text-primary)] min-w-0">
+                      <div className="truncate">{row.label}</div>
+                      <div className="text-[8px] cae-status text-[var(--cae-text-muted)] uppercase truncate">
+                        {row.higher_is_better ? 'Higher is better' : 'Lower is better'}
+                      </div>
+                    </div>
+                    <div
+                      className="text-right font-semibold min-w-0 truncate"
+                      style={{ color: aWon ? '#10b981' : 'var(--cae-text-primary)' }}
+                    >
+                      {row.a_display}
+                    </div>
+                    <div className="flex flex-col items-center gap-0.5 min-w-0">
+                      <CaeStatusBadge
+                        label={row.delta_display}
+                        tone={row.winner === 'TIE' ? 'muted' : 'cyan'}
+                      />
+                      <span className="text-[8px] cae-status uppercase text-[var(--cae-text-muted)]">
+                        {row.winner === 'TIE' ? 'TIE' : `${row.winner} ADV`}
+                      </span>
+                    </div>
+                    <div
+                      className="text-right font-semibold min-w-0 truncate"
+                      style={{ color: bWon ? '#10b981' : 'var(--cae-text-primary)' }}
+                    >
+                      {row.b_display}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="cae-panel p-3.5 space-y-2.5">
+          <CaeSectionHeader
+            icon={Cpu}
+            title="24-PART HARDWARE SPEC DIFFERENCES"
+            right={
+              <CaeStatusBadge label={`${diffRows.length} DELTAS`} tone="cyan" />
+            }
+          />
+
+          {diffRows.length === 0 ? (
+            <div className="cae-well px-3 py-2 text-[10px] cae-telemetry text-[var(--cae-text-secondary)]">
+              Both builds currently share identical 24-part hardware specifications.
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)]">
+              <table className="w-full text-left border-collapse cae-telemetry text-[11px]">
+                <thead>
+                  <tr className="border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] text-[9px] cae-status uppercase text-[var(--cae-text-muted)]">
+                    <th className="py-1.5 px-3">Component</th>
+                    <th className="py-1.5 px-3 text-[var(--cae-accent-cyan)]">Build A Spec</th>
+                    <th className="py-1.5 px-3 text-[var(--cae-accent-amber)]">Build B Spec</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--cae-border-subtle)]">
+                  {diffRows.map((d) => (
+                    <tr
+                      key={d.partId}
+                      className="text-[var(--cae-text-primary)] hover:bg-[var(--cae-bg-hover)] transition-colors"
+                    >
+                      <td className="py-1.5 px-3 text-[var(--cae-text-secondary)]">{d.partName}</td>
+                      <td className="py-1.5 px-3">{d.optionA}</td>
+                      <td className="py-1.5 px-3">{d.optionB}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
-
-        <div className="shrink-0 w-full sm:w-auto">
-          <ComplexControlCard
-            active={winnerLoaded}
-            tone="emerald"
-            hint="Applies winning 24-part spec directly to live 3D twin and physics simulator."
-          >
-            <button
-              type="button"
-              disabled={loadingIntoTwin}
-              onClick={onLoadWinnerIntoTwin}
-              className="cae-detent h-8 px-3.5 gap-2 text-[10px] cae-status font-semibold uppercase tracking-wider text-[#10b981]"
-              style={{ borderColor: 'rgba(16, 185, 129, 0.55)' }}
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>
-                {loadingIntoTwin
-                  ? 'SYNCING...'
-                  : winnerLoaded
-                    ? 'WINNER LOADED IN TWIN'
-                    : 'LOAD WINNER INTO TWIN'}
-              </span>
-            </button>
-          </ComplexControlCard>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        <CompareBuildSummaryCard
-          build={result.build_a}
-          isWinner={result.winner === 'A'}
-          loadingIntoTwin={loadingIntoTwin}
-          justLoadedSlot={justLoadedSlot}
-          onLoadIntoTwin={onLoadSlotIntoTwin}
-        />
-        <CompareBuildSummaryCard
-          build={result.build_b}
-          isWinner={result.winner === 'B'}
-          loadingIntoTwin={loadingIntoTwin}
-          justLoadedSlot={justLoadedSlot}
-          onLoadIntoTwin={onLoadSlotIntoTwin}
-        />
-      </div>
-
-      <div className="cae-panel p-3.5 space-y-2.5">
-        <CaeSectionHeader
-          title="SIDE-BY-SIDE PHYSICS & COST DELTAS"
-          right={
-            <span className="text-[9px] cae-status text-[var(--cae-text-muted)]">
-              B MINUS A NORMALIZED
-            </span>
-          }
-        />
-
-        <div className="divide-y divide-[var(--cae-border-subtle)] border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] cae-telemetry">
-          <div className="grid grid-cols-[1.35fr_1fr_0.95fr_1fr] gap-2 px-3 py-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-muted)] bg-[var(--cae-bg-surface)]">
-            <span>Metric</span>
-            <span className="text-right">Build A</span>
-            <span className="text-center">Delta (B - A)</span>
-            <span className="text-right">Build B</span>
-          </div>
-          {result.deltas.map((row) => {
-            const aWon = row.winner === 'A'
-            const bWon = row.winner === 'B'
-            return (
-              <div
-                key={row.metric_id}
-                className="grid grid-cols-[1.35fr_1fr_0.95fr_1fr] gap-2 px-3 py-2 items-center text-[11px] hover:bg-[var(--cae-bg-hover)] transition-colors"
-              >
-                <div className="text-[var(--cae-text-primary)]">
-                  <div>{row.label}</div>
-                  <div className="text-[8px] cae-status text-[var(--cae-text-muted)] uppercase">
-                    {row.higher_is_better ? 'Higher is better' : 'Lower is better'}
-                  </div>
-                </div>
-                <div
-                  className="text-right font-semibold"
-                  style={{ color: aWon ? '#10b981' : 'var(--cae-text-primary)' }}
-                >
-                  {row.a_display}
-                </div>
-                <div className="flex flex-col items-center gap-0.5">
-                  <CaeStatusBadge
-                    label={row.delta_display}
-                    tone={row.winner === 'TIE' ? 'muted' : 'cyan'}
-                  />
-                  <span className="text-[8px] cae-status uppercase text-[var(--cae-text-muted)]">
-                    {row.winner === 'TIE' ? 'TIE' : `${row.winner} ADV`}
-                  </span>
-                </div>
-                <div
-                  className="text-right font-semibold"
-                  style={{ color: bWon ? '#10b981' : 'var(--cae-text-primary)' }}
-                >
-                  {row.b_display}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="cae-panel p-3.5 space-y-2.5">
-        <CaeSectionHeader
-          icon={Cpu}
-          title="24-PART HARDWARE SPEC DIFFERENCES"
-          right={
-            <CaeStatusBadge label={`${diffRows.length} DELTAS`} tone="cyan" />
-          }
-        />
-
-        {diffRows.length === 0 ? (
-          <div className="cae-well px-3 py-2 text-[10px] cae-telemetry text-[var(--cae-text-secondary)]">
-            Both builds currently share identical 24-part hardware specifications.
-          </div>
-        ) : (
-          <div className="overflow-x-auto border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)]">
-            <table className="w-full text-left border-collapse cae-telemetry text-[11px]">
-              <thead>
-                <tr className="border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] text-[9px] cae-status uppercase text-[var(--cae-text-muted)]">
-                  <th className="py-1.5 px-3">Component</th>
-                  <th className="py-1.5 px-3 text-[var(--cae-accent-cyan)]">Build A Spec</th>
-                  <th className="py-1.5 px-3 text-[var(--cae-accent-amber)]">Build B Spec</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--cae-border-subtle)]">
-                {diffRows.map((d) => (
-                  <tr
-                    key={d.partId}
-                    className="text-[var(--cae-text-primary)] hover:bg-[var(--cae-bg-hover)] transition-colors"
-                  >
-                    <td className="py-1.5 px-3 text-[var(--cae-text-secondary)]">{d.partName}</td>
-                    <td className="py-1.5 px-3">{d.optionA}</td>
-                    <td className="py-1.5 px-3">{d.optionB}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </div>
     </section>
   )

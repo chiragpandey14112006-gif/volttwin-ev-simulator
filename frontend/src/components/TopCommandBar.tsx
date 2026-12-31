@@ -57,16 +57,15 @@ const SPEED_MULTIPLIERS: readonly SpeedMultiplier[] = [0.5, 1, 2, 5]
 const WORKBENCH_TABS: ReadonlyArray<{
   id: WorkbenchTab
   label: string
-  fullLabel: string
 }> = [
-  { id: 'overview', label: 'Overview', fullLabel: 'Overview' },
-  { id: 'parts', label: 'Parts', fullLabel: 'Parts & Health' },
-  { id: 'environment', label: 'Env', fullLabel: 'Environment' },
-  { id: 'faults', label: 'Faults', fullLabel: 'Fault Lab' },
-  { id: 'charging', label: 'Charge', fullLabel: 'Charging' },
-  { id: 'economics', label: 'TCO', fullLabel: 'TCO & Aging' },
-  { id: 'compare', label: 'Compare', fullLabel: 'Compare' },
-  { id: 'design', label: 'Design', fullLabel: 'Design Studio' },
+  { id: 'overview', label: 'Overview' },
+  { id: 'parts', label: 'Parts & Health' },
+  { id: 'environment', label: 'Environment' },
+  { id: 'faults', label: 'Fault Lab' },
+  { id: 'charging', label: 'Charging' },
+  { id: 'economics', label: 'TCO & Aging' },
+  { id: 'compare', label: 'Compare' },
+  { id: 'design', label: 'Design Studio' },
 ]
 
 function HeaderHoverHint({ text, alignRight = false }: { text: string; alignRight?: boolean }) {
@@ -75,7 +74,7 @@ function HeaderHoverHint({ text, alignRight = false }: { text: string; alignRigh
   return (
     <div
       role="tooltip"
-      className={`pointer-events-none hidden group-hover:block absolute top-full mt-1 z-50 w-56 whitespace-normal border border-[var(--cae-accent-cyan-border)] border-l-2 border-l-[var(--cae-accent-cyan)] bg-[var(--cae-bg-surface)] px-2.5 py-1.5 text-[10px] leading-snug text-[var(--cae-text-primary)] ${
+      className={`pointer-events-none hidden group-hover:block absolute top-full mt-1.5 z-50 w-56 whitespace-normal border border-[var(--cae-accent-cyan-border)] border-l-2 border-l-[var(--cae-accent-cyan)] bg-[var(--cae-bg-surface)] px-2.5 py-1.5 text-[10px] leading-snug text-[var(--cae-text-primary)] ${
         alignRight ? 'right-0' : 'left-1/2 -translate-x-1/2'
       }`}
     >
@@ -132,70 +131,27 @@ export function TopCommandBar({
         : undefined
 
   return (
-    <header className="h-[var(--cae-topbar-h)] w-full shrink-0 border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-2.5 flex items-center justify-between gap-2 select-none whitespace-nowrap">
-      <div className="flex items-center h-full min-w-0 flex-1 gap-2">
-        <div className="shrink-0 flex items-center gap-2 pr-2 border-r border-[var(--cae-border-hairline)] h-6">
+    <div className="w-full shrink-0 bg-[var(--cae-bg-surface)] select-none whitespace-nowrap">
+      <header className="h-[46px] w-full border-b border-[var(--cae-border-hairline)] px-3 flex items-center justify-between gap-2 xl:gap-3">
+        <div className="shrink-0 flex items-center gap-2 min-w-0">
           <span
             aria-hidden="true"
-            className="h-3 w-1.5 bg-[var(--cae-accent-amber)] shrink-0"
+            className="h-3.5 w-1.5 bg-[var(--cae-accent-amber)] shrink-0"
           />
-          <span className="cae-status text-[11px] font-semibold tracking-[0.14em] uppercase text-[var(--cae-text-primary)]">
+          <span className="cae-status text-xs font-semibold tracking-[0.14em] uppercase text-[var(--cae-text-primary)]">
             VoltTwin
           </span>
         </div>
 
-        <nav
-          aria-label="Primary Workbench Tabs"
-          className="flex items-stretch h-full min-w-0 overflow-x-auto cae-no-scrollbar"
-        >
-          {WORKBENCH_TABS.map((tab) => {
-            const isActive = activeTab === tab.id
-            const tabTone =
-              tab.id === 'faults' && activeDtcCount > 0
-                ? 'crimson'
-                : tab.id === 'charging' && isCharging
-                  ? 'amber'
-                  : 'cyan'
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                title={tab.fullLabel}
-                aria-label={tab.fullLabel}
-                aria-current={isActive ? 'page' : undefined}
-                data-active={isActive ? 'true' : 'false'}
-                data-tone={tabTone}
-                onClick={() => onSelectTab(tab.id)}
-                className="cae-tab px-2 gap-1.5 cae-status text-[10.5px] font-medium tracking-[0.02em]"
-              >
-                <span>{tab.label}</span>
-                {tab.id === 'charging' && isCharging && (
-                  <span className="px-1 py-px text-[8.5px] font-semibold uppercase cae-telemetry bg-[var(--cae-accent-amber)] text-[var(--cae-text-inverse)]">
-                    HV
-                  </span>
-                )}
-                {tab.id === 'faults' && activeDtcCount > 0 && (
-                  <span className="px-1 py-px text-[8.5px] font-semibold cae-telemetry bg-[var(--cae-accent-crimson)] text-[var(--cae-text-inverse)]">
-                    {activeDtcCount}
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </nav>
-      </div>
-
-      <div className="shrink-0 flex items-center gap-1.5 h-full">
-        <div className="flex items-center gap-1.5 pl-2 border-l border-[var(--cae-border-hairline)]">
-          <div className="relative group cae-well flex items-center p-[2px] gap-[2px]">
+        <div className="min-w-0 flex items-center justify-center gap-1.5 xl:gap-2.5">
+          <div className="relative group cae-well flex items-center p-[2px] gap-[2px] shrink-0">
             <button
               type="button"
               onClick={onTogglePlay}
               title={playing ? 'Pause 20 Hz simulation' : 'Resume 20 Hz simulation'}
               data-active="true"
               data-tone={playing ? 'cyan' : 'amber'}
-              className="cae-detent cae-detent-segment h-[26px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider"
+              className="cae-detent cae-detent-segment h-[26px] px-2.5 gap-1 cae-status text-[10px] uppercase tracking-wider"
             >
               {playing ? (
                 <>
@@ -214,14 +170,16 @@ export function TopCommandBar({
               onClick={onReset}
               aria-label="Reset simulation"
               title="Reset battery, trip, and faults"
-              className="cae-detent cae-detent-segment h-[26px] w-[24px] text-[var(--cae-text-secondary)]"
+              className="cae-detent cae-detent-segment h-[26px] w-[26px] text-[var(--cae-text-secondary)]"
             >
               <RotateCcw className="h-3 w-3 shrink-0" />
             </button>
             <HeaderHoverHint text="Pause/resume 20 Hz simulation or reset battery, trip, and faults." />
           </div>
 
-          <div className="relative group cae-well flex items-center p-[2px] gap-[2px]">
+          <span aria-hidden="true" className="h-5 w-px bg-[var(--cae-border-hairline)] shrink-0" />
+
+          <div className="relative group cae-well flex items-center p-[2px] gap-[2px] shrink-0">
             {SPEED_MULTIPLIERS.map((mult) => (
               <button
                 key={mult}
@@ -230,7 +188,7 @@ export function TopCommandBar({
                 title={`Simulation speed ${mult}x`}
                 data-active={speedMultiplier === mult ? 'true' : 'false'}
                 data-tone="cyan"
-                className="cae-detent cae-detent-segment h-[26px] px-1.5 cae-telemetry text-[10px]"
+                className="cae-detent cae-detent-segment h-[26px] px-2 cae-telemetry text-[10px]"
               >
                 {mult}x
               </button>
@@ -238,14 +196,16 @@ export function TopCommandBar({
             <HeaderHoverHint text="Fast-forwards physics clock up to 5x to observe heating faster." />
           </div>
 
-          <div className="relative group cae-well flex items-center p-[2px] gap-[2px]">
+          <span aria-hidden="true" className="h-5 w-px bg-[var(--cae-border-hairline)] shrink-0" />
+
+          <div className="relative group cae-well flex items-center p-[2px] gap-[2px] shrink-0">
             <button
               type="button"
               onClick={() => onModeChange('route')}
               title="Autonomous Route Profile"
               data-active={mode === 'route' ? 'true' : 'false'}
               data-tone="cyan"
-              className="cae-detent cae-detent-segment h-[26px] px-1.5 cae-status text-[10px] uppercase tracking-wider"
+              className="cae-detent cae-detent-segment h-[26px] px-2.5 cae-status text-[10px] uppercase tracking-wider"
             >
               Route
             </button>
@@ -255,9 +215,9 @@ export function TopCommandBar({
               title="Live Drive (W/S pedals)"
               data-active={mode === 'manual' ? 'true' : 'false'}
               data-tone="cyan"
-              className="cae-detent cae-detent-segment h-[26px] px-1.5 cae-status text-[10px] uppercase tracking-wider"
+              className="cae-detent cae-detent-segment h-[26px] px-2.5 cae-status text-[10px] uppercase tracking-wider"
             >
-              Drive
+              Live Drive
             </button>
             <button
               type="button"
@@ -265,7 +225,7 @@ export function TopCommandBar({
               title="HV Charger Plug-In"
               data-active={mode === 'charging' ? 'true' : 'false'}
               data-tone="amber"
-              className="cae-detent cae-detent-segment h-[26px] px-1.5 cae-status text-[10px] uppercase tracking-wider"
+              className="cae-detent cae-detent-segment h-[26px] px-2.5 cae-status text-[10px] uppercase tracking-wider"
             >
               Charge
             </button>
@@ -273,9 +233,9 @@ export function TopCommandBar({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 pl-2 border-l border-[var(--cae-border-hairline)]">
+        <div className="shrink-0 flex items-center gap-1.5 xl:gap-2 min-w-0">
           {onToggleShowcase && (
-            <div className="relative group">
+            <div className="relative group shrink-0">
               <button
                 type="button"
                 data-showcase-reel-toggle="true"
@@ -284,7 +244,7 @@ export function TopCommandBar({
                 data-active={showcaseActive ? 'true' : 'false'}
                 data-tone="amber"
                 onClick={onToggleShowcase}
-                className="cae-detent h-[28px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider"
+                className="cae-detent h-[28px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
               >
                 <Clapperboard className="h-3 w-3 shrink-0 text-[var(--cae-accent-amber)]" />
                 <span>Reel</span>
@@ -297,7 +257,7 @@ export function TopCommandBar({
           )}
 
           {onToggleAutoDemo && (
-            <div className="relative group">
+            <div className="relative group shrink-0">
               <button
                 type="button"
                 data-auto-demo-toggle="true"
@@ -306,10 +266,10 @@ export function TopCommandBar({
                 data-active={autoDemoActive ? 'true' : 'false'}
                 data-tone="cyan"
                 onClick={onToggleAutoDemo}
-                className="cae-detent h-[28px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider"
+                className="cae-detent h-[28px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
               >
                 <MonitorPlay className="h-3 w-3 shrink-0 text-[var(--cae-accent-cyan)]" />
-                <span>Demo</span>
+                <span>Auto-Demo</span>
               </button>
               <HeaderHoverHint
                 alignRight
@@ -318,7 +278,7 @@ export function TopCommandBar({
             </div>
           )}
 
-          <div className="relative group">
+          <div className="relative group shrink-0">
             <button
               type="button"
               aria-pressed={hintsEnabled}
@@ -326,7 +286,7 @@ export function TopCommandBar({
               data-active={hintsEnabled ? 'true' : 'false'}
               data-tone="cyan"
               onClick={toggleHints}
-              className="cae-detent h-[28px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider"
+              className="cae-detent h-[28px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
             >
               <HelpCircle className="h-3 w-3 shrink-0" />
               <span>Hints</span>
@@ -337,8 +297,93 @@ export function TopCommandBar({
             />
           </div>
 
+          <span aria-hidden="true" className="h-5 w-px bg-[var(--cae-border-hairline)] shrink-0" />
+
+          <div
+            title={`Vehicle State of Health: ${vehicleHealthPct.toFixed(1)}%`}
+            className="cae-well h-[28px] px-2.5 flex items-center gap-1.5 cae-telemetry text-[10.5px] shrink-0"
+          >
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 shrink-0"
+              style={{ backgroundColor: healthColor }}
+            />
+            <span className="text-[var(--cae-text-secondary)] uppercase">HLTH</span>
+            <span className="font-semibold" style={{ color: healthColor }}>
+              {vehicleHealthPct.toFixed(1)}%
+            </span>
+          </div>
+
+          <div
+            title={
+              status === 'LIVE'
+                ? '20 Hz telemetry stream connected'
+                : 'Reconnecting 20 Hz telemetry stream'
+            }
+            className={`h-[28px] border px-2.5 flex items-center gap-1.5 cae-status text-[10px] uppercase tracking-wider shrink-0 ${
+              status === 'LIVE'
+                ? 'border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] text-[var(--cae-accent-cyan)]'
+                : 'border-[var(--cae-accent-amber-border)] bg-[var(--cae-bg-elevated)] text-[var(--cae-accent-amber)]'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 ${
+                status === 'LIVE'
+                  ? 'bg-[var(--cae-accent-cyan)]'
+                  : 'bg-[var(--cae-accent-amber)]'
+              }`}
+            />
+            <span>{status === 'LIVE' ? 'LIVE' : 'RECON'}</span>
+          </div>
+        </div>
+      </header>
+
+      <nav
+        aria-label="Primary Workbench Tabs"
+        className="h-[38px] w-full border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] px-3 flex items-center justify-between"
+      >
+        <div className="flex-1 min-w-0 h-full overflow-x-auto no-scrollbar flex items-stretch gap-1">
+          {WORKBENCH_TABS.map((tab) => {
+            const isActive = activeTab === tab.id
+            const tabTone =
+              tab.id === 'faults' && activeDtcCount > 0
+                ? 'crimson'
+                : tab.id === 'charging' && isCharging
+                  ? 'amber'
+                  : 'cyan'
+
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                title={tab.label}
+                aria-label={tab.label}
+                aria-current={isActive ? 'page' : undefined}
+                data-active={isActive ? 'true' : 'false'}
+                data-tone={tabTone}
+                onClick={() => onSelectTab(tab.id)}
+                className="cae-tab px-2.5 xl:px-3 gap-1.5 cae-status text-[10.5px] font-medium tracking-[0.02em] shrink-0"
+              >
+                <span>{tab.label}</span>
+                {tab.id === 'charging' && isCharging && (
+                  <span className="px-1 py-px text-[8.5px] font-semibold uppercase cae-telemetry bg-[var(--cae-accent-amber)] text-[var(--cae-text-inverse)]">
+                    HV
+                  </span>
+                )}
+                {tab.id === 'faults' && activeDtcCount > 0 && (
+                  <span className="px-1 py-px text-[8.5px] font-semibold cae-telemetry bg-[var(--cae-accent-crimson)] text-[var(--cae-text-inverse)]">
+                    {activeDtcCount}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="shrink-0 flex items-center gap-1.5 border-l border-[var(--cae-border-hairline)] pl-3 ml-2">
           {onToggleAssistant && (
-            <div className="relative group">
+            <div className="relative group shrink-0">
               <button
                 type="button"
                 aria-expanded={assistantOpen}
@@ -346,10 +391,10 @@ export function TopCommandBar({
                 data-active={assistantOpen ? 'true' : 'false'}
                 data-tone="cyan"
                 onClick={onToggleAssistant}
-                className="cae-detent h-[28px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider"
+                className="cae-detent h-[26px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
               >
                 <MessageSquare className="h-3 w-3 shrink-0 text-[var(--cae-accent-cyan)]" />
-                <span>Ask</span>
+                <span>Ask VoltTwin</span>
               </button>
               <HeaderHoverHint
                 alignRight
@@ -359,14 +404,14 @@ export function TopCommandBar({
           )}
 
           {onOpenMissions && (
-            <div className="relative group">
+            <div className="relative group shrink-0">
               <button
                 type="button"
                 onClick={onOpenMissions}
                 title="Lab Missions"
                 data-active={activeMission !== null ? 'true' : 'false'}
                 data-tone={missionTone}
-                className="cae-detent h-[28px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider"
+                className="cae-detent h-[26px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
               >
                 <Target className="h-3 w-3 shrink-0 text-[var(--cae-accent-cyan)]" />
                 <span>Missions</span>
@@ -384,7 +429,7 @@ export function TopCommandBar({
           )}
 
           {onStartCsvRec && onSaveCsv && (
-            <div className="relative group">
+            <div className="relative group shrink-0">
               <button
                 type="button"
                 disabled={csvReplaying}
@@ -392,7 +437,7 @@ export function TopCommandBar({
                 title={csvRecording ? 'Save recorded 20 Hz CSV log' : 'Record 20 Hz telemetry CSV'}
                 data-active={csvRecording ? 'true' : 'false'}
                 data-tone="amber"
-                className="cae-detent h-[28px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider"
+                className="cae-detent h-[26px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
               >
                 {csvRecording ? (
                   <>
@@ -402,7 +447,7 @@ export function TopCommandBar({
                 ) : (
                   <>
                     <Radio className="h-3 w-3 shrink-0 text-[var(--cae-accent-amber)]" />
-                    <span>Rec</span>
+                    <span>Rec CSV</span>
                   </>
                 )}
               </button>
@@ -414,7 +459,7 @@ export function TopCommandBar({
           )}
 
           {onUploadCsvFile && (
-            <div className="relative group">
+            <div className="relative group shrink-0">
               <label htmlFor="csv-replay-file-input" className="sr-only">
                 Upload telemetry CSV log for replay
               </label>
@@ -439,10 +484,10 @@ export function TopCommandBar({
                 title="Replay telemetry CSV log"
                 data-active={csvReplaying ? 'true' : 'false'}
                 data-tone="cyan"
-                className="cae-detent h-[28px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider"
+                className="cae-detent h-[26px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
               >
                 <Upload className="h-3 w-3 shrink-0 text-[var(--cae-accent-cyan)]" />
-                <span>Replay</span>
+                <span>Replay CSV</span>
               </button>
               <HeaderHoverHint
                 alignRight
@@ -451,47 +496,7 @@ export function TopCommandBar({
             </div>
           )}
         </div>
-
-        <div className="flex items-center gap-1 pl-2 border-l border-[var(--cae-border-hairline)]">
-          <div
-            title={`Vehicle State of Health: ${vehicleHealthPct.toFixed(1)}%`}
-            className="cae-well h-[28px] px-2 flex items-center gap-1.5 cae-telemetry text-[10.5px]"
-          >
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 shrink-0"
-              style={{ backgroundColor: healthColor }}
-            />
-            <span className="text-[var(--cae-text-secondary)] uppercase">HLTH</span>
-            <span className="font-semibold" style={{ color: healthColor }}>
-              {vehicleHealthPct.toFixed(1)}%
-            </span>
-          </div>
-
-          <div
-            title={
-              status === 'LIVE'
-                ? '20 Hz telemetry stream connected'
-                : 'Reconnecting 20 Hz telemetry stream'
-            }
-            className={`h-[28px] border px-2 flex items-center gap-1.5 cae-status text-[10px] uppercase tracking-wider ${
-              status === 'LIVE'
-                ? 'border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] text-[var(--cae-accent-cyan)]'
-                : 'border-[var(--cae-accent-amber-border)] bg-[var(--cae-bg-elevated)] text-[var(--cae-accent-amber)]'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 shrink-0 ${
-                status === 'LIVE'
-                  ? 'bg-[var(--cae-accent-cyan)]'
-                  : 'bg-[var(--cae-accent-amber)]'
-              }`}
-            />
-            <span>{status === 'LIVE' ? 'LIVE' : 'RECON'}</span>
-          </div>
-        </div>
-      </div>
-    </header>
+      </nav>
+    </div>
   )
 }

@@ -192,11 +192,13 @@ function makePartMat(
   metalness: number,
   roughness: number,
   emissive = 0x000000,
+  envMapIntensity = 1.25,
 ): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     color,
     metalness,
     roughness,
+    envMapIntensity,
     emissive,
     emissiveIntensity: 0.0,
     userData: {
@@ -336,21 +338,32 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
 export function buildVehicleDigitalTwin(): VehicleRig {
   const root = new THREE.Group()
 
-  const shellMatLower = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    metalness: 0.35,
-    roughness: 0.22,
+  const shellMatLower = new THREE.MeshPhysicalMaterial({
+    color: 0x1e2836,
+    metalness: 0.72,
+    roughness: 0.24,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    ior: 1.5,
+    reflectivity: 0.9,
+    envMapIntensity: 1.5,
     transparent: true,
-    opacity: 0.18,
+    opacity: 0.22,
     depthWrite: false,
     side: THREE.DoubleSide,
   })
-  const shellMatUpper = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    metalness: 0.25,
-    roughness: 0.14,
+  const shellMatUpper = new THREE.MeshPhysicalMaterial({
+    color: 0x0a1320,
+    metalness: 0.12,
+    roughness: 0.05,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    ior: 1.52,
+    reflectivity: 0.96,
+    specularIntensity: 1.0,
+    envMapIntensity: 1.85,
     transparent: true,
-    opacity: 0.24,
+    opacity: 0.28,
     depthWrite: false,
     side: THREE.DoubleSide,
   })
@@ -534,8 +547,8 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   const inverterGroup = new THREE.Group()
   inverterGroup.position.set(1.25, 0.58, 0.0)
   root.add(inverterGroup)
-  const invMat = makePartMat(0x2d3748, 0.80, 0.30, 0x38bdf8)
-  const invFinMat = makePartMat(0x64748b, 0.85, 0.25)
+  const invMat = makePartMat(0x2d3748, 0.84, 0.28, 0x38bdf8, 1.35)
+  const invFinMat = makePartMat(0x7c8798, 0.92, 0.2, 0x000000, 1.55)
   const inverterGeom = new THREE.BoxGeometry(0.36, 0.12, 0.40)
   inverterGroup.add(new THREE.Mesh(inverterGeom, invMat))
   addWireframeOverlay(inverterGroup, inverterGeom, 0x94a3b8, 0.65, 20)
@@ -585,7 +598,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   // 6. HV Busbar Harness (Pack <-> Inverter <-> Motor <-> OBC + directional flow pulses)
   const busbarGroup = new THREE.Group()
   root.add(busbarGroup)
-  const copperBusbarMat = makePartMat(0xd97706, 0.85, 0.25, 0xf59e0b)
+  const copperBusbarMat = makePartMat(0xc9641a, 0.92, 0.20, 0xf59e0b, 1.5)
   const energyFlowMaterials: THREE.ShaderMaterial[] = []
   const busbarPaths: THREE.Vector3[][] = [
     [
@@ -634,10 +647,10 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   registerPartGroup(busbarBinding, busbarGroup, new THREE.Vector3(0.0, 0.14, 0.0), 'bulkhead')
 
   // 7. PMSM Stator & Differential (Front eAxle core)
-  const motorHousingMat = makePartMat(0x323b49, 0.82, 0.32, 0x38bdf8)
-  const motorCopperMat = makePartMat(0xb45309, 0.82, 0.28, 0xf59e0b)
-  const motorGearboxMat = makePartMat(0x1b222c, 0.75, 0.4)
-  const motorAxleMat = makePartMat(0x64748b, 0.86, 0.24)
+  const motorHousingMat = makePartMat(0x3a4454, 0.88, 0.28, 0x38bdf8, 1.45)
+  const motorCopperMat = makePartMat(0xb85816, 0.93, 0.21, 0xf59e0b, 1.55)
+  const motorGearboxMat = makePartMat(0x1e2530, 0.78, 0.36, 0x000000, 1.2)
+  const motorAxleMat = makePartMat(0x7c8798, 0.92, 0.21, 0x000000, 1.5)
 
   const frontMotorGroup = new THREE.Group()
   frontMotorGroup.position.set(1.29, WHEEL_RADIUS_M, 0)
@@ -749,12 +762,12 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   registerPartGroup(hvacBinding, hvacGroup, new THREE.Vector3(0.06, 0.32, -0.36), 'bulkhead')
 
   // 10. Regen + Hydraulic Brakes, 11. Suspension Struts + Control Arms, 12. Tyres & Hubs
-  const brakeRotorMat = makePartMat(0x475569, 0.88, 0.28, 0xef4444)
-  const brakeCaliperMat = makePartMat(0x334155, 0.55, 0.4, 0xf59e0b)
-  const strutDamperMat = makePartMat(0x1f2733, 0.72, 0.42)
-  const strutSpringMat = makePartMat(0x38bdf8, 0.65, 0.35, 0x38bdf8)
-  const tireMat = makePartMat(0x11151b, 0.08, 0.85, 0xf59e0b)
-  const alloyMat = makePartMat(0x64748b, 0.86, 0.24, 0x38bdf8)
+  const brakeRotorMat = makePartMat(0x64748b, 0.91, 0.23, 0xef4444, 1.5)
+  const brakeCaliperMat = makePartMat(0x334155, 0.60, 0.36, 0xf59e0b, 1.25)
+  const strutDamperMat = makePartMat(0x232b38, 0.76, 0.38, 0x000000, 1.2)
+  const strutSpringMat = makePartMat(0x38bdf8, 0.68, 0.32, 0x38bdf8, 1.3)
+  const tireMat = makePartMat(0x15181f, 0.04, 0.87, 0xf59e0b, 0.42)
+  const alloyMat = makePartMat(0x7c8798, 0.92, 0.20, 0x38bdf8, 1.55)
 
   const cornerSpecs: Array<{ x: number; z: number; signX: number; side: number }> = [
     { x: 1.29, z: 0.79, signX: 1, side: 1 },
@@ -917,8 +930,8 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   const ccs2Group = new THREE.Group()
   ccs2Group.position.set(1.94, 0.64, 0.34)
   root.add(ccs2Group)
-  const ccs2HousingMat = makePartMat(0x1f2733, 0.72, 0.36)
-  const ccs2PinMat = makePartMat(0xd97706, 0.88, 0.22, 0xf59e0b)
+  const ccs2HousingMat = makePartMat(0x1f2733, 0.72, 0.36, 0x000000, 1.2)
+  const ccs2PinMat = makePartMat(0xd4761c, 0.94, 0.18, 0xf59e0b, 1.55)
   const ccs2LedMat = makePartMat(0x38bdf8, 0.25, 0.22, 0x38bdf8)
   ccs2LedMat.emissiveIntensity = 0.72
 
@@ -1238,7 +1251,7 @@ export function buildVehicleDigitalTwin(): VehicleRig {
   const coldPlateGroup = new THREE.Group()
   coldPlateGroup.position.set(0, 0.172, 0)
   root.add(coldPlateGroup)
-  const coldPlateMat = makePartMat(0x3b4c5e, 0.84, 0.28, 0x38bdf8)
+  const coldPlateMat = makePartMat(0x526174, 0.90, 0.23, 0x38bdf8, 1.45)
   const coldChannelMat = makePartMat(0x0ea5e9, 0.65, 0.32, 0x38bdf8)
 
   const plateGeom = new THREE.BoxGeometry(1.98, 0.014, 1.18)

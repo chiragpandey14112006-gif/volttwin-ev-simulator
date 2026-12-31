@@ -26,7 +26,15 @@ import {
   WHEEL_RADIUS_M,
 } from './vehicleBuilder'
 
-export type CameraPreset = 'iso' | 'top' | 'battery' | 'drivetrain'
+export type CameraPreset =
+  | 'iso'
+  | 'front'
+  | 'side'
+  | 'top'
+  | 'underbody'
+  | 'battery'
+  | 'drivetrain'
+export type CameraProjection = 'perspective' | 'orthographic'
 export type ViewportDisplayMode = 'thermal' | 'health'
 export type ModuleSelectCallback = (moduleId: number | null) => void
 export type PartSelectCallback = (partId: PartId | null) => void
@@ -53,11 +61,23 @@ interface CameraRigPose {
 
 const CAMERA_PRESETS: Record<CameraPreset, CameraRigPose> = {
   iso: {
-    position: new THREE.Vector3(4.35, 2.25, 4.05),
-    target: new THREE.Vector3(0.0, 0.45, 0.0),
+    position: new THREE.Vector3(4.35, 2.05, 4.05),
+    target: new THREE.Vector3(0.0, 0.52, 0.0),
+  },
+  front: {
+    position: new THREE.Vector3(5.35, 0.88, 0.0),
+    target: new THREE.Vector3(0.0, 0.62, 0.0),
+  },
+  side: {
+    position: new THREE.Vector3(0.0, 0.86, 5.65),
+    target: new THREE.Vector3(0.0, 0.62, 0.0),
   },
   top: {
-    position: new THREE.Vector3(0.01, 5.75, 0.01),
+    position: new THREE.Vector3(0.001, 6.25, 0.001),
+    target: new THREE.Vector3(0.0, 0.35, 0.0),
+  },
+  underbody: {
+    position: new THREE.Vector3(2.35, -1.55, 2.85),
     target: new THREE.Vector3(0.0, 0.28, 0.0),
   },
   battery: {
@@ -120,6 +140,115 @@ const WIND_STREAM_COUNT = 42
 const GIZMO_SIZE_PX = 84
 const GIZMO_MARGIN_PX = 14
 const SWAP_HIGHLIGHT_DURATION_S = 0.8
+const PERSPECTIVE_FOV_DEG = 40
+
+function createStudioSoftboxEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+  const studioScene = new THREE.Scene()
+  studioScene.background = new THREE.Color(0x090b10)
+
+  const disposables: Array<{ dispose: () => void }> = []
+  const addPanel = (
+    size: [number, number, number],
+    pos: [number, number, number],
+    colorHex: number,
+    intensity: number,
+  ) => {
+    const geom = new THREE.BoxGeometry(size[0], size[1], size[2])
+    const color = new THREE.Color(colorHex).multiplyScalar(intensity)
+    const mat = new THREE.MeshBasicMaterial({ color })
+    const mesh = new THREE.Mesh(geom, mat)
+    mesh.position.set(pos[0], pos[1], pos[2])
+    studioScene.add(mesh)
+    disposables.push(geom, mat)
+  }
+
+  // Dark anodized studio enclosure
+  const roomGeom = new THREE.BoxGeometry(26, 16, 26)
+  const roomMat = new THREE.MeshStandardMaterial({
+    color: 0x0b0e14,
+    roughness: 0.92,
+    metalness: 0.08,
+    side: THREE.BackSide,
+  })
+  const roomMesh = new THREE.Mesh(roomGeom, roomMat)
+  roomMesh.position.y = 6.5
+  studioScene.add(roomMesh)
+  disposables.push(roomGeom, roomMat)
+
+  // Matte floor bounce slab
+  addPanel([22, 0.2, 22], [0, -0.35, 0], 0x131822, 1.0)
+  // Primary overhead longitudinal studio softbox canopy (automotive roof/hood highlight ribbon)
+  addPanel([10.5, 0.14, 2.6], [0, 6.4, 0], 0xf8fafc, 5.4)
+  // Parallel overhead flank diffusers
+  addPanel([9.2, 0.12, 0.85], [0, 5.6, 2.55], 0xe2e8f0, 3.6)
+  addPanel([9.2, 0.12, 0.85], [0, 5.6, -2.55], 0xe2e8f0, 3.6)
+  // Lateral horizontal light blades for body-line & alloy wheel highlights
+  addPanel([11.5, 0.85, 0.14], [0, 1.95, 6.8], 0xedf2f7, 3.4)
+  addPanel([11.5, 0.85, 0.14], [0, 1.95, -6.8], 0xedf2f7, 3.4)
+  // Subtle warm front key card (highlights copper windings & busbars)
+  addPanel([0.14, 3.2, 6.0], [7.6, 2.7, 0.4], 0xfef3c7, 2.5)
+  // Cool telemetry cyan rear rim card
+  addPanel([0.14, 2.8, 5.8], [-7.6, 2.5, -0.4], 0x7dd3fc, 2.3)
+
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  pmrem.compileEquirectangularShader()
+  const renderTarget = pmrem.fromScene(studioScene, 0.035)
+  pmrem.dispose()
+  for (const d of disposables) {
+    d.dispose()
+  }
+  return renderTarget
+}
+
+function createGroundContactShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 256
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    ctx.clearRect(0, 0, 512, 256)
+
+    // Soft underbody ambient occlusion ellipse
+    ctx.save()
+    ctx.translate(256, 128)
+    ctx.scale(1.0, 0.48)
+    const bodyGrad = ctx.createRadialGradient(0, 0, 26, 0, 0, 224)
+    bodyGrad.addColorStop(0.0, 'rgba(3, 5, 8, 0.68)')
+    bodyGrad.addColorStop(0.55, 'rgba(4, 6, 10, 0.42)')
+    bodyGrad.addColorStop(1.0, 'rgba(4, 6, 10, 0.0)')
+    ctx.fillStyle = bodyGrad
+    ctx.beginPath()
+    ctx.arc(0, 0, 224, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+
+    // Four darker tire contact patches aligned with wheelbase (4.65m x 2.30m)
+    const wheelPatches: Array<[number, number]> = [
+      [394, 42],
+      [394, 214],
+      [118, 42],
+      [118, 214],
+    ]
+    for (const [wx, wy] of wheelPatches) {
+      ctx.save()
+      ctx.translate(wx, wy)
+      ctx.scale(1.5, 0.72)
+      const wGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 32)
+      wGrad.addColorStop(0.0, 'rgba(2, 3, 5, 0.85)')
+      wGrad.addColorStop(0.6, 'rgba(2, 3, 5, 0.35)')
+      wGrad.addColorStop(1.0, 'rgba(2, 3, 5, 0.0)')
+      ctx.fillStyle = wGrad
+      ctx.beginPath()
+      ctx.arc(0, 0, 32, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.needsUpdate = true
+  return tex
+}
 
 function styleHeightFactorFor(style: BodyStyle): number {
   if (style === 'micro_suv') return 1.045
@@ -146,10 +275,19 @@ export class ViewportEngine {
   private container: HTMLElement | null = null
   private renderer: THREE.WebGLRenderer | null = null
   private scene: THREE.Scene
-  private camera: THREE.PerspectiveCamera
+  private perspectiveCamera: THREE.PerspectiveCamera
+  private orthographicCamera: THREE.OrthographicCamera
+  private activeCamera: THREE.PerspectiveCamera | THREE.OrthographicCamera
+  private projectionMode: CameraProjection = 'perspective'
+  private orthoBaseHalfHeight = 2.2
+  private orthoTargetHalfHeight = 2.2
   private controls: OrbitControls | null = null
   private rig: VehicleRig
   private gridMaterial: THREE.ShaderMaterial
+  private studioEnvTarget: THREE.WebGLRenderTarget | null = null
+  private contactShadowMesh: THREE.Mesh | null = null
+  private contactShadowMaterial: THREE.MeshBasicMaterial | null = null
+  private contactShadowTexture: THREE.CanvasTexture | null = null
 
   private rainLines!: THREE.LineSegments
   private rainPositions!: Float32Array
@@ -271,10 +409,27 @@ export class ViewportEngine {
 
   constructor() {
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color(0x0b0e11)
+    this.scene.background = new THREE.Color(0x0b0d10)
+    this.scene.environmentIntensity = 1.15
 
-    this.camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 80)
-    this.camera.position.copy(CAMERA_PRESETS.iso.position)
+    this.perspectiveCamera = new THREE.PerspectiveCamera(PERSPECTIVE_FOV_DEG, 16 / 9, 0.1, 100)
+    this.perspectiveCamera.position.copy(CAMERA_PRESETS.iso.position)
+
+    const initDist = CAMERA_PRESETS.iso.position.distanceTo(CAMERA_PRESETS.iso.target)
+    this.orthoBaseHalfHeight =
+      Math.tan(THREE.MathUtils.degToRad(PERSPECTIVE_FOV_DEG * 0.5)) * initDist
+    this.orthoTargetHalfHeight = this.orthoBaseHalfHeight
+    const initHalfW = this.orthoBaseHalfHeight * (16 / 9)
+    this.orthographicCamera = new THREE.OrthographicCamera(
+      -initHalfW,
+      initHalfW,
+      this.orthoBaseHalfHeight,
+      -this.orthoBaseHalfHeight,
+      -25,
+      100,
+    )
+    this.orthographicCamera.position.copy(CAMERA_PRESETS.iso.position)
+    this.activeCamera = this.perspectiveCamera
 
     this.gizmoScene = new THREE.Scene()
     this.gizmoCamera = new THREE.PerspectiveCamera(35, 1, 0.1, 20)
@@ -286,6 +441,23 @@ export class ViewportEngine {
     this.setupEnvironmentCues()
 
     this.rig = buildVehicleDigitalTwin()
+    const shellMeshSet = new Set<THREE.Object3D>()
+    for (const grp of this.rig.shellGroups) {
+      grp.traverse((obj) => shellMeshSet.add(obj))
+    }
+    this.rig.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && !shellMeshSet.has(obj)) {
+        const mat = obj.material
+        if (
+          mat instanceof THREE.MeshStandardMaterial &&
+          !mat.transparent &&
+          obj.userData.partId !== 'hv_busbar_harness'
+        ) {
+          obj.castShadow = true
+          obj.receiveShadow = true
+        }
+      }
+    })
     this.cachedPartIds = Object.keys(this.rig.parts) as DesignPartId[]
     this.scene.add(this.rig.root)
     this.visualsDirty = true
@@ -293,27 +465,83 @@ export class ViewportEngine {
   }
 
   private setupLighting(): void {
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0b0e11, 0.72)
+    const hemi = new THREE.HemisphereLight(0xdce6f2, 0x0b0d10, 0.42)
     this.scene.add(hemi)
 
-    const keyLight = new THREE.DirectionalLight(0xe6edf3, 1.85)
-    keyLight.position.set(5.5, 8.0, 4.5)
+    const keyLight = new THREE.DirectionalLight(0xf8fafc, 2.25)
+    keyLight.position.set(5.4, 8.6, 4.6)
+    keyLight.castShadow = true
+    keyLight.shadow.mapSize.set(2048, 2048)
+    keyLight.shadow.camera.left = -3.4
+    keyLight.shadow.camera.right = 3.4
+    keyLight.shadow.camera.top = 3.4
+    keyLight.shadow.camera.bottom = -3.4
+    keyLight.shadow.camera.near = 1.0
+    keyLight.shadow.camera.far = 20.0
+    keyLight.shadow.bias = -0.0004
+    keyLight.shadow.normalBias = 0.02
+    keyLight.shadow.radius = 3.5
     this.scene.add(keyLight)
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.65)
-    rimLight.position.set(-6.0, 3.8, -5.0)
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 1.15)
+    rimLight.position.set(-6.2, 4.0, -5.2)
     this.scene.add(rimLight)
 
-    const underFill = new THREE.DirectionalLight(0x334155, 0.5)
-    underFill.position.set(0.0, -3.0, 1.5)
+    const fillLight = new THREE.DirectionalLight(0xfef3c7, 0.55)
+    fillLight.position.set(-3.6, 2.4, 5.6)
+    this.scene.add(fillLight)
+
+    const underFill = new THREE.DirectionalLight(0x475569, 0.5)
+    underFill.position.set(0.0, -3.2, 1.2)
     this.scene.add(underFill)
   }
 
   private setupFloorGrid(): void {
-    const gridGeom = new THREE.PlaneGeometry(22, 22)
+    // Matte studio turntable base disc
+    const turntableGeom = new THREE.CircleGeometry(14, 72)
+    turntableGeom.rotateX(-Math.PI / 2)
+    const turntableMat = new THREE.MeshStandardMaterial({
+      color: 0x0b0d10,
+      roughness: 0.94,
+      metalness: 0.04,
+      envMapIntensity: 0.24,
+    })
+    const turntableMesh = new THREE.Mesh(turntableGeom, turntableMat)
+    turntableMesh.position.y = -0.003
+    turntableMesh.receiveShadow = true
+    this.scene.add(turntableMesh)
+
+    // Real-time directional shadow catcher
+    const shadowGeom = new THREE.PlaneGeometry(14, 14)
+    shadowGeom.rotateX(-Math.PI / 2)
+    const shadowMat = new THREE.ShadowMaterial({
+      color: 0x020306,
+      opacity: 0.52,
+    })
+    const shadowMesh = new THREE.Mesh(shadowGeom, shadowMat)
+    shadowMesh.position.y = -0.002
+    shadowMesh.receiveShadow = true
+    this.scene.add(shadowMesh)
+
+    // Soft ground contact occlusion under vehicle footprint & tire patches
+    this.contactShadowTexture = createGroundContactShadowTexture()
+    this.contactShadowMaterial = new THREE.MeshBasicMaterial({
+      map: this.contactShadowTexture,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    })
+    const contactGeom = new THREE.PlaneGeometry(4.65, 2.3)
+    contactGeom.rotateX(-Math.PI / 2)
+    this.contactShadowMesh = new THREE.Mesh(contactGeom, this.contactShadowMaterial)
+    this.contactShadowMesh.position.y = 0.0005
+    this.scene.add(this.contactShadowMesh)
+
+    // Calibrated 1m / 0.5m CAD turntable grid overlay
+    const gridGeom = new THREE.PlaneGeometry(24, 24)
     gridGeom.rotateX(-Math.PI / 2)
     const gridMesh = new THREE.Mesh(gridGeom, this.gridMaterial)
-    gridMesh.position.y = 0.0
+    gridMesh.position.y = 0.002
     this.scene.add(gridMesh)
   }
 
@@ -394,9 +622,16 @@ export class ViewportEngine {
     })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.08
-    renderer.setClearColor(0x0b0e11, 1)
+    renderer.toneMappingExposure = 1.12
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFShadowMap
+    renderer.setClearColor(0x0b0d10, 1)
     renderer.autoClear = false
+
+    this.studioEnvTarget?.dispose()
+    this.studioEnvTarget = createStudioSoftboxEnvironment(renderer)
+    this.scene.environment = this.studioEnvTarget.texture
 
     const rect = container.getBoundingClientRect()
     this.width = Math.max(1, Math.floor(rect.width))
@@ -407,19 +642,24 @@ export class ViewportEngine {
     this.domRectHeight = Math.max(1, rect.height)
     this.domRectDirty = false
     renderer.setSize(this.width, this.height)
-    this.camera.aspect = this.width / this.height
-    this.camera.updateProjectionMatrix()
+    this.updateCameraProjections()
 
     container.appendChild(renderer.domElement)
     this.renderer = renderer
 
-    const controls = new OrbitControls(this.camera, renderer.domElement)
+    const controls = new OrbitControls(this.activeCamera, renderer.domElement)
     controls.target.copy(CAMERA_PRESETS.iso.target)
     controls.enableDamping = true
-    controls.dampingFactor = 0.075
+    controls.dampingFactor = 0.055
+    controls.rotateSpeed = 0.72
+    controls.zoomSpeed = 0.9
+    controls.panSpeed = 0.75
     controls.minDistance = 1.6
-    controls.maxDistance = 14.0
-    controls.maxPolarAngle = Math.PI * 0.49
+    controls.maxDistance = 16.0
+    controls.minZoom = 0.35
+    controls.maxZoom = 4.5
+    controls.minPolarAngle = 0.005
+    controls.maxPolarAngle = Math.PI * 0.88
     controls.addEventListener('start', () => {
       this.cameraLerpActive = false
     })
@@ -441,8 +681,7 @@ export class ViewportEngine {
       if (nextW === this.width && nextH === this.height) return
       this.width = nextW
       this.height = nextH
-      this.camera.aspect = nextW / nextH
-      this.camera.updateProjectionMatrix()
+      this.updateCameraProjections()
       this.renderer?.setSize(nextW, nextH)
     })
     this.resizeObserver.observe(container)
@@ -564,9 +803,9 @@ export class ViewportEngine {
       hooks.brakeRotorMat.roughness = 0.72
       hooks.brakeCaliperMat.color.setHex(0xb45309)
     } else {
-      hooks.brakeRotorMat.color.setHex(0x475569)
-      hooks.brakeRotorMat.metalness = 0.88
-      hooks.brakeRotorMat.roughness = 0.28
+      hooks.brakeRotorMat.color.setHex(0x64748b)
+      hooks.brakeRotorMat.metalness = 0.91
+      hooks.brakeRotorMat.roughness = 0.23
       hooks.brakeCaliperMat.color.setHex(0x334155)
     }
 
@@ -590,13 +829,75 @@ export class ViewportEngine {
     hooks.strutSpringMat.color.setHex(suspSpec === 'adaptive_monotube' ? 0x38bdf8 : 0x64748b)
 
     const tireSpec = this.partSpecs.tyres_hubs ?? 'eco_low_crr'
-    hooks.alloyMat.color.setHex(tireSpec === 'all_terrain_grip' ? 0x948364 : 0x64748b)
+    hooks.alloyMat.color.setHex(tireSpec === 'all_terrain_grip' ? 0x948364 : 0x7c8798)
+  }
+
+  private updateCameraProjections(): void {
+    const aspect = this.width / Math.max(this.height, 1)
+    this.perspectiveCamera.aspect = aspect
+    this.perspectiveCamera.updateProjectionMatrix()
+
+    const halfW = this.orthoBaseHalfHeight * aspect
+    this.orthographicCamera.left = -halfW
+    this.orthographicCamera.right = halfW
+    this.orthographicCamera.top = this.orthoBaseHalfHeight
+    this.orthographicCamera.bottom = -this.orthoBaseHalfHeight
+    this.orthographicCamera.updateProjectionMatrix()
+  }
+
+  getProjectionMode(): CameraProjection {
+    return this.projectionMode
+  }
+
+  setProjectionMode(mode: CameraProjection): void {
+    if (mode === this.projectionMode) return
+    const target = this.controls ? this.controls.target : this.controlsTargetGoal
+    const prevCam = this.activeCamera
+
+    if (mode === 'orthographic') {
+      const dist = Math.max(prevCam.position.distanceTo(target), 1.6)
+      this.orthoBaseHalfHeight =
+        Math.tan(THREE.MathUtils.degToRad(this.perspectiveCamera.fov * 0.5)) * dist
+      this.orthoTargetHalfHeight = this.orthoBaseHalfHeight
+      this.orthographicCamera.position.copy(prevCam.position)
+      this.orthographicCamera.quaternion.copy(prevCam.quaternion)
+      this.orthographicCamera.up.copy(prevCam.up)
+      this.orthographicCamera.zoom = 1.0
+      this.projectionMode = 'orthographic'
+      this.activeCamera = this.orthographicCamera
+      this.updateCameraProjections()
+    } else {
+      const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.perspectiveCamera.fov * 0.5))
+      const effectiveHalfH =
+        this.orthoBaseHalfHeight / Math.max(this.orthographicCamera.zoom, 0.25)
+      const desiredDist = Math.min(Math.max(effectiveHalfH / tanHalfFov, 1.6), 16.0)
+      const dir = prevCam.position.clone().sub(target)
+      if (dir.lengthSq() < 1e-6) {
+        dir.set(0, 0, 1)
+      } else {
+        dir.normalize()
+      }
+      this.perspectiveCamera.position.copy(target).addScaledVector(dir, desiredDist)
+      this.perspectiveCamera.up.copy(prevCam.up)
+      this.perspectiveCamera.lookAt(target)
+      this.projectionMode = 'perspective'
+      this.activeCamera = this.perspectiveCamera
+      this.updateCameraProjections()
+    }
+
+    if (this.controls) {
+      this.controls.object = this.activeCamera
+      this.controls.update()
+    }
   }
 
   setCameraView(preset: CameraPreset): void {
     const pose = CAMERA_PRESETS[preset]
     this.cameraTargetPos.copy(pose.position)
     this.controlsTargetGoal.copy(pose.target)
+    const targetDist = Math.max(pose.position.distanceTo(pose.target), 1.6)
+    this.orthoTargetHalfHeight =
+      Math.tan(THREE.MathUtils.degToRad(this.perspectiveCamera.fov * 0.5)) * targetDist
     this.cameraLerpActive = true
   }
 
@@ -810,8 +1111,9 @@ export class ViewportEngine {
     const focusPoint = this.computePartWorldAnchor(partId, new THREE.Vector3(), true)
     this.controlsTargetGoal.copy(focusPoint)
     if (this.controls) {
-      const offset = this.camera.position.clone().sub(this.controls.target)
+      const offset = this.activeCamera.position.clone().sub(this.controls.target)
       this.cameraTargetPos.copy(focusPoint).add(offset)
+      this.orthoTargetHalfHeight = this.orthoBaseHalfHeight
       this.cameraLerpActive = true
     }
   }
@@ -1157,7 +1459,7 @@ export class ViewportEngine {
     if (!this.syncDomRectCache()) return { moduleId: null, partId: null }
     this.pointerNdc.x = ((clientX - this.domRectLeft) / this.domRectWidth) * 2 - 1
     this.pointerNdc.y = -((clientY - this.domRectTop) / this.domRectHeight) * 2 + 1
-    this.raycaster.setFromCamera(this.pointerNdc, this.camera)
+    this.raycaster.setFromCamera(this.pointerNdc, this.activeCamera)
     const hits = this.raycaster.intersectObjects(this.rig.pickableMeshes, false)
     const first = hits.find((hit) => isObjectChainVisible(hit.object))
     if (!first) return { moduleId: null, partId: null }
@@ -1281,7 +1583,7 @@ export class ViewportEngine {
     }
     const binding = this.rig.parts[targetPartId]
     this.computePartWorldAnchor(targetPartId, this.tmpProjectVec, false)
-    this.tmpProjectVec.project(this.camera)
+    this.tmpProjectVec.project(this.activeCamera)
     if (this.tmpProjectVec.z > 1.0) {
       if (this.lastCalloutEmitKey !== 'null') {
         this.lastCalloutEmitKey = 'null'
@@ -1410,6 +1712,13 @@ export class ViewportEngine {
       : 0.0
     this.rig.root.rotation.z = this.displayedChassisPitchRad
     this.rig.root.position.y = Math.max(0.0, pitchLiftY - speedCompression)
+    if (this.contactShadowMesh && this.contactShadowMaterial) {
+      const lenScale = this.displayedLengthMm / (BASE_SHELL_LENGTH_M * 1000.0)
+      const widScale = this.displayedWidthMm / (BASE_SHELL_WIDTH_M * 1000.0)
+      this.contactShadowMesh.scale.set(lenScale, 1.0, widScale)
+      this.contactShadowMaterial.opacity =
+        0.85 * Math.max(0.2, 1.0 - 0.6 * this.displayedExplodeFactor)
+    }
     this.displayedFlowPowerKw += (this.targetFlowPowerKw - this.displayedFlowPowerKw) * smoothAlpha
     this.displayedChargingPowerKw +=
       (this.targetChargingPowerKw - this.displayedChargingPowerKw) * smoothAlpha
@@ -1523,15 +1832,29 @@ export class ViewportEngine {
     this.updateEnvironmentEffects(dt)
 
     if (this.cameraLerpActive) {
-      const camAlpha = 1.0 - Math.exp(-7.5 * dt)
-      this.camera.position.lerp(this.cameraTargetPos, camAlpha)
+      const camAlpha = 1.0 - Math.exp(-8.5 * dt)
+      this.activeCamera.position.lerp(this.cameraTargetPos, camAlpha)
       this.controls.target.lerp(this.controlsTargetGoal, camAlpha)
+      if (this.projectionMode === 'orthographic') {
+        this.orthoBaseHalfHeight +=
+          (this.orthoTargetHalfHeight - this.orthoBaseHalfHeight) * camAlpha
+        this.orthographicCamera.zoom += (1.0 - this.orthographicCamera.zoom) * camAlpha
+        this.updateCameraProjections()
+      }
       if (
-        this.camera.position.distanceTo(this.cameraTargetPos) < 0.015 &&
-        this.controls.target.distanceTo(this.controlsTargetGoal) < 0.01
+        this.activeCamera.position.distanceTo(this.cameraTargetPos) < 0.015 &&
+        this.controls.target.distanceTo(this.controlsTargetGoal) < 0.01 &&
+        (this.projectionMode !== 'orthographic' ||
+          (Math.abs(this.orthoBaseHalfHeight - this.orthoTargetHalfHeight) < 0.01 &&
+            Math.abs(this.orthographicCamera.zoom - 1.0) < 0.01))
       ) {
-        this.camera.position.copy(this.cameraTargetPos)
+        this.activeCamera.position.copy(this.cameraTargetPos)
         this.controls.target.copy(this.controlsTargetGoal)
+        if (this.projectionMode === 'orthographic') {
+          this.orthoBaseHalfHeight = this.orthoTargetHalfHeight
+          this.orthographicCamera.zoom = 1.0
+          this.updateCameraProjections()
+        }
         this.cameraLerpActive = false
       }
     }
@@ -1544,11 +1867,15 @@ export class ViewportEngine {
     this.renderer.setScissorTest(false)
     this.renderer.setViewport(0, 0, this.width, this.height)
     this.renderer.clear()
-    this.renderer.render(this.scene, this.camera)
+    this.renderer.render(this.scene, this.activeCamera)
 
     const gizmoX = Math.max(0, this.width - GIZMO_SIZE_PX - GIZMO_MARGIN_PX)
     const gizmoY = GIZMO_MARGIN_PX
-    this.gizmoCamera.position.copy(this.camera.position).sub(this.controls.target).normalize().multiplyScalar(3.4)
+    this.gizmoCamera.position
+      .copy(this.activeCamera.position)
+      .sub(this.controls.target)
+      .normalize()
+      .multiplyScalar(3.4)
     this.gizmoCamera.lookAt(0, 0, 0)
 
     this.renderer.setScissorTest(true)
@@ -1611,6 +1938,12 @@ export class ViewportEngine {
     for (const mat of materials) {
       mat.dispose()
     }
+
+    this.studioEnvTarget?.dispose()
+    this.studioEnvTarget = null
+    this.scene.environment = null
+    this.contactShadowTexture?.dispose()
+    this.contactShadowTexture = null
 
     this.renderer?.dispose()
     this.renderer = null

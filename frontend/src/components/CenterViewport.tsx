@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import {
   type CameraPreset,
+  type CameraProjection,
   type ViewportDisplayMode,
   ViewportEngine,
 } from '../engine/ViewportEngine'
@@ -65,11 +66,49 @@ interface CenterViewportProps {
   hidden?: boolean
 }
 
-const CAMERA_VIEWS: ReadonlyArray<{ id: CameraPreset; label: string }> = [
-  { id: 'iso', label: 'Iso' },
-  { id: 'battery', label: 'Pack' },
-  { id: 'drivetrain', label: 'Drivetrain' },
+const CAMERA_VIEWS: ReadonlyArray<{
+  id: CameraPreset
+  label: string
+  hotkey: string
+  title: string
+}> = [
+  { id: 'iso', label: 'ISO', hotkey: '1', title: 'Isometric 3/4 studio view [1]' },
+  { id: 'front', label: 'Front', hotkey: '2', title: 'Front elevation view [2]' },
+  { id: 'side', label: 'Side', hotkey: '3', title: 'Side profile elevation view [3]' },
+  { id: 'top', label: 'Top', hotkey: '4', title: 'Top plan view [4]' },
+  { id: 'underbody', label: 'Underbody', hotkey: '5', title: 'Underbody chassis & pack view [5]' },
 ]
+
+const CAMERA_HINT_COPY: Record<CameraPreset, { label: string; hint: string }> = {
+  iso: {
+    label: 'ISO Cam [1]',
+    hint: 'Full 3/4 studio view showing metallic body shell, drivetrain, and CAD stage.',
+  },
+  front: {
+    label: 'Front Cam [2]',
+    hint: 'Head-on front elevation inspecting radar, cooling grille, and front track.',
+  },
+  side: {
+    label: 'Side Cam [3]',
+    hint: 'Lateral elevation showing wheelbase proportions, ride height, and ground clearance.',
+  },
+  top: {
+    label: 'Top Cam [4]',
+    hint: 'Overhead CAD plan view aligned to the 1.0m / 0.5m metric turntable grid.',
+  },
+  underbody: {
+    label: 'Underbody [5]',
+    hint: 'Low-angle inspection of IP67 skid plate, cold plate, and suspension arms.',
+  },
+  battery: {
+    label: 'Pack Cam',
+    hint: 'Zooms closely onto the 16-module floor battery thermal grid.',
+  },
+  drivetrain: {
+    label: 'Drivetrain Cam',
+    hint: 'Focuses on front traction motor, inverter, gearbox, and cooling.',
+  },
+}
 
 const ThreeCanvasMount = memo(function ThreeCanvasMount({
   viewportRef,
@@ -191,6 +230,7 @@ export function CenterViewport({
   hidden = false,
 }: CenterViewportProps) {
   const [activeView, setActiveView] = useState<CameraPreset>('iso')
+  const [projection, setProjection] = useState<CameraProjection>('perspective')
   const [calloutMeta, setCalloutMeta] = useState<CalloutMeta | null>(null)
   const [throttleActive, setThrottleActive] = useState<boolean>(false)
   const [brakeActive, setBrakeActive] = useState<boolean>(false)
@@ -215,6 +255,65 @@ export function CenterViewport({
   useEffect(() => {
     viewportRef.current?.setRoadMotion(roadMotionEnabled)
   }, [roadMotionEnabled, viewportRef])
+
+  const handleCameraPreset = useCallback(
+    (preset: CameraPreset) => {
+      setActiveView(preset)
+      viewportRef.current?.setCameraView(preset)
+    },
+    [viewportRef],
+  )
+
+  const handleToggleProjection = useCallback(() => {
+    setProjection((prev) => {
+      const next: CameraProjection = prev === 'perspective' ? 'orthographic' : 'perspective'
+      viewportRef.current?.setProjectionMode(next)
+      return next
+    })
+  }, [viewportRef])
+
+  useEffect(() => {
+    if (hidden) return
+
+    const handleViewportHotkey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+
+      if (e.key === '1') {
+        e.preventDefault()
+        handleCameraPreset('iso')
+      } else if (e.key === '2') {
+        e.preventDefault()
+        handleCameraPreset('front')
+      } else if (e.key === '3') {
+        e.preventDefault()
+        handleCameraPreset('side')
+      } else if (e.key === '4') {
+        e.preventDefault()
+        handleCameraPreset('top')
+      } else if (e.key === '5') {
+        e.preventDefault()
+        handleCameraPreset('underbody')
+      } else if (e.code === 'KeyP') {
+        e.preventDefault()
+        handleToggleProjection()
+      }
+    }
+
+    window.addEventListener('keydown', handleViewportHotkey)
+    return () => {
+      window.removeEventListener('keydown', handleViewportHotkey)
+    }
+  }, [hidden, handleCameraPreset, handleToggleProjection])
 
   const pushPedals = useCallback((throttleDown: boolean, brakeDown: boolean) => {
     if (
@@ -278,11 +377,6 @@ export function CenterViewport({
     }
   }, [mode, pushPedals])
 
-  const handleCameraPreset = (preset: CameraPreset) => {
-    setActiveView(preset)
-    viewportRef.current?.setCameraView(preset)
-  }
-
   const selectedModule =
     selectedModuleId !== null && frame !== null
       ? frame.modules.find((m) => m.id === selectedModuleId)
@@ -297,26 +391,28 @@ export function CenterViewport({
   const modTempColor =
     selectedModule !== undefined
       ? selectedModule.temp_c >= 50
-        ? '#EF4444'
+        ? 'var(--cae-accent-crimson)'
         : selectedModule.temp_c >= 40
-          ? '#F59E0B'
-          : '#38BDF8'
-      : '#E6EDF3'
+          ? 'var(--cae-accent-amber)'
+          : 'var(--cae-accent-cyan)'
+      : 'var(--cae-text-primary)'
 
   const calloutStatusColor =
     calloutPart === undefined
-      ? '#38BDF8'
+      ? 'var(--cae-accent-cyan)'
       : calloutPart.status === 'CRITICAL'
-        ? '#EF4444'
+        ? 'var(--cae-accent-crimson)'
         : calloutPart.status === 'DEGRADED' || calloutPart.status === 'ELEVATED'
-          ? '#F59E0B'
-          : '#38BDF8'
+          ? 'var(--cae-accent-amber)'
+          : 'var(--cae-accent-cyan)'
+
+  const camHint = CAMERA_HINT_COPY[activeView]
 
   return (
     <section
       className={`${
         hidden ? 'hidden' : 'flex-1 min-w-0'
-      } h-full relative bg-[#0B0E11] overflow-hidden`}
+      } h-full relative bg-[var(--cae-bg-chassis)] overflow-hidden`}
     >
       <ThreeCanvasMount
         viewportRef={viewportRef}
@@ -326,26 +422,41 @@ export function CenterViewport({
         calloutElRef={calloutElRef}
       />
 
-      <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-148px)] flex flex-col gap-1.5 items-start">
-        <div className="max-w-full border border-[#222933] bg-[#12161C] px-1.5 py-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+      <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-156px)] flex flex-col gap-1.5 items-start">
+        <div className="max-w-full border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-1.5 py-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <div className="flex items-center gap-0.5 shrink-0">
             {CAMERA_VIEWS.map((view) => (
               <button
                 key={view.id}
                 type="button"
+                title={view.title}
+                data-active={activeView === view.id ? 'true' : 'false'}
+                data-tone="cyan"
                 onClick={() => handleCameraPreset(view.id)}
-                className={`px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider border whitespace-nowrap transition-colors ${
-                  activeView === view.id
-                    ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                    : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
-                }`}
+                className="cae-detent cae-detent-segment h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider whitespace-nowrap"
               >
-                {view.label}
+                <span>{view.label}</span>
+                <span className="text-[9px] text-[var(--cae-text-muted)]">{view.hotkey}</span>
               </button>
             ))}
           </div>
 
-          <label className="flex items-center gap-1 border-l border-[#222933] pl-1.5 text-[10px] font-mono uppercase text-[#8B949E] shrink-0">
+          <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
+            <button
+              type="button"
+              aria-pressed={projection === 'orthographic'}
+              title="Toggle Perspective / Orthographic projection [P]"
+              data-active={projection === 'orthographic' ? 'true' : 'false'}
+              data-tone="amber"
+              onClick={handleToggleProjection}
+              className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider whitespace-nowrap"
+            >
+              <span>{projection === 'orthographic' ? 'ORTHO' : 'PERSP'}</span>
+              <span className="text-[9px] text-[var(--cae-text-muted)]">P</span>
+            </button>
+          </div>
+
+          <label className="flex items-center gap-1.5 border-l border-[var(--cae-border-hairline)] pl-1.5 text-[10px] cae-status uppercase text-[var(--cae-text-secondary)] shrink-0">
             <span>Explode</span>
             <input
               type="range"
@@ -355,49 +466,43 @@ export function CenterViewport({
               step={0.05}
               value={explodedFactor}
               onChange={(e) => onExplodedFactorChange(Number(e.target.value))}
-              className="w-10 accent-[#38BDF8]"
+              className="cae-slider w-11"
             />
-            <span className="w-6 text-right tabular-nums text-[#E6EDF3]">
+            <span className="w-6 text-right cae-telemetry text-[var(--cae-text-primary)]">
               {explodedFactor.toFixed(2)}
             </span>
           </label>
 
-          <div className="flex items-center border-l border-[#222933] pl-1.5 gap-0.5 shrink-0">
+          <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 gap-0.5 shrink-0">
             <button
               type="button"
+              data-active={displayMode === 'thermal' ? 'true' : 'false'}
+              data-tone="cyan"
               onClick={() => onDisplayModeChange('thermal')}
-              className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border whitespace-nowrap transition-colors ${
-                displayMode === 'thermal'
-                  ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                  : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
-              }`}
+              className="cae-detent cae-detent-segment h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
             >
               Thermal
             </button>
             <button
               type="button"
+              data-active={displayMode === 'health' ? 'true' : 'false'}
+              data-tone="cyan"
               onClick={() => onDisplayModeChange('health')}
-              className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border whitespace-nowrap transition-colors ${
-                displayMode === 'health'
-                  ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                  : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
-              }`}
+              className="cae-detent cae-detent-segment h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
             >
               Health
             </button>
           </div>
 
           {onRoadMotionChange && (
-            <div className="flex items-center border-l border-[#222933] pl-1.5 shrink-0">
+            <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
               <button
                 type="button"
                 aria-pressed={roadMotionEnabled}
+                data-active={roadMotionEnabled ? 'true' : 'false'}
+                data-tone="cyan"
                 onClick={() => onRoadMotionChange(!roadMotionEnabled)}
-                className={`px-1.5 py-0.5 text-[10px] font-mono uppercase border whitespace-nowrap transition-colors ${
-                  roadMotionEnabled
-                    ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                    : 'border-[#222933] bg-[#0B0E11] text-[#8B949E] hover:text-[#E6EDF3]'
-                }`}
+                className="cae-detent h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
               >
                 Road Motion
               </button>
@@ -415,50 +520,46 @@ export function CenterViewport({
                   ? 'Colors battery modules live from cool blue to critical pulsing red.'
                   : 'Colors all 3D parts by remaining State of Health status.'
               }
-              className="border border-[#222933] border-l-2 border-l-[#38BDF8] bg-[#12161C]"
+              className="border border-[var(--cae-border-hairline)] border-l-2 border-l-[var(--cae-accent-cyan)] bg-[var(--cae-bg-surface)]"
             />
             {onRoadMotionChange && (
               <ToggleHint
                 active={roadMotionEnabled || hintsEnabled}
                 labelPrefix="Road Motion"
                 hint="Scrolls floor grid at live speed and tilts chassis on hills."
-                className="border border-[#222933] border-l-2 border-l-[#38BDF8] bg-[#12161C]"
+                className="border border-[var(--cae-border-hairline)] border-l-2 border-l-[var(--cae-accent-cyan)] bg-[var(--cae-bg-surface)]"
               />
             )}
             <ToggleHint
               active={explodedFactor > 0}
               labelPrefix="Explode"
               hint="Separates 3D chassis and components to inspect hidden internal parts."
-              className="border border-[#222933] border-l-2 border-l-[#38BDF8] bg-[#12161C]"
+              className="border border-[var(--cae-border-hairline)] border-l-2 border-l-[var(--cae-accent-cyan)] bg-[var(--cae-bg-surface)]"
             />
             {hintsEnabled && (
               <ToggleHint
                 active
-                labelPrefix={activeView === 'iso' ? 'Iso Cam' : activeView === 'battery' ? 'Pack Cam' : 'Drivetrain Cam'}
-                hint={
-                  activeView === 'iso'
-                    ? 'Full 3/4 vehicle view showing chassis, drivetrain, and weather.'
-                    : activeView === 'battery'
-                      ? 'Zooms closely onto the 16-module floor battery thermal grid.'
-                      : 'Focuses on front traction motor, inverter, gearbox, and cooling.'
-                }
-                className="border border-[#222933] border-l-2 border-l-[#334155] bg-[#12161C]"
+                labelPrefix={camHint.label}
+                hint={camHint.hint}
+                className="border border-[var(--cae-border-hairline)] border-l-2 border-l-[var(--cae-text-muted)] bg-[var(--cae-bg-surface)]"
               />
             )}
           </div>
         )}
       </div>
 
-      <div className="pointer-events-none absolute top-3 right-3 z-10 border border-[#222933] bg-[#12161C] px-3 py-1 flex items-baseline gap-2.5">
+      <div className="pointer-events-none absolute top-3 right-3 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-1 flex items-baseline gap-2.5">
         <div className="flex items-baseline gap-1">
-          <span className="text-lg font-mono font-semibold tabular-nums text-[#E6EDF3]">
+          <span className="text-lg font-semibold cae-telemetry text-[var(--cae-text-primary)]">
             {(frame?.speed_kmh ?? 0).toFixed(1)}
           </span>
-          <span className="text-[10px] font-mono uppercase text-[#8B949E]">KM/H</span>
+          <span className="text-[10px] cae-status uppercase text-[var(--cae-text-secondary)]">
+            KM/H
+          </span>
         </div>
-        <span className="text-[#222933]">|</span>
+        <span className="text-[var(--cae-border-strong)]">|</span>
         <div className="flex items-baseline gap-1">
-          <span className="text-xs font-mono tabular-nums text-[#E6EDF3]">
+          <span className="text-xs cae-telemetry text-[var(--cae-text-primary)]">
             {(frame?.grade_pct ?? 0) >= 0 ? '+' : ''}
             {(frame?.grade_pct ?? 0).toFixed(1)}%
           </span>
@@ -468,7 +569,7 @@ export function CenterViewport({
       {calloutMeta !== null && (
         <div
           ref={calloutElRef}
-          className="pointer-events-none absolute top-0 left-0 z-10 border border-[#222933] bg-[#12161C] px-2.5 py-1 flex items-center gap-2 transition-opacity duration-75"
+          className="pointer-events-none absolute top-0 left-0 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-2.5 py-1 flex items-center gap-2 transition-opacity duration-75"
           style={{
             opacity: 1,
             transform: formatCalloutTransform(
@@ -484,10 +585,10 @@ export function CenterViewport({
             style={{ backgroundColor: calloutStatusColor }}
           />
           <div className="flex flex-col leading-tight">
-            <span className="text-[10px] font-mono font-semibold uppercase tracking-wide text-[#E6EDF3] whitespace-nowrap">
+            <span className="text-[10px] cae-status font-semibold uppercase tracking-wide text-[var(--cae-text-primary)] whitespace-nowrap">
               {calloutPart !== undefined ? calloutPart.name : calloutMeta.partName}
             </span>
-            <span className="text-[9px] font-mono tabular-nums text-[#8B949E] whitespace-nowrap">
+            <span className="text-[9px] cae-telemetry text-[var(--cae-text-secondary)] whitespace-nowrap">
               {calloutPart !== undefined
                 ? `${calloutPart.status} | ${calloutPart.temp_c.toFixed(1)}°C | ${calloutPart.health_pct.toFixed(0)}%`
                 : `${CATEGORY_DISPLAY_LABELS[calloutMeta.category]} | CAD HARDWARE`}
@@ -496,7 +597,7 @@ export function CenterViewport({
           <button
             type="button"
             onClick={() => viewportRef.current?.dismissCallout()}
-            className="pointer-events-auto ml-1 text-[#8B949E] hover:text-[#E6EDF3]"
+            className="pointer-events-auto ml-1 text-[var(--cae-text-secondary)] hover:text-[var(--cae-text-primary)]"
             aria-label="Dismiss part callout"
             title="Dismiss callout"
           >
@@ -507,43 +608,43 @@ export function CenterViewport({
 
       {selectedModule !== undefined && mode !== 'manual' && (
         <div
-          className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 w-56 border border-[#222933] bg-[#12161C] p-3 flex flex-col gap-2`}
+          className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 w-56 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] p-3 flex flex-col gap-2`}
         >
-          <div className="flex items-center justify-between border-b border-[#222933] pb-1.5">
+          <div className="flex items-center justify-between border-b border-[var(--cae-border-hairline)] pb-1.5">
             <div className="flex flex-col">
-              <span className="text-xs font-mono font-semibold text-[#E6EDF3]">
+              <span className="text-xs cae-status font-semibold text-[var(--cae-text-primary)]">
                 MODULE M{String(selectedModule.id).padStart(2, '0')}
               </span>
-              <span className="text-[10px] font-mono text-[#8B949E]">
+              <span className="text-[10px] cae-dimension text-[var(--cae-text-secondary)]">
                 GRID R{Math.floor(selectedModule.id / 8)} / C{selectedModule.id % 8}
               </span>
             </div>
             <button
               type="button"
               onClick={() => onSelectModule(null)}
-              className="border border-[#222933] bg-[#0B0E11] p-1 text-[#8B949E] hover:text-[#E6EDF3]"
+              className="cae-detent p-1 text-[var(--cae-text-secondary)]"
               title="Close module inspector"
             >
               <X className="h-3 w-3" />
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono tabular-nums">
-            <div className="bg-[#171C24] border border-[#222933] p-1.5">
-              <div className="text-[9px] text-[#8B949E]">TEMP</div>
+          <div className="grid grid-cols-3 gap-1.5 text-[11px] cae-telemetry">
+            <div className="bg-[var(--cae-bg-elevated)] border border-[var(--cae-border-hairline)] p-1.5">
+              <div className="text-[9px] text-[var(--cae-text-secondary)]">TEMP</div>
               <div className="font-semibold" style={{ color: modTempColor }}>
                 {selectedModule.temp_c.toFixed(1)}°C
               </div>
             </div>
-            <div className="bg-[#171C24] border border-[#222933] p-1.5">
-              <div className="text-[9px] text-[#8B949E]">VOLT</div>
-              <div className="text-[#E6EDF3] font-semibold">
+            <div className="bg-[var(--cae-bg-elevated)] border border-[var(--cae-border-hairline)] p-1.5">
+              <div className="text-[9px] text-[var(--cae-text-secondary)]">VOLT</div>
+              <div className="text-[var(--cae-text-primary)] font-semibold">
                 {selectedModule.voltage_v.toFixed(2)}V
               </div>
             </div>
-            <div className="bg-[#171C24] border border-[#222933] p-1.5">
-              <div className="text-[9px] text-[#8B949E]">ESR</div>
-              <div className="text-[#E6EDF3] font-semibold">
+            <div className="bg-[var(--cae-bg-elevated)] border border-[var(--cae-border-hairline)] p-1.5">
+              <div className="text-[9px] text-[var(--cae-text-secondary)]">ESR</div>
+              <div className="text-[var(--cae-text-primary)] font-semibold">
                 {selectedModule.resistance_mohm.toFixed(1)}mΩ
               </div>
             </div>
@@ -553,40 +654,38 @@ export function CenterViewport({
 
       {mode === 'manual' && (
         <div
-          className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 border border-[#222933] bg-[#12161C] px-3 py-2 flex flex-col gap-1.5 max-w-[calc(100%-24px)]`}
+          className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-2 flex flex-col gap-1.5 max-w-[calc(100%-24px)]`}
         >
           <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="flex flex-col text-[10px] font-mono text-[#8B949E] pr-2 border-r border-[#222933]">
-              <span className="text-[#E6EDF3] uppercase tracking-wider">LIVE DRIVE</span>
+            <div className="flex flex-col text-[10px] cae-status text-[var(--cae-text-secondary)] pr-2 border-r border-[var(--cae-border-hairline)]">
+              <span className="text-[var(--cae-text-primary)] uppercase tracking-wider">
+                LIVE DRIVE
+              </span>
               <span>W / S KEYS</span>
             </div>
 
             <button
               type="button"
+              data-active={throttleActive ? 'true' : 'false'}
+              data-tone="cyan"
               onPointerDown={() => pushPedals(true, pedalsRef.current.brake)}
               onPointerUp={() => pushPedals(false, pedalsRef.current.brake)}
               onPointerLeave={() => pushPedals(false, pedalsRef.current.brake)}
               onPointerCancel={() => pushPedals(false, pedalsRef.current.brake)}
-              className={`px-2.5 py-1.5 border text-[10px] font-mono uppercase tracking-wider select-none transition-colors ${
-                throttleActive
-                  ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                  : 'border-[#222933] bg-[#0B0E11] text-[#E6EDF3]'
-              }`}
+              className="cae-detent px-2.5 py-1.5 cae-telemetry text-[10px] uppercase tracking-wider select-none"
             >
               [W] THROTTLE {throttleActive ? '100%' : '0%'}
             </button>
 
             <button
               type="button"
+              data-active={brakeActive ? 'true' : 'false'}
+              data-tone="amber"
               onPointerDown={() => pushPedals(pedalsRef.current.throttle, true)}
               onPointerUp={() => pushPedals(pedalsRef.current.throttle, false)}
               onPointerLeave={() => pushPedals(pedalsRef.current.throttle, false)}
               onPointerCancel={() => pushPedals(pedalsRef.current.throttle, false)}
-              className={`px-2.5 py-1.5 border text-[10px] font-mono uppercase tracking-wider select-none transition-colors ${
-                brakeActive
-                  ? 'border-[#F59E0B] bg-[#171C24] text-[#F59E0B]'
-                  : 'border-[#222933] bg-[#0B0E11] text-[#E6EDF3]'
-              }`}
+              className="cae-detent px-2.5 py-1.5 cae-telemetry text-[10px] uppercase tracking-wider select-none"
             >
               [S] BRAKE {brakeActive ? '100%' : '0%'}
             </button>

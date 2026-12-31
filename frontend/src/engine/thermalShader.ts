@@ -148,43 +148,75 @@ float gridLine(vec2 coord, float spacing, float width) {
   return 1.0 - min(line / width, 1.0);
 }
 
+float axisTickLine(float coord, float spacing, float width) {
+  float scaled = coord / spacing;
+  float deriv = max(fwidth(scaled), 0.0001);
+  float distToLine = abs(fract(scaled - 0.5) - 0.5) / deriv;
+  return 1.0 - min(distToLine / width, 1.0);
+}
+
 void main() {
   float dist = length(vWorldPos.xz);
-  float radialFade = 1.0 - smoothstep(3.2, 10.2, dist);
+  float radialFade = 1.0 - smoothstep(4.2, 11.0, dist);
   if (radialFade <= 0.005) {
     discard;
   }
 
   vec2 roadCoord = vec2(vWorldPos.x + uRoadScrollX * uRoadEnabled, vWorldPos.z);
-  float minor = gridLine(roadCoord, 0.25, 1.0);
+  float minor = gridLine(roadCoord, 0.5, 1.0);
   float major = gridLine(roadCoord, 1.0, 1.35);
 
-  vec3 minorColor = mix(vec3(0.110, 0.137, 0.176), uSurfaceTint * 0.45, uTintMix);
-  vec3 majorColor = mix(vec3(0.184, 0.231, 0.294), uSurfaceTint, uTintMix);
+  // Metric calibration ticks along studio X (0.5m / 1.0m) and Z axes
+  float tickX05 = axisTickLine(roadCoord.x, 0.5, 1.15) * (1.0 - smoothstep(0.035, 0.065, abs(vWorldPos.z)));
+  float tickX10 = axisTickLine(roadCoord.x, 1.0, 1.45) * (1.0 - smoothstep(0.075, 0.115, abs(vWorldPos.z)));
+  float tickZ05 = axisTickLine(vWorldPos.z, 0.5, 1.15) * (1.0 - smoothstep(0.035, 0.065, abs(vWorldPos.x)));
+  float tickZ10 = axisTickLine(vWorldPos.z, 1.0, 1.45) * (1.0 - smoothstep(0.075, 0.115, abs(vWorldPos.x)));
+  float calTicks = max(max(tickX05, tickX10), max(tickZ05, tickZ10));
+
+  // Studio turntable calibration rings (visible in static CAD inspect & subtly anchored)
+  float turntableVisibility = 1.0 - 0.72 * uRoadEnabled;
+  float outerRing = (1.0 - smoothstep(0.008, 0.022, abs(dist - 3.35))) * turntableVisibility;
+  float innerRing = (1.0 - smoothstep(0.006, 0.018, abs(dist - 2.65))) * turntableVisibility;
+  float angle = atan(vWorldPos.z, vWorldPos.x + 1e-6);
+  float degStep = 6.2831853 / 24.0;
+  float anglePhase = abs(fract(angle / degStep + 0.5) - 0.5) * degStep * dist;
+  float angleTick = (1.0 - smoothstep(0.006, 0.018, anglePhase)) *
+    smoothstep(3.16, 3.20, dist) * (1.0 - smoothstep(3.33, 3.37, dist)) * turntableVisibility;
+
+  vec3 minorColor = mix(vec3(0.098, 0.118, 0.149), uSurfaceTint * 0.36, uTintMix);
+  vec3 majorColor = mix(vec3(0.165, 0.200, 0.255), uSurfaceTint * 0.85, uTintMix);
   vec3 axisX = vec3(0.220, 0.741, 0.973);
+  vec3 calAmber = vec3(0.898, 0.604, 0.169);
 
   float absZ = abs(vWorldPos.z);
   float laneMask = (1.0 - smoothstep(1.36, 1.44, absZ)) * uRoadEnabled;
-  float edgeRail = (1.0 - smoothstep(0.014, 0.036, abs(absZ - 1.36))) * uRoadEnabled;
-  float shoulderRail = (1.0 - smoothstep(0.010, 0.028, abs(absZ - 1.62))) * uRoadEnabled;
+  float edgeRail = (1.0 - smoothstep(0.012, 0.032, abs(absZ - 1.36))) * uRoadEnabled;
+  float shoulderRail = (1.0 - smoothstep(0.008, 0.024, abs(absZ - 1.62))) * uRoadEnabled;
 
   float dashPhase = fract((vWorldPos.x + uRoadScrollX) / 2.2);
   float dashFill = step(0.45, dashPhase);
-  float centerDash = (1.0 - smoothstep(0.012, 0.032, absZ)) * dashFill * uRoadEnabled;
-  float staticCenter = (1.0 - smoothstep(0.0, 0.025, absZ)) * (1.0 - uRoadEnabled);
+  float centerDash = (1.0 - smoothstep(0.010, 0.028, absZ)) * dashFill * uRoadEnabled;
+  float staticCenter = (1.0 - smoothstep(0.0, 0.018, absZ)) * (1.0 - uRoadEnabled);
+  float staticCross = (1.0 - smoothstep(0.0, 0.015, abs(vWorldPos.x))) * (1.0 - uRoadEnabled);
 
-  vec3 tarmacTint = mix(vec3(0.067, 0.082, 0.106), uSurfaceTint * 0.22, uTintMix * 0.65);
+  vec3 tarmacTint = mix(vec3(0.055, 0.067, 0.086), uSurfaceTint * 0.18, uTintMix * 0.55);
   vec3 lineColor = mix(minorColor, majorColor, major);
-  lineColor = mix(lineColor, axisX, staticCenter * 0.45);
-  lineColor = mix(lineColor, vec3(0.28, 0.35, 0.44), edgeRail * 0.85);
-  lineColor = mix(lineColor, vec3(0.19, 0.24, 0.31), shoulderRail * 0.65);
-  lineColor = mix(lineColor, mix(vec3(0.32, 0.42, 0.52), axisX, 0.35), centerDash * 0.85);
+  lineColor = mix(lineColor, mix(majorColor, axisX, 0.38), calTicks);
+  lineColor = mix(lineColor, mix(majorColor, calAmber, 0.32), max(outerRing, angleTick));
+  lineColor = mix(lineColor, majorColor, innerRing * 0.75);
+  lineColor = mix(lineColor, axisX, staticCenter * 0.42);
+  lineColor = mix(lineColor, majorColor, staticCross * 0.55);
+  lineColor = mix(lineColor, vec3(0.24, 0.29, 0.37), edgeRail * 0.85);
+  lineColor = mix(lineColor, vec3(0.16, 0.20, 0.26), shoulderRail * 0.65);
+  lineColor = mix(lineColor, mix(vec3(0.28, 0.36, 0.45), axisX, 0.32), centerDash * 0.82);
 
-  float gridAlpha = max(minor * 0.35, major * 0.75);
-  float roadAlpha = max(max(laneMask * 0.28, edgeRail * 0.58), max(shoulderRail * 0.35, centerDash * 0.52));
-  float alpha = max(max(gridAlpha, roadAlpha), staticCenter * 0.22) * radialFade;
+  float gridAlpha = max(minor * 0.26, major * 0.58);
+  float calAlpha = max(max(calTicks * 0.52, outerRing * 0.48), max(innerRing * 0.28, angleTick * 0.46));
+  float roadAlpha = max(max(laneMask * 0.22, edgeRail * 0.52), max(shoulderRail * 0.30, centerDash * 0.48));
+  float axisAlpha = max(staticCenter * 0.24, staticCross * 0.18);
+  float alpha = max(max(gridAlpha, calAlpha), max(roadAlpha, axisAlpha)) * radialFade;
 
-  vec3 outColor = mix(lineColor, tarmacTint, laneMask * (1.0 - max(gridAlpha, max(edgeRail, centerDash))) * 0.75);
+  vec3 outColor = mix(lineColor, tarmacTint, laneMask * (1.0 - max(gridAlpha, max(edgeRail, centerDash))) * 0.72);
   gl_FragColor = vec4(outColor, alpha);
 }
 `

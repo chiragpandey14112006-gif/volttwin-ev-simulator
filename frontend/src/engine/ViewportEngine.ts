@@ -13,10 +13,15 @@ import {
   type VehicleProportions,
   type VehicleVisualArchitecture,
 } from '../types/telemetry'
-import { createCadGridMaterial } from './thermalShader'
+import {
+  applySubtleThermalHeatmapTint,
+  createCadGridMaterial,
+} from './thermalShader'
 import {
   type BenchCameraPreset,
   PartInspectionBench,
+  type SectionAxis,
+  type SectionPlaneBounds,
 } from './PartInspectionBench'
 import {
   type OpeningCalloutStage,
@@ -54,8 +59,18 @@ export type CameraPreset =
   | 'underbody'
   | 'battery'
   | 'drivetrain'
+export type { SectionAxis }
 export type CameraProjection = 'perspective' | 'orthographic'
 export type ViewportDisplayMode = 'thermal' | 'health'
+
+export interface SectionCutState {
+  enabled: boolean
+  axis: SectionAxis
+  position: number
+  flipped: boolean
+}
+
+export type SectionCutCoordCallback = (coordMm: number) => void
 export type ModuleSelectCallback = (moduleId: number | null) => void
 export type PartSelectCallback = (partId: PartId | null) => void
 export type PartHoverCallback = (partId: PartId | null) => void
@@ -389,6 +404,8 @@ export class ViewportEngine {
   private displayedFaultIntensity = 0.0
   private targetSpeedMps = 0.0
   private displayedSpeedMps = 0.0
+  private targetMotorRpm = 0.0
+  private displayedMotorRpm = 0.0
   private roadMotionEnabled = true
   private roadBlendValue = 1.0
   private roadScrollDistanceM = 0.0
@@ -405,6 +422,11 @@ export class ViewportEngine {
   private targetChargingThrottled = false
   private targetPumpDutyPct = 25.0
   private targetBrakeTempC = 25.0
+  private displayedBrakeTempC = 25.0
+  private targetMotorTempC = 25.0
+  private displayedMotorTempC = 25.0
+  private targetGearboxTempC = 25.0
+  private displayedGearboxTempC = 25.0
   private targetRoadRoughness = 0.12
   private targetPrecipitationMmh = 0.0
   private targetWindSpeedKmh = 0.0
@@ -414,6 +436,20 @@ export class ViewportEngine {
   private partStress: Partial<Record<DesignPartId, number>> = {}
   private partSpecs: Partial<Record<DesignPartId, string>> = {}
   private displayMode: ViewportDisplayMode = 'thermal'
+  private thermalOverlayEnabled = true
+
+  private sectionClipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 10000)
+  private sectionCutState: SectionCutState = {
+    enabled: false,
+    axis: 'x',
+    position: 0.5,
+    flipped: false,
+  }
+  private sectionReticleGroup = new THREE.Group()
+  private sectionReticleQuadMat: THREE.MeshBasicMaterial | null = null
+  private sectionReticleLineMat: THREE.LineBasicMaterial | null = null
+  private lastSectionCoordMm: number | null = null
+  private sectionCoordCallbacks = new Set<SectionCutCoordCallback>()
 
   private targetExplodeFactor = 0.0
   private displayedExplodeFactor = 0.0
@@ -521,6 +557,7 @@ export class ViewportEngine {
     this.scene.add(this.stageGroup)
     this.scene.add(this.bench.group)
     this.setupFloorGrid()
+    this.setupSectionReticle()
     this.setupOrientationGizmo()
     this.setupEnvironmentCues()
 
@@ -542,10 +579,57 @@ export class ViewportEngine {
         }
       }
     })
+    this.applySectionClipToRig()
+    this.bench.setClippingPlanes([this.sectionClipPlane])
     this.cachedPartIds = Object.keys(this.rig.parts) as DesignPartId[]
     this.scene.add(this.rig.root)
     this.visualsDirty = true
     this.refreshPartVisuals()
+  }
+
+  private setupSectionReticle(): void {
+    const planeGeom = new THREE.PlaneGeometry(1, 1)
+    this.sectionReticleQuadMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.055,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    const quad = new THREE.Mesh(planeGeom, this.sectionReticleQuadMat)
+    quad.renderOrder = 14
+    this.sectionReticleGroup.add(quad)
+
+    const borderGeom = new THREE.EdgesGeometry(planeGeom)
+    this.sectionReticleLineMat = new THREE.LineBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    })
+    const border = new THREE.LineSegments(borderGeom, this.sectionReticleLineMat)
+    border.renderOrder = 15
+    this.sectionReticleGroup.add(border)
+
+    this.sectionReticleGroup.visible = false
+    this.scene.add(this.sectionReticleGroup)
+  }
+
+  private applySectionClipToRig(): void {
+    const planes = [this.sectionClipPlane]
+    this.rig.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+        if (Array.isArray(obj.material)) {
+          for (const mat of obj.material) {
+            mat.clippingPlanes = planes
+            mat.clipShadows = true
+          }
+        } else if (obj.material) {
+          obj.material.clippingPlanes = planes
+          obj.material.clipShadows = true
+        }
+      }
+    })
   }
 
   private setupLighting(): void {
@@ -710,6 +794,7 @@ export class ViewportEngine {
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFShadowMap
+    renderer.localClippingEnabled = true
     renderer.setClearColor(0x0b0d10, 1)
     renderer.autoClear = false
 
@@ -829,6 +914,10 @@ export class ViewportEngine {
         this.targetPumpDutyPct = typeof duty === 'number' ? duty : 25.0
       } else if (part.part_id === 'brake_system') {
         this.targetBrakeTempC = part.temp_c
+      } else if (part.part_id === 'pmsm_motor') {
+        this.targetMotorTempC = part.temp_c
+      } else if (part.part_id === 'reduction_gearbox') {
+        this.targetGearboxTempC = part.temp_c
       } else if (part.part_id === 'suspension_struts') {
         const rough = part.metrics.road_roughness
         this.targetRoadRoughness = typeof rough === 'number' ? rough : 0.12
@@ -855,6 +944,7 @@ export class ViewportEngine {
       Math.max(frame.thermal_risk_score, frame.active_faults.length > 0 ? 0.65 : 0.0),
     )
     this.targetSpeedMps = frame.speed_kmh / 3.6
+    this.targetMotorRpm = Math.abs(frame.motor_rpm)
     this.targetGradePct = Math.min(Math.max(frame.grade_pct, -18.0), 18.0)
     const netDriveKw =
       frame.regen_power_kw > 0.1 ? -frame.regen_power_kw : frame.motor_power_kw
@@ -904,14 +994,18 @@ export class ViewportEngine {
 
     const brakeSpec = this.partSpecs.brake_system ?? 'cast_iron'
     if (brakeSpec === 'carbon_ceramic') {
+      hooks.brakeRotorMat.userData.baseColorHex = 0x1f242d
       hooks.brakeRotorMat.color.setHex(0x1f242d)
       hooks.brakeRotorMat.metalness = 0.35
       hooks.brakeRotorMat.roughness = 0.72
+      hooks.brakeCaliperMat.userData.baseColorHex = 0xb45309
       hooks.brakeCaliperMat.color.setHex(0xb45309)
     } else {
+      hooks.brakeRotorMat.userData.baseColorHex = 0x64748b
       hooks.brakeRotorMat.color.setHex(0x64748b)
       hooks.brakeRotorMat.metalness = 0.91
       hooks.brakeRotorMat.roughness = 0.23
+      hooks.brakeCaliperMat.userData.baseColorHex = 0x334155
       hooks.brakeCaliperMat.color.setHex(0x334155)
     }
 
@@ -927,21 +1021,30 @@ export class ViewportEngine {
     for (const obj of hooks.rearCoolingLoopObjects) {
       obj.visible = showLiquid && coolingVisible && layout !== 'fwd'
     }
+    hooks.coolingBodyMat.userData.baseColorHex = showLiquid ? 0x1f3644 : 0x475569
     hooks.coolingBodyMat.color.setHex(showLiquid ? 0x1f3644 : 0x475569)
 
     this.syncDrivetrainLayout()
 
     const invSpec = this.partSpecs.traction_inverter ?? 'igbt_standard'
-    hooks.inverterBodyMat.color.setHex(invSpec === 'sic_performance' ? 0x475569 : 0x2d3748)
+    const invHex = invSpec === 'sic_performance' ? 0x475569 : 0x2d3748
+    hooks.inverterBodyMat.userData.baseColorHex = invHex
+    hooks.inverterBodyMat.color.setHex(invHex)
 
     const packSpec = this.partSpecs.battery_pack ?? 'lfp_prism'
-    hooks.batteryRailMat.color.setHex(packSpec === 'nmc_high_density' ? 0x312e81 : 0x262e3a)
+    const packHex = packSpec === 'nmc_high_density' ? 0x312e81 : 0x262e3a
+    hooks.batteryRailMat.userData.baseColorHex = packHex
+    hooks.batteryRailMat.color.setHex(packHex)
 
     const suspSpec = this.partSpecs.suspension_struts ?? 'twin_tube_std'
-    hooks.strutSpringMat.color.setHex(suspSpec === 'adaptive_monotube' ? 0x38bdf8 : 0x64748b)
+    const suspHex = suspSpec === 'adaptive_monotube' ? 0x38bdf8 : 0x64748b
+    hooks.strutSpringMat.userData.baseColorHex = suspHex
+    hooks.strutSpringMat.color.setHex(suspHex)
 
     const tireSpec = this.partSpecs.tyres_hubs ?? 'eco_low_crr'
-    hooks.alloyMat.color.setHex(tireSpec === 'all_terrain_grip' ? 0x948364 : 0x7c8798)
+    const alloyHex = tireSpec === 'all_terrain_grip' ? 0x948364 : 0x7c8798
+    hooks.alloyMat.userData.baseColorHex = alloyHex
+    hooks.alloyMat.color.setHex(alloyHex)
   }
 
   getDrivetrainLayout(): DrivetrainLayout {
@@ -1320,9 +1423,133 @@ export class ViewportEngine {
       if (mat.uniforms.uHealthMode) {
         mat.uniforms.uHealthMode.value = mode === 'health' ? 1.0 : 0.0
       }
+      if (mat.uniforms.uThermalOverlay) {
+        mat.uniforms.uThermalOverlay.value = this.thermalOverlayEnabled ? 1.0 : 0.0
+      }
     }
     this.visualsDirty = true
     this.refreshPartVisuals()
+  }
+
+  setThermalOverlay(enabled: boolean): void {
+    this.thermalOverlayEnabled = enabled
+    for (const mat of this.rig.moduleMaterials) {
+      if (mat.uniforms.uThermalOverlay) {
+        mat.uniforms.uThermalOverlay.value = enabled ? 1.0 : 0.0
+      }
+    }
+    this.visualsDirty = true
+    this.refreshPartVisuals()
+  }
+
+  getThermalOverlay(): boolean {
+    return this.thermalOverlayEnabled
+  }
+
+  setInternalExplodeFactor(factor: number): void {
+    this.bench.setInternalExplodeFactor(factor)
+  }
+
+  onSectionCutCoordChange(cb: SectionCutCoordCallback): () => void {
+    this.sectionCoordCallbacks.add(cb)
+    return () => {
+      this.sectionCoordCallbacks.delete(cb)
+    }
+  }
+
+  setSectionCut(patch: Partial<SectionCutState>): void {
+    const nextEnabled = patch.enabled ?? this.sectionCutState.enabled
+    if (nextEnabled && this.openingSequence.isActive()) {
+      this.cancelOpeningSequence(false)
+    }
+    this.sectionCutState = {
+      enabled: nextEnabled,
+      axis: patch.axis ?? this.sectionCutState.axis,
+      position:
+        patch.position !== undefined
+          ? Math.min(Math.max(patch.position, 0.0), 1.0)
+          : this.sectionCutState.position,
+      flipped: patch.flipped ?? this.sectionCutState.flipped,
+    }
+    this.updateSectionClipPlaneAndReticle()
+  }
+
+  getSectionCutState(): SectionCutState {
+    return { ...this.sectionCutState }
+  }
+
+  private getActiveSectionBounds(): SectionPlaneBounds {
+    if (this.benchPartId !== null) {
+      return this.bench.getSectionBounds()
+    }
+    const exp = this.displayedExplodeFactor
+    const halfLen = this.displayedLengthMm / 2000.0 + 0.14 + exp * 0.36
+    const halfWid = this.displayedWidthMm / 2000.0 + 0.14 + exp * 0.44
+    const minY = Math.min(0.0, -0.02 - exp * 0.36)
+    const maxY = this.displayedHeightMm / 1000.0 + 0.14 + exp * 0.75
+    return {
+      minX: -halfLen,
+      maxX: halfLen,
+      minY,
+      maxY,
+      minZ: -halfWid,
+      maxZ: halfWid,
+    }
+  }
+
+  private updateSectionClipPlaneAndReticle(): void {
+    if (!this.sectionCutState.enabled) {
+      this.sectionClipPlane.normal.set(-1, 0, 0)
+      this.sectionClipPlane.constant = 10000
+      this.sectionReticleGroup.visible = false
+      if (this.lastSectionCoordMm !== null) {
+        this.lastSectionCoordMm = null
+        for (const cb of this.sectionCoordCallbacks) cb(0)
+      }
+      return
+    }
+
+    const bounds = this.getActiveSectionBounds()
+    const pos = Math.min(Math.max(this.sectionCutState.position, 0.0), 1.0)
+    const sign = this.sectionCutState.flipped ? 1.0 : -1.0
+    const spanX = Math.max(bounds.maxX - bounds.minX, 0.1)
+    const spanY = Math.max(bounds.maxY - bounds.minY, 0.1)
+    const spanZ = Math.max(bounds.maxZ - bounds.minZ, 0.1)
+    const pad = Math.min(Math.max(Math.max(spanX, spanY, spanZ) * 0.06, 0.02), 0.14)
+    const centerX = (bounds.minX + bounds.maxX) * 0.5
+    const centerY = (bounds.minY + bounds.maxY) * 0.5
+    const centerZ = (bounds.minZ + bounds.maxZ) * 0.5
+
+    let cutCoord = 0.0
+    if (this.sectionCutState.axis === 'x') {
+      cutCoord = THREE.MathUtils.lerp(bounds.minX, bounds.maxX, pos)
+      this.sectionClipPlane.normal.set(sign, 0, 0)
+      this.sectionClipPlane.constant = -sign * cutCoord
+      this.sectionReticleGroup.rotation.set(0, Math.PI * 0.5, 0)
+      this.sectionReticleGroup.position.set(cutCoord, centerY, centerZ)
+      this.sectionReticleGroup.scale.set(spanZ + pad, spanY + pad, 1)
+    } else if (this.sectionCutState.axis === 'y') {
+      cutCoord = THREE.MathUtils.lerp(bounds.minY, bounds.maxY, pos)
+      this.sectionClipPlane.normal.set(0, sign, 0)
+      this.sectionClipPlane.constant = -sign * cutCoord
+      this.sectionReticleGroup.rotation.set(-Math.PI * 0.5, 0, 0)
+      this.sectionReticleGroup.position.set(centerX, cutCoord, centerZ)
+      this.sectionReticleGroup.scale.set(spanX + pad, spanZ + pad, 1)
+    } else {
+      cutCoord = THREE.MathUtils.lerp(bounds.minZ, bounds.maxZ, pos)
+      this.sectionClipPlane.normal.set(0, 0, sign)
+      this.sectionClipPlane.constant = -sign * cutCoord
+      this.sectionReticleGroup.rotation.set(0, 0, 0)
+      this.sectionReticleGroup.position.set(centerX, centerY, cutCoord)
+      this.sectionReticleGroup.scale.set(spanX + pad, spanY + pad, 1)
+    }
+
+    this.sectionReticleGroup.visible = true
+    const coordMm = Math.round(cutCoord * 1000)
+    if (coordMm !== this.lastSectionCoordMm) {
+      this.lastSectionCoordMm = coordMm
+      for (const cb of this.sectionCoordCallbacks) cb(coordMm)
+    }
   }
 
   isolateSelectedPart(enabled: boolean): void {
@@ -1383,6 +1610,8 @@ export class ViewportEngine {
       const aspect = this.width / Math.max(1, this.height)
       const res = this.bench.enter(partId, this.rig, aspect, this.perspectiveCamera.fov)
       this.benchPartId = partId
+      this.bench.setClippingPlanes([this.sectionClipPlane])
+      this.updateSectionClipPlaneAndReticle()
 
       this.rig.root.visible = false
       this.stageGroup.visible = false
@@ -1428,6 +1657,7 @@ export class ViewportEngine {
 
       this.visualsDirty = true
       this.refreshPartVisuals()
+      this.updateSectionClipPlaneAndReticle()
       for (const cb of this.benchChangeCallbacks) {
         cb(null)
       }
@@ -1466,6 +1696,7 @@ export class ViewportEngine {
     const arch = ARCHETYPE_DEFAULT_ARCHITECTURES[resolved]
     const rebuilt = swapRigVisualArchitecture(this.rig, arch)
     if (rebuilt) {
+      this.applySectionClipToRig()
       this.applyShellOpacity()
       this.visualsDirty = true
       this.refreshPartVisuals()
@@ -1487,6 +1718,7 @@ export class ViewportEngine {
     const prevArchetype = this.rig.archetype
     const rebuilt = swapRigVisualArchitecture(this.rig, resolvedArch)
     if (rebuilt) {
+      this.applySectionClipToRig()
       this.applyShellOpacity()
       this.visualsDirty = true
       this.refreshPartVisuals()
@@ -1522,6 +1754,7 @@ export class ViewportEngine {
     const resolvedArch = resolveVisualArchitectureFromProportions(nextProps)
     const prevArchetype = this.rig.archetype
     if (swapRigVisualArchitecture(this.rig, resolvedArch)) {
+      this.applySectionClipToRig()
       this.applyShellOpacity()
       this.visualsDirty = true
       this.refreshPartVisuals()
@@ -1854,6 +2087,13 @@ export class ViewportEngine {
       }
     }
 
+    const isThermalHighlightTarget =
+      !inHealthMode &&
+      this.thermalOverlayEnabled &&
+      !isCategoryDimmed &&
+      isIsolatedTarget &&
+      !(isSwapTarget || isSelected || isHovered || isSeqHighlight || status === 'CRITICAL')
+
     const emissiveHex =
       isSwapTarget || isSelected || isHovered || isSeqHighlight
         ? 0x38bdf8
@@ -1877,7 +2117,7 @@ export class ViewportEngine {
                 : isSelected || isHovered || isSeqHighlight
                   ? 0.24
                   : 0.08
-          : partId === 'brake_system' && brakeGlowFactor > 0.05
+          : partId === 'brake_system' && !inHealthMode && !this.thermalOverlayEnabled && brakeGlowFactor > 0.05
             ? 0.18 + 0.62 * brakeGlowFactor
             : status === 'CRITICAL'
               ? 0.24 + 0.20 * pulseWave
@@ -1903,6 +2143,53 @@ export class ViewportEngine {
       }
       mat.emissiveIntensity = emissiveStrength
 
+      if (isThermalHighlightTarget) {
+        const role = mat.userData.thermalRole
+        if (role === 'brake_rotor') {
+          applySubtleThermalHeatmapTint(mat, this.displayedBrakeTempC, {
+            onsetTempC: 45,
+            criticalTempC: 205,
+            maxAlbedoMix: 0.52,
+            maxEmissive: 0.56,
+            simTimeS: this.simClockS,
+          })
+        } else if (role === 'brake_caliper') {
+          applySubtleThermalHeatmapTint(mat, this.displayedBrakeTempC, {
+            onsetTempC: 55,
+            criticalTempC: 215,
+            maxAlbedoMix: 0.22,
+            maxEmissive: 0.16,
+            simTimeS: this.simClockS,
+          })
+        } else if (role === 'edu_housing') {
+          applySubtleThermalHeatmapTint(mat, this.displayedMotorTempC, {
+            onsetTempC: 30,
+            criticalTempC: 115,
+            maxAlbedoMix: 0.34,
+            maxEmissive: 0.24,
+            coolBaselineMix: 0.05,
+            simTimeS: this.simClockS,
+          })
+        } else if (role === 'edu_stator') {
+          applySubtleThermalHeatmapTint(mat, this.displayedMotorTempC, {
+            onsetTempC: 34,
+            criticalTempC: 120,
+            maxAlbedoMix: 0.4,
+            maxEmissive: 0.3,
+            simTimeS: this.simClockS,
+          })
+        } else if (role === 'gearbox') {
+          applySubtleThermalHeatmapTint(mat, this.displayedGearboxTempC, {
+            onsetTempC: 30,
+            criticalTempC: 110,
+            maxAlbedoMix: 0.32,
+            maxEmissive: 0.22,
+            coolBaselineMix: 0.04,
+            simTimeS: this.simClockS,
+          })
+        }
+      }
+
       if (isCategoryDimmed) {
         mat.transparent = true
         mat.opacity = 0.20
@@ -1923,6 +2210,9 @@ export class ViewportEngine {
       isSwapTarget ||
       status === 'CRITICAL' ||
       (partId === 'ccs2_charge_port' && this.targetIsCharging) ||
+      (!inHealthMode &&
+        this.thermalOverlayEnabled &&
+        (partId === 'brake_system' || partId === 'pmsm_motor' || partId === 'reduction_gearbox')) ||
       (partId === 'brake_system' && !inHealthMode && brakeGlowFactor > 0.05)
     )
   }
@@ -1938,11 +2228,16 @@ export class ViewportEngine {
   private refreshPartVisuals(): void {
     const isolating = this.isolatedPartId !== null
     const inHealthMode = this.displayMode === 'health'
+    if (!inHealthMode) {
+      this.syncSpecVisuals()
+    } else {
+      this.syncDrivetrainLayout()
+    }
     const swapActive =
       this.swapHighlightPartId !== null && this.swapHighlightRemainingS > 0.0
     const swapEnvelope = this.getSwapEnvelope(swapActive)
     const pulseWave = 0.5 + 0.5 * Math.sin(this.simClockS * 6.0)
-    const brakeGlowFactor = Math.min(Math.max((this.targetBrakeTempC - 65.0) / 140.0, 0.0), 1.0)
+    const brakeGlowFactor = Math.min(Math.max((this.displayedBrakeTempC - 65.0) / 140.0, 0.0), 1.0)
 
     this.hasAnimatedModulePulse = swapActive && this.swapHighlightPartId === 'battery_pack'
     this.refreshModuleVisuals(isolating, swapActive, swapEnvelope)
@@ -1965,11 +2260,6 @@ export class ViewportEngine {
       }
     }
 
-    if (!inHealthMode) {
-      this.syncSpecVisuals()
-    } else {
-      this.syncDrivetrainLayout()
-    }
     this.visualsDirty = false
   }
 
@@ -1983,7 +2273,7 @@ export class ViewportEngine {
       this.swapHighlightPartId !== null && this.swapHighlightRemainingS > 0.0
     const swapEnvelope = this.getSwapEnvelope(swapActive)
     const pulseWave = 0.5 + 0.5 * Math.sin(this.simClockS * 6.0)
-    const brakeGlowFactor = Math.min(Math.max((this.targetBrakeTempC - 65.0) / 140.0, 0.0), 1.0)
+    const brakeGlowFactor = Math.min(Math.max((this.displayedBrakeTempC - 65.0) / 140.0, 0.0), 1.0)
 
     if (this.hasAnimatedModulePulse) {
       this.refreshModuleVisuals(isolating, swapActive, swapEnvelope)
@@ -2024,7 +2314,12 @@ export class ViewportEngine {
     this.pointerNdc.y = -((clientY - this.domRectTop) / this.domRectHeight) * 2 + 1
     this.raycaster.setFromCamera(this.pointerNdc, this.activeCamera)
     const hits = this.raycaster.intersectObjects(this.rig.pickableMeshes, false)
-    const first = hits.find((hit) => isObjectChainVisible(hit.object))
+    const first = hits.find(
+      (hit) =>
+        isObjectChainVisible(hit.object) &&
+        (!this.sectionCutState.enabled ||
+          this.sectionClipPlane.distanceToPoint(hit.point) >= -1e-4),
+    )
     if (!first) return { moduleId: null, partId: null }
     const rawMod = first.object.userData.moduleId
     const rawPart = first.object.userData.partId
@@ -2277,6 +2572,30 @@ export class ViewportEngine {
     this.simClockS += dt
     const smoothAlpha = 1.0 - Math.exp(-12.0 * dt)
 
+    this.displayedFaultIntensity +=
+      (this.targetFaultIntensity - this.displayedFaultIntensity) * smoothAlpha
+    this.displayedSpeedMps += (this.targetSpeedMps - this.displayedSpeedMps) * smoothAlpha
+    this.displayedMotorRpm += (this.targetMotorRpm - this.displayedMotorRpm) * smoothAlpha
+    this.displayedBrakeTempC += (this.targetBrakeTempC - this.displayedBrakeTempC) * smoothAlpha
+    this.displayedMotorTempC += (this.targetMotorTempC - this.displayedMotorTempC) * smoothAlpha
+    this.displayedGearboxTempC += (this.targetGearboxTempC - this.displayedGearboxTempC) * smoothAlpha
+    this.displayedFlowPowerKw += (this.targetFlowPowerKw - this.displayedFlowPowerKw) * smoothAlpha
+    this.displayedChargingPowerKw +=
+      (this.targetChargingPowerKw - this.displayedChargingPowerKw) * smoothAlpha
+
+    for (let i = 0; i < NUM_BATTERY_MODULES; i++) {
+      this.displayedTempsC[i] += (this.targetTempsC[i] - this.displayedTempsC[i]) * smoothAlpha
+    }
+
+    const dutyNorm = Math.min(Math.max(this.targetPumpDutyPct / 100.0, 0.0), 1.0)
+    const rawFlowNorm = Math.min(this.displayedFlowPowerKw / 75.0, 1.0)
+    const normalizedFlow =
+      this.displayedFlowPowerKw > 0.2 ? Math.max(rawFlowNorm, 0.16) : 0.0
+    const dirSign = this.targetIsRegen ? -1.0 : 1.0
+    const flowRate = 0.65 + 2.4 * normalizedFlow
+    this.flowPhase = (this.flowPhase + dirSign * flowRate * dt) % 100.0
+    this.coolantPhase = (this.coolantPhase + (0.4 + 2.8 * dutyNorm) * dt) % 100.0
+
     if (this.benchPartId !== null) {
       this.rainLines.visible = false
       this.windLines.visible = false
@@ -2311,7 +2630,27 @@ export class ViewportEngine {
       this.controls.autoRotateSpeed = 0.9
       this.controls.autoRotate = this.autoOrbitEnabled && !this.cameraLerpActive
       this.controls.update()
-      this.bench.update(this.activeCamera, this.controls.target)
+      this.bench.update(this.activeCamera, this.controls.target, {
+        dt,
+        simTimeS: this.simClockS,
+        speedMps: this.displayedSpeedMps,
+        motorRpm: this.displayedMotorRpm,
+        pumpDutyPct: this.targetPumpDutyPct,
+        flowPhase: this.flowPhase,
+        flowIntensity: normalizedFlow,
+        isRegen: this.targetIsRegen,
+        coolantPhase: this.coolantPhase,
+        coolantIntensity: dutyNorm,
+        thermalOverlayEnabled: this.thermalOverlayEnabled,
+        displayMode: this.displayMode,
+        faultIntensity: this.displayedFaultIntensity,
+        moduleTempsC: this.displayedTempsC,
+        brakeTempC: this.displayedBrakeTempC,
+        motorTempC: this.displayedMotorTempC,
+        gearboxTempC: this.displayedGearboxTempC,
+        partStatuses: this.partStatuses,
+      })
+      this.updateSectionClipPlaneAndReticle()
 
       this.renderer.setScissorTest(false)
       this.renderer.setViewport(0, 0, this.width, this.height)
@@ -2336,9 +2675,6 @@ export class ViewportEngine {
       return
     }
 
-    this.displayedFaultIntensity +=
-      (this.targetFaultIntensity - this.displayedFaultIntensity) * smoothAlpha
-    this.displayedSpeedMps += (this.targetSpeedMps - this.displayedSpeedMps) * smoothAlpha
     this.roadBlendValue += ((this.roadMotionEnabled ? 1.0 : 0.0) - this.roadBlendValue) * smoothAlpha
     if (this.roadMotionEnabled && !this.targetIsCharging) {
       this.roadScrollDistanceM = (this.roadScrollDistanceM + this.displayedSpeedMps * dt) % 2200.0
@@ -2377,9 +2713,6 @@ export class ViewportEngine {
       this.contactShadowMaterial.opacity =
         0.85 * Math.max(0.2, 1.0 - 0.6 * this.displayedExplodeFactor)
     }
-    this.displayedFlowPowerKw += (this.targetFlowPowerKw - this.displayedFlowPowerKw) * smoothAlpha
-    this.displayedChargingPowerKw +=
-      (this.targetChargingPowerKw - this.displayedChargingPowerKw) * smoothAlpha
 
     if (this.swapHighlightRemainingS > 0.0) {
       this.swapHighlightRemainingS = Math.max(0.0, this.swapHighlightRemainingS - dt)
@@ -2531,13 +2864,15 @@ export class ViewportEngine {
     }
 
     for (let i = 0; i < NUM_BATTERY_MODULES; i++) {
-      this.displayedTempsC[i] += (this.targetTempsC[i] - this.displayedTempsC[i]) * smoothAlpha
       const mat = this.rig.moduleMaterials[i]
       if (mat) {
         if (mat.uniforms.uTemp) mat.uniforms.uTemp.value = this.displayedTempsC[i]
         if (mat.uniforms.uTime) mat.uniforms.uTime.value = this.simClockS
         if (mat.uniforms.uFaultIntensity) {
           mat.uniforms.uFaultIntensity.value = this.displayedFaultIntensity
+        }
+        if (mat.uniforms.uThermalOverlay) {
+          mat.uniforms.uThermalOverlay.value = this.thermalOverlayEnabled ? 1.0 : 0.0
         }
       }
     }
@@ -2558,7 +2893,10 @@ export class ViewportEngine {
       this.refreshAnimatedPartVisuals()
     }
 
+    this.updateSectionClipPlaneAndReticle()
+
     const wheelOmega = this.displayedSpeedMps / WHEEL_RADIUS_M
+    const rawMotorOmega = (this.displayedMotorRpm * Math.PI * 2.0) / 60.0
     for (const wheel of this.rig.wheelSpinGroups) {
       wheel.rotation.z -= wheelOmega * dt
     }
@@ -2566,26 +2904,25 @@ export class ViewportEngine {
     const eduSpins = this.rig.specHooks.eduSpinBindings
     for (let i = 0; i < eduSpins.length; i++) {
       const spinItem = eduSpins[i]
-      spinItem.obj.rotation.z -= wheelOmega * spinItem.ratio * dt
+      const omega =
+        spinItem.spinSource === 'motor' && rawMotorOmega > 0.05
+          ? rawMotorOmega
+          : wheelOmega * spinItem.ratio
+      const dir = spinItem.spinDir ?? 1
+      spinItem.obj.rotation.z -= omega * dir * dt
     }
 
-    const dutyNorm = Math.min(Math.max(this.targetPumpDutyPct / 100.0, 0.0), 1.0)
     const fanOmega = 2.0 + 18.0 * dutyNorm
     for (const rotor of this.rig.specHooks.radiatorFanRotors) {
       rotor.rotation.x += fanOmega * dt
     }
 
-    const normalizedFlow = Math.min(this.displayedFlowPowerKw / 75.0, 1.0)
-    const dirSign = this.targetIsRegen ? -1.0 : 1.0
-    const flowRate = 0.65 + 2.4 * normalizedFlow
-    this.flowPhase = (this.flowPhase + dirSign * flowRate * dt) % 100.0
     for (const flowMat of this.rig.energyFlowMaterials) {
       if (flowMat.uniforms.uPhase) flowMat.uniforms.uPhase.value = this.flowPhase
       if (flowMat.uniforms.uIntensity) flowMat.uniforms.uIntensity.value = normalizedFlow
       if (flowMat.uniforms.uIsRegen) flowMat.uniforms.uIsRegen.value = this.targetIsRegen ? 1.0 : 0.0
     }
 
-    this.coolantPhase = (this.coolantPhase + (0.4 + 2.8 * dutyNorm) * dt) % 100.0
     for (const coolMat of this.rig.specHooks.coolantFlowMaterials) {
       if (coolMat.uniforms.uPhase) coolMat.uniforms.uPhase.value = this.coolantPhase
       if (coolMat.uniforms.uIntensity) coolMat.uniforms.uIntensity.value = dutyNorm
@@ -2746,5 +3083,6 @@ export class ViewportEngine {
     this.sequenceCalloutMoveCallbacks.clear()
     this.benchChangeCallbacks.clear()
     this.benchOpenRequestCallbacks.clear()
+    this.sectionCoordCallbacks.clear()
   }
 }

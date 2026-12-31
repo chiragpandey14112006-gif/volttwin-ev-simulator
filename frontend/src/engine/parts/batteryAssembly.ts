@@ -152,6 +152,9 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
   })
 
   // 1B. Internal 16 Prismatic/Cylindrical Cell Module Arrays + Instanced Terminal Caps
+  const modulesSubGroup = new THREE.Group()
+  batteryGroup.add(modulesSubGroup)
+
   const moduleMeshes: THREE.Mesh[] = []
   const moduleMaterials: THREE.ShaderMaterial[] = []
   const moduleHighlightEdges: THREE.LineSegments[] = []
@@ -176,10 +179,10 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
       category: 'energy_charging',
       subsystem: BATTERY_SUBSYSTEM,
       subComponentName: 'Prismatic / Cylindrical Cell Module Array',
-      explodeVector: new THREE.Vector3(0, -0.18, 0),
+      explodeVector: new THREE.Vector3(0, 0.08, 0),
       moduleId: idx,
     }
-    batteryGroup.add(modMesh)
+    modulesSubGroup.add(modMesh)
 
     const highlight = addWireframeOverlay(modMesh, moduleGeom, 0xe6edf3, 0.32, 20)
     moduleMeshes.push(modMesh)
@@ -202,9 +205,9 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
     category: 'energy_charging',
     subsystem: BATTERY_SUBSYSTEM,
     subComponentName: 'Prismatic / Cylindrical Cell Module Array',
-    explodeVector: new THREE.Vector3(0, -0.18, 0),
+    explodeVector: new THREE.Vector3(0, 0.08, 0),
   })
-  batteryGroup.add(cellCapsInst)
+  modulesSubGroup.add(cellCapsInst)
 
   // 1C. Internal Copper Busbar Interconnects (Series links + rear crossover + orange clips)
   const busbarArrayGroup = new THREE.Group()
@@ -338,13 +341,21 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
   topCoverGroup.add(coverBolts)
 
   // Pre-tag child sub-assemblies BEFORE registerPartGroup so parent registration keeps exact subComponentName & explodeVector
+  tagSubAssembly(modulesSubGroup, {
+    partId: 'battery_pack',
+    partName: 'HV Skateboard Battery Pack',
+    category: 'energy_charging',
+    subsystem: BATTERY_SUBSYSTEM,
+    subComponentName: 'Prismatic / Cylindrical Cell Module Array',
+    explodeVector: new THREE.Vector3(0, 0.08, 0),
+  })
   tagSubAssembly(busbarArrayGroup, {
     partId: 'battery_pack',
     partName: 'HV Skateboard Battery Pack',
     category: 'energy_charging',
     subsystem: BATTERY_SUBSYSTEM,
     subComponentName: 'Copper Busbar Interconnects',
-    explodeVector: new THREE.Vector3(0, 0.18, 0),
+    explodeVector: new THREE.Vector3(0, 0.19, 0),
   })
   tagSubAssembly(bduGroup, {
     partId: 'battery_pack',
@@ -352,7 +363,7 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
     category: 'energy_charging',
     subsystem: BATTERY_SUBSYSTEM,
     subComponentName: 'HV Contactors, Pyro-Fuse & MSD Plug',
-    explodeVector: new THREE.Vector3(0.14, 0.26, 0),
+    explodeVector: new THREE.Vector3(0.14, 0.27, 0),
   })
   tagSubAssembly(topCoverGroup, {
     partId: 'battery_pack',
@@ -374,8 +385,9 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
     BATTERY_SUBSYSTEM,
     'Extruded Al Crash-Frame Tray',
   )
-  appendSubLocalExplode(batteryBinding, busbarArrayGroup, new THREE.Vector3(0, 0.18, 0))
-  appendSubLocalExplode(batteryBinding, bduGroup, new THREE.Vector3(0.14, 0.26, 0))
+  appendSubLocalExplode(batteryBinding, modulesSubGroup, new THREE.Vector3(0, 0.08, 0))
+  appendSubLocalExplode(batteryBinding, busbarArrayGroup, new THREE.Vector3(0, 0.19, 0))
+  appendSubLocalExplode(batteryBinding, bduGroup, new THREE.Vector3(0.14, 0.27, 0))
   appendSubLocalExplode(batteryBinding, topCoverGroup, new THREE.Vector3(0, 0.46, 0))
 
   // =========================================================================
@@ -397,18 +409,20 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
   bmsGroup.add(new THREE.Mesh(bmsBoxGeom, bmsMat))
   addWireframeOverlay(bmsGroup, bmsBoxGeom, 0x38bdf8, 0.55, 20)
 
+  const bmsPcbSubGroup = new THREE.Group()
   const masterPcb = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.01, 0.34), bmsPcbMat)
   masterPcb.position.set(0, 0.026, 0)
-  bmsGroup.add(masterPcb)
+  bmsPcbSubGroup.add(masterPcb)
 
   const safetyMcu = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.01, 0.044), bmsChipMat)
   safetyMcu.position.set(0.01, 0.034, 0)
-  bmsGroup.add(safetyMcu)
+  bmsPcbSubGroup.add(safetyMcu)
   for (const zIso of [-0.09, -0.045, 0.045, 0.09]) {
     const xfmr = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.012, 0.024), bmsChipMat)
     xfmr.position.set(-0.035, 0.035, zIso)
-    bmsGroup.add(xfmr)
+    bmsPcbSubGroup.add(xfmr)
   }
+  bmsGroup.add(bmsPcbSubGroup)
 
   const ledMesh = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.014, 0.26), bmsLedMat)
   ledMesh.position.set(0.09, 0.01, 0)
@@ -464,6 +478,14 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
   )
   bmsBinding.solidMaterials.push(bmsMat, bmsHdrMat, bmsPcbMat, bmsChipMat, bmsShieldMat, isoSpiMat)
 
+  tagSubAssembly(bmsPcbSubGroup, {
+    partId: 'bms_controller',
+    partName: 'Battery Management System (BMS)',
+    category: 'energy_charging',
+    subsystem: BATTERY_SUBSYSTEM,
+    subComponentName: 'BMS Master Controller PCB',
+    explodeVector: new THREE.Vector3(0, 0.07, 0),
+  })
   tagSubAssembly(bmsLidSubGroup, {
     partId: 'bms_controller',
     partName: 'Battery Management System (BMS)',
@@ -483,6 +505,7 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
     BATTERY_SUBSYSTEM,
     'BMS Master Controller PCB',
   )
+  appendSubLocalExplode(bmsBinding, bmsPcbSubGroup, new THREE.Vector3(0, 0.07, 0))
   appendSubLocalExplode(bmsBinding, bmsLidSubGroup, new THREE.Vector3(0, 0.14, 0))
   registerPartGroup(
     bmsBinding,
@@ -510,11 +533,14 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
   coldPlateGroup.add(new THREE.Mesh(plateGeom, coldPlateMat))
   addWireframeOverlay(coldPlateGroup, plateGeom, 0x38bdf8, 0.58, 20)
 
+  const timSubGroup = new THREE.Group()
   const timGeom = new THREE.BoxGeometry(1.92, 0.004, 1.12)
   const timMesh = new THREE.Mesh(timGeom, timPadMat)
   timMesh.position.set(0, 0.008, 0)
-  coldPlateGroup.add(timMesh)
+  timSubGroup.add(timMesh)
+  coldPlateGroup.add(timSubGroup)
 
+  const serpTubeSubGroup = new THREE.Group()
   // Continuous serpentine cooling tube weaving across 8 passes underneath the modules
   const serpPts: THREE.Vector3[] = [new THREE.Vector3(1.01, -0.006, -0.46)]
   const passZ = [-0.46, -0.32, -0.18, -0.06, 0.06, 0.18, 0.32, 0.46]
@@ -529,23 +555,24 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
 
   const serpCurve = new THREE.CatmullRomCurve3(serpPts, false, 'catmullrom', 0.18)
   const serpGeom = new THREE.TubeGeometry(serpCurve, 96, 0.011, 8, false)
-  coldPlateGroup.add(new THREE.Mesh(serpGeom, coldChannelMat))
+  serpTubeSubGroup.add(new THREE.Mesh(serpGeom, coldChannelMat))
 
-  const coldPlateFlowMat = createCoolantFlowMaterial()
+  const coldPlateFlowMat = createCoolantFlowMaterial('cold')
   const coldPlateFlowMesh = new THREE.Mesh(
     new THREE.TubeGeometry(serpCurve, 96, 0.015, 8, false),
     coldPlateFlowMat,
   )
   coldPlateFlowMesh.userData.skipPick = true
-  coldPlateGroup.add(coldPlateFlowMesh)
+  serpTubeSubGroup.add(coldPlateFlowMesh)
 
   const manifoldPortGeom = new THREE.CylinderGeometry(0.017, 0.017, 0.068, 12)
   manifoldPortGeom.rotateZ(Math.PI / 2)
   for (const zOff of [-0.46, 0.46]) {
     const port = new THREE.Mesh(manifoldPortGeom, coldChannelMat)
     port.position.set(1.01, -0.004, zOff)
-    coldPlateGroup.add(port)
+    serpTubeSubGroup.add(port)
   }
+  coldPlateGroup.add(serpTubeSubGroup)
 
   const coldPlateBinding = createPartBinding(
     'battery_thermal_plate',
@@ -555,6 +582,22 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
     coldPlateGroup.position.clone(),
   )
   coldPlateBinding.solidMaterials.push(coldPlateMat, coldChannelMat, timPadMat)
+  tagSubAssembly(timSubGroup, {
+    partId: 'battery_thermal_plate',
+    partName: 'Serpentine Liquid Cold Plate & TIM',
+    category: 'thermal_cabin',
+    subsystem: THERMAL_SUBSYSTEM,
+    subComponentName: 'Silicone Thermal Interface Pad (TIM)',
+    explodeVector: new THREE.Vector3(0, 0.12, 0),
+  })
+  tagSubAssembly(serpTubeSubGroup, {
+    partId: 'battery_thermal_plate',
+    partName: 'Serpentine Liquid Cold Plate & TIM',
+    category: 'thermal_cabin',
+    subsystem: THERMAL_SUBSYSTEM,
+    subComponentName: 'Serpentine Dual-Channel Coolant Tube',
+    explodeVector: new THREE.Vector3(0, -0.09, 0),
+  })
   registerPartGroup(
     coldPlateBinding,
     coldPlateGroup,
@@ -565,6 +608,8 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
     THERMAL_SUBSYSTEM,
     'Serpentine Liquid Cold Plate & TIM',
   )
+  appendSubLocalExplode(coldPlateBinding, timSubGroup, new THREE.Vector3(0, 0.12, 0))
+  appendSubLocalExplode(coldPlateBinding, serpTubeSubGroup, new THREE.Vector3(0, -0.09, 0))
 
   return {
     batteryBinding,

@@ -237,7 +237,7 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
     category: 'powertrain_drive',
     subsystem: PE_SUBSYSTEM,
     subComponentName: 'DC-Link Film Capacitor Bank',
-    explodeVector: new THREE.Vector3(-0.04, 0.09, 0.0),
+    explodeVector: new THREE.Vector3(-0.07, 0.09, 0.0),
   })
   tagSubAssembly(invPowerStageGroup, {
     partId: 'traction_inverter',
@@ -245,7 +245,7 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
     category: 'powertrain_drive',
     subsystem: PE_SUBSYSTEM,
     subComponentName: 'IGBT / SiC MOSFET 6-Pack Power Modules',
-    explodeVector: new THREE.Vector3(0.03, 0.11, 0.0),
+    explodeVector: new THREE.Vector3(0.05, 0.11, 0.0),
   })
   tagSubAssembly(invDriverPcbGroup, {
     partId: 'traction_inverter',
@@ -274,8 +274,8 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
     PE_SUBSYSTEM,
     'SiC Inverter Cast-Al Finned Heatsink',
   )
-  appendSubLocalExplode(invBinding, invCapBankGroup, new THREE.Vector3(-0.04, 0.09, 0.0))
-  appendSubLocalExplode(invBinding, invPowerStageGroup, new THREE.Vector3(0.03, 0.11, 0.0))
+  appendSubLocalExplode(invBinding, invCapBankGroup, new THREE.Vector3(-0.07, 0.09, 0.0))
+  appendSubLocalExplode(invBinding, invPowerStageGroup, new THREE.Vector3(0.05, 0.11, 0.0))
   appendSubLocalExplode(invBinding, invDriverPcbGroup, new THREE.Vector3(0, 0.2, 0.0))
   appendSubLocalExplode(invBinding, invCoverGroup, new THREE.Vector3(0, 0.32, 0.0))
 
@@ -296,16 +296,18 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
   obcGroup.add(obcBase)
   addWireframeOverlay(obcBase, obcBaseGeom, 0x64748b, 0.55, 20)
 
+  const obcMagneticsSub = new THREE.Group()
   const obcChokeGeom = new THREE.TorusGeometry(0.036, 0.013, 10, 18)
   obcChokeGeom.rotateX(Math.PI / 2)
   for (const cz of [-0.06, 0.06]) {
     const choke = new THREE.Mesh(obcChokeGeom, obcPalette.copperBusMat)
     choke.position.set(0.055, 0.044, cz)
-    obcGroup.add(choke)
+    obcMagneticsSub.add(choke)
   }
   const obcXfmr = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.028, 0.12), obcPalette.siliconPkgMat)
   obcXfmr.position.set(-0.06, 0.042, 0)
-  obcGroup.add(obcXfmr)
+  obcMagneticsSub.add(obcXfmr)
+  obcGroup.add(obcMagneticsSub)
 
   const portGeom = new THREE.CylinderGeometry(0.044, 0.044, 0.17, 16)
   portGeom.rotateX(Math.PI / 2)
@@ -342,6 +344,14 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
     obcPalette.aluFinMat,
     obcPalette.siliconPkgMat,
   )
+  tagSubAssembly(obcMagneticsSub, {
+    partId: 'obc_charger',
+    partName: 'On-Board Charger (OBC)',
+    category: 'energy_charging',
+    subsystem: PE_SUBSYSTEM,
+    subComponentName: 'PFC Chokes & Planar HF Transformer',
+    explodeVector: new THREE.Vector3(0, 0.075, 0),
+  })
   tagSubAssembly(obcCoverGroup, {
     partId: 'obc_charger',
     partName: 'On-Board Charger (OBC)',
@@ -360,6 +370,7 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
     PE_SUBSYSTEM,
     'On-Board AC Charger (OBC)',
   )
+  appendSubLocalExplode(obcBinding, obcMagneticsSub, new THREE.Vector3(0, 0.075, 0))
   appendSubLocalExplode(obcBinding, obcCoverGroup, new THREE.Vector3(0, 0.16, 0))
 
   // =========================================================================
@@ -427,16 +438,18 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
   pduGroup.add(new THREE.Mesh(pduBoxGeom, pduMat))
   addWireframeOverlay(pduGroup, pduBoxGeom, 0x94a3b8, 0.65, 20)
 
+  const pduInternalsSub = new THREE.Group()
   const pduRelaysGeom = new THREE.CylinderGeometry(0.022, 0.022, 0.044, 14)
   for (const rz of [-0.065, 0.065]) {
     const relay = new THREE.Mesh(pduRelaysGeom, pduPalette.ceramicAlNMat)
     relay.position.set(-0.025, 0.036, rz)
-    pduGroup.add(relay)
+    pduInternalsSub.add(relay)
   }
   const pduFuseGeom = new THREE.BoxGeometry(0.032, 0.022, 0.05)
   const fuseBlock = new THREE.Mesh(pduFuseGeom, pduPalette.hvOrangeMat)
   fuseBlock.position.set(0.035, 0.032, 0.0)
-  pduGroup.add(fuseBlock)
+  pduInternalsSub.add(fuseBlock)
+  pduGroup.add(pduInternalsSub)
 
   const pduCoverGroup = new THREE.Group()
   const pduLid = new THREE.Mesh(new THREE.BoxGeometry(0.172, 0.014, 0.232), pduGlazingMat)
@@ -469,6 +482,14 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
     pduPalette.boltMat,
     pduGlazingMat,
   )
+  tagSubAssembly(pduInternalsSub, {
+    partId: 'hv_pdu_junction',
+    partName: 'HV PDU Contactor Box',
+    category: 'power_electronics',
+    subsystem: PE_SUBSYSTEM,
+    subComponentName: 'HV Relays & Pyro Fuse Block',
+    explodeVector: new THREE.Vector3(0, 0.07, 0),
+  })
   tagSubAssembly(pduCoverGroup, {
     partId: 'hv_pdu_junction',
     partName: 'HV PDU Contactor Box',
@@ -487,6 +508,7 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
     PE_SUBSYSTEM,
     'HV Power Distribution Unit (PDU)',
   )
+  appendSubLocalExplode(pduBinding, pduInternalsSub, new THREE.Vector3(0, 0.07, 0))
   appendSubLocalExplode(pduBinding, pduCoverGroup, new THREE.Vector3(0, 0.16, 0))
 
   // =========================================================================

@@ -292,8 +292,16 @@ export function swapRigWheelStyle(rig: VehicleRig, style: WheelSpokeStyle): bool
     }
 
     const newSpokes = buildWheelSpokesForStyle(style, alloyMat, accentMat, side)
+    const expVec = new THREE.Vector3(0, 0, side * 0.14)
+    newSpokes.userData.assembledPosition = new THREE.Vector3(0, 0, 0)
+    newSpokes.userData.explodedPosition = expVec.clone()
     spinGroup.add(newSpokes)
     if (wheelBinding) {
+      for (const entry of wheelBinding.movableEntries) {
+        if (oldSpokes.includes(entry.obj)) {
+          entry.obj = newSpokes
+        }
+      }
       newSpokes.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           wheelBinding.pickMeshes.push(obj)

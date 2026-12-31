@@ -164,6 +164,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     ccs2InternalFlowMat,
   )
   ccs2InternalFlowMesh.userData.skipPick = true
+  ccs2InternalFlowMesh.userData.preserveVisibility = true
   ccs2InternalFlowMesh.visible = false
   ccs2Group.add(ccs2InternalFlowMesh)
 

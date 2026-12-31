@@ -469,8 +469,18 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     )
     appendSubLocalExplode(
       strutBinding,
+      upperArmPivotGroup,
+      new THREE.Vector3(0, 0.1, spec.side * 0.1),
+    )
+    appendSubLocalExplode(
+      strutBinding,
       coiloverGroup,
       new THREE.Vector3(0, 0.18, spec.side * 0.06),
+    )
+    appendSubLocalExplode(
+      strutBinding,
+      coilMesh,
+      new THREE.Vector3(0, 0.09, 0),
     )
 
     corners.push({

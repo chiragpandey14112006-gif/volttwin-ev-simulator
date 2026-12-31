@@ -3,10 +3,22 @@ import type {
   BenchBoxDimensionsMm,
   DesignPartId,
   PartBenchSceneInfo,
+  PartStatus,
 } from '../types/telemetry'
-import type { VehicleRig } from './vehicle/types'
+import { applySubtleThermalHeatmapTint } from './thermalShader'
+import { WHEEL_RADIUS_M, type VehicleRig } from './vehicle/types'
 
 export type BenchCameraPreset = 'iso' | 'front' | 'side' | 'top' | 'underbody'
+export type SectionAxis = 'x' | 'y' | 'z'
+
+export interface SectionPlaneBounds {
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+  minZ: number
+  maxZ: number
+}
 
 export interface BenchFramingPose {
   position: THREE.Vector3
@@ -21,6 +33,30 @@ export interface BenchEnterResult {
   framing: BenchFramingPose
 }
 
+export interface BenchTelemetryInput {
+  dt: number
+  simTimeS: number
+  speedMps: number
+  motorRpm: number
+  pumpDutyPct: number
+  flowPhase: number
+  flowIntensity: number
+  isRegen: boolean
+  coolantPhase: number
+  coolantIntensity: number
+  thermalOverlayEnabled: boolean
+  displayMode: 'thermal' | 'health'
+  faultIntensity: number
+  moduleTempsC: Float32Array
+  brakeTempC: number
+  motorTempC: number
+  gearboxTempC: number
+  partStatuses: Partial<Record<DesignPartId, PartStatus>>
+}
+
+type ThermalRole = 'brake_rotor' | 'brake_caliper' | 'edu_housing' | 'edu_stator' | 'gearbox'
+type ShaderKind = 'thermal_module' | 'energy_flow' | 'coolant_flow'
+
 interface ClonedMeshRecord {
   mesh: THREE.Mesh
   subComponentName: string
@@ -31,7 +67,9 @@ interface ClonedMeshRecord {
   baseTransparent: boolean
   baseOpacity: number
   baseDepthWrite: boolean
-  isShaderModule: boolean
+  shaderKind: ShaderKind | null
+  moduleId: number | null
+  thermalRole: ThermalRole | null
 }
 
 interface ClonedEdgeRecord {
@@ -39,6 +77,20 @@ interface ClonedEdgeRecord {
   subComponentName: string
   baseColorHex: number
   baseOpacity: number
+}
+
+interface ExplodeNodeRecord {
+  obj: THREE.Object3D
+  assembledPos: THREE.Vector3
+  explodedPos: THREE.Vector3
+}
+
+interface SpinNodeRecord {
+  obj: THREE.Object3D
+  axis: 'x' | 'y' | 'z'
+  ratio: number
+  spinDir: number
+  spinSource: 'wheel' | 'motor' | 'fan'
 }
 
 interface DimensionBadgeEntry {
@@ -52,6 +104,21 @@ const PRESET_VIEW_DIRS: Record<BenchCameraPreset, THREE.Vector3> = {
   side: new THREE.Vector3(0.0, 0.16, 1.0).normalize(),
   top: new THREE.Vector3(0.001, 1.0, 0.001).normalize(),
   underbody: new THREE.Vector3(0.45, -0.78, 0.65).normalize(),
+}
+
+const SINGLE_SPECIMEN_MULTI_CORNER_PARTS = new Set<DesignPartId>([
+  'pmsm_motor',
+  'reduction_gearbox',
+  'brake_system',
+  'tyres_hubs',
+  'suspension_struts',
+])
+
+const HEALTH_COLORS_HEX: Record<PartStatus, number> = {
+  NOMINAL: 0x38bdf8,
+  ELEVATED: 0xf59e0b,
+  DEGRADED: 0xea580c,
+  CRITICAL: 0xef4444,
 }
 
 const STOP_WORDS = new Set([
@@ -80,17 +147,29 @@ const SUB_COMPONENT_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   pack_structural_tray: ['crash-frame', 'tray', 'flange'],
   vent_breather_valve: ['top cover', 'cover plate', 'bolted'],
   flat_wire_stator: ['stator', 'hairpin', 'winding'],
+  hairpin_stator: ['stator', 'hairpin', 'winding'],
   ipm_rotor: ['rotor', 'shaft'],
+  ipm_magnet_rotor: ['rotor', 'shaft'],
   rotor_bearings: ['motor housing', 'split cast-al'],
+  hybrid_shaft_bearings: ['motor housing', 'split cast-al'],
   rotor_resolver: ['subframe mount', 'bushing'],
+  resolver_angle_sensor: ['rotor', 'shaft'],
   input_pinion: ['helical', 'gearset'],
+  input_pinion_shaft: ['helical', 'gearset'],
   bull_gearset: ['helical', 'gearset'],
+  intermediate_gear_pair: ['helical', 'gearset'],
   diff_carrier: ['differential', 'carrier', 'cage'],
+  open_bevel_differential: ['differential', 'carrier', 'cage'],
   park_pawl_seals: ['gearbox housing', 'half-shaft', 'boot'],
+  park_pawl_lubrication: ['gearbox housing', 'half-shaft', 'boot'],
   igbt_bridge: ['igbt', 'mosfet', 'power module'],
+  six_pack_power_stage: ['igbt', 'mosfet', 'power module'],
   dc_link_caps: ['dc-link', 'capacitor'],
+  dc_link_film_cap: ['dc-link', 'capacitor'],
   gate_driver_pcb: ['gate driver', 'control pcb'],
+  isolated_gate_drivers: ['gate driver', 'control pcb'],
   hall_current_sensors: ['inverter cover', 'finned'],
+  phase_current_sensors: ['inverter cover', 'finned'],
   centrifugal_pumps: ['coolant pump', 'centrifugal'],
   mixing_valve: ['hose', 'manifold', 'branch loop'],
   brazed_chiller: ['chiller', 'heat exchanger'],
@@ -230,7 +309,8 @@ function createDimensionBadgeSprite(
 
 /**
  * Isolated CAD macro metrology bench for inspecting a single EV component in detail.
- * Clones the selected part's hardware subtree safely without mutating the vehicle rig.
+ * Supports internal sub-assembly explode, local section clipping, live mechanical rotation,
+ * directional flow shaders, and physics-driven thermal overlay tinting.
  */
 export class PartInspectionBench {
   readonly group = new THREE.Group()
@@ -242,6 +322,11 @@ export class PartInspectionBench {
   private activePartId: DesignPartId | null = null
   private boxCenter = new THREE.Vector3(0, 0.25, 0)
   private boxSize = new THREE.Vector3(1, 0.4, 1)
+  private baseHolderPos = new THREE.Vector3()
+  private maxExplodeDropY = 0.0
+  private assembledBounds = new THREE.Box3()
+  private explodedBounds = new THREE.Box3()
+
   private liveDimensionsMm: BenchBoxDimensionsMm = {
     lengthMm: 0,
     widthMm: 0,
@@ -251,13 +336,18 @@ export class PartInspectionBench {
 
   private clonedMeshes: ClonedMeshRecord[] = []
   private clonedEdges: ClonedEdgeRecord[] = []
+  private explodeRecords: ExplodeNodeRecord[] = []
+  private spinRecords: SpinNodeRecord[] = []
   private badgeEntries: DimensionBadgeEntry[] = []
 
   private ownedGeometries: THREE.BufferGeometry[] = []
   private ownedMaterials: THREE.Material[] = []
   private ownedTextures: THREE.Texture[] = []
 
+  private clipPlanes: THREE.Plane[] = []
   private highlightedQuery: string | null = null
+  private targetInternalExplode = 0.0
+  private displayedInternalExplode = 0.0
 
   constructor() {
     this.group.visible = false
@@ -282,6 +372,75 @@ export class PartInspectionBench {
     return [...this.subComponentNames3D]
   }
 
+  setInternalExplodeFactor(factor: number): void {
+    this.targetInternalExplode = Math.min(Math.max(factor, 0.0), 1.0)
+  }
+
+  getInternalExplodeFactor(): number {
+    return this.targetInternalExplode
+  }
+
+  setClippingPlanes(planes: THREE.Plane[]): void {
+    this.clipPlanes = planes
+    for (const rec of this.clonedMeshes) {
+      if (rec.clonedMat) {
+        rec.clonedMat.clippingPlanes = planes
+        rec.clonedMat.clipShadows = true
+      }
+    }
+    for (const edge of this.clonedEdges) {
+      if (Array.isArray(edge.line.material)) {
+        for (const m of edge.line.material) m.clippingPlanes = planes
+      } else {
+        edge.line.material.clippingPlanes = planes
+      }
+    }
+  }
+
+  getSectionBounds(): SectionPlaneBounds {
+    const t = this.displayedInternalExplode
+    const minX = THREE.MathUtils.lerp(this.assembledBounds.min.x, this.explodedBounds.min.x, t)
+    const maxX = THREE.MathUtils.lerp(this.assembledBounds.max.x, this.explodedBounds.max.x, t)
+    const minY = THREE.MathUtils.lerp(this.assembledBounds.min.y, this.explodedBounds.min.y, t)
+    const maxY = THREE.MathUtils.lerp(this.assembledBounds.max.y, this.explodedBounds.max.y, t)
+    const minZ = THREE.MathUtils.lerp(this.assembledBounds.min.z, this.explodedBounds.min.z, t)
+    const maxZ = THREE.MathUtils.lerp(this.assembledBounds.max.z, this.explodedBounds.max.z, t)
+    const spanMax = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 0.14)
+    const pad = Math.max(spanMax * 0.04, 0.014)
+    return {
+      minX: minX - pad,
+      maxX: maxX + pad,
+      minY: Math.max(0.0, minY - pad),
+      maxY: maxY + pad,
+      minZ: minZ - pad,
+      maxZ: maxZ + pad,
+    }
+  }
+
+  private normalizeEntryToRigRoot(
+    obj: THREE.Object3D,
+    assembledPos: THREE.Vector3,
+    rig: VehicleRig,
+    invRigRoot: THREE.Matrix4,
+  ): THREE.Object3D {
+    const cloned = obj.clone(true)
+    cloned.visible = true
+    if (obj.parent === rig.root || obj.parent === null) {
+      cloned.position.copy(assembledPos)
+    } else {
+      obj.parent.updateMatrixWorld(true)
+      const parentRel = invRigRoot.clone().multiply(obj.parent.matrixWorld)
+      const localMat = new THREE.Matrix4().compose(
+        assembledPos,
+        cloned.quaternion,
+        cloned.scale,
+      )
+      parentRel.multiply(localMat)
+      parentRel.decompose(cloned.position, cloned.quaternion, cloned.scale)
+    }
+    return cloned
+  }
+
   enter(partId: DesignPartId, rig: VehicleRig, aspect = 1.5, fovDeg = 42): BenchEnterResult {
     this.clear()
     this.activePartId = partId
@@ -290,34 +449,122 @@ export class PartInspectionBench {
     const binding = rig.parts[partId]
     const topEntries = binding.movableEntries.filter((e) => e.anchorMode !== 'sub_local')
     const visibleTop = topEntries.filter((e) => e.obj.visible)
-    const chosenEntries = visibleTop.length > 0 ? visibleTop : topEntries
+    let chosenEntries = visibleTop.length > 0 ? visibleTop : topEntries
+
+    if (SINGLE_SPECIMEN_MULTI_CORNER_PARTS.has(partId) && chosenEntries.length > 1) {
+      chosenEntries = [chosenEntries[0]]
+    }
 
     rig.root.updateMatrixWorld(true)
     const invRigRoot = rig.root.matrixWorld.clone().invert()
-
     const subNamesSet = new Set<string>()
+    const topExplodeEntries: Array<{ cloned: THREE.Object3D; offset: THREE.Vector3 }> = []
 
     for (const entry of chosenEntries) {
-      const cloned = entry.obj.clone(true)
-      cloned.visible = true
-
-      // Normalize to pure assembled coordinates (strip active full-vehicle explode offset)
-      if (entry.obj.parent === rig.root || entry.obj.parent === null) {
-        cloned.position.copy(entry.assembledPosition)
-      } else {
-        entry.obj.parent.updateMatrixWorld(true)
-        const parentRel = invRigRoot.clone().multiply(entry.obj.parent.matrixWorld)
-        const localMat = new THREE.Matrix4().compose(
-          entry.assembledPosition,
-          cloned.quaternion,
-          cloned.scale,
-        )
-        parentRel.multiply(localMat)
-        parentRel.decompose(cloned.position, cloned.quaternion, cloned.scale)
-      }
-
+      const cloned = this.normalizeEntryToRigRoot(entry.obj, entry.assembledPosition, rig, invRigRoot)
       this.normalizeCloneTree(cloned, subNamesSet)
       this.partHolderGroup.add(cloned)
+
+      if (chosenEntries.length > 1) {
+        const delta = entry.baseExplodedPosition.clone().sub(entry.baseAssembledPosition)
+        topExplodeEntries.push({ cloned, offset: delta })
+      }
+    }
+
+    // Companion under-cell serpentine cold plate for Battery Pack internal inspection
+    if (partId === 'battery_pack') {
+      const cpBinding = rig.parts.battery_thermal_plate
+      const cpEntry = cpBinding.movableEntries.find((e) => e.anchorMode !== 'sub_local')
+      if (cpEntry) {
+        const cpClone = this.normalizeEntryToRigRoot(
+          cpEntry.obj,
+          cpEntry.assembledPosition,
+          rig,
+          invRigRoot,
+        )
+        this.normalizeCloneTree(cpClone, subNamesSet)
+        this.partHolderGroup.add(cpClone)
+        this.explodeRecords.push({
+          obj: cpClone,
+          assembledPos: cpClone.position.clone(),
+          explodedPos: cpClone.position.clone().add(new THREE.Vector3(0, -0.14, 0)),
+        })
+      }
+    }
+
+    // Companion helical gearset & gearbox shell for EDU (PMSM Motor) inspection
+    if (partId === 'pmsm_motor') {
+      const primaryMotorObj = chosenEntries[0]?.obj
+      const isRearOnly = primaryMotorObj === rig.specHooks.rearEduGroup
+      const targetGearbox = isRearOnly
+        ? rig.specHooks.rearGearboxGroup
+        : rig.specHooks.frontGearboxGroup
+      const gbBinding = rig.parts.reduction_gearbox
+      const gbTop = gbBinding.movableEntries.find((e) => e.obj === targetGearbox)
+      if (gbTop) {
+        const gbClone = this.normalizeEntryToRigRoot(
+          gbTop.obj,
+          gbTop.assembledPosition,
+          rig,
+          invRigRoot,
+        )
+        // Keep gearbox housing, helical gears & differential cage while stripping wide CV half-shafts
+        const toStrip: THREE.Object3D[] = []
+        gbClone.traverse((child) => {
+          if (
+            typeof child.userData.subComponentName === 'string' &&
+            child.userData.subComponentName.includes('Half-Shafts')
+          ) {
+            toStrip.push(child)
+          }
+        })
+        for (const sObj of toStrip) {
+          sObj.parent?.remove(sObj)
+        }
+        this.normalizeCloneTree(gbClone, subNamesSet)
+        this.partHolderGroup.add(gbClone)
+      }
+    }
+
+    // Fan out multi-group parts (safety cage, ADAS suite, HV cable harness) cleanly
+    if (topExplodeEntries.length > 1) {
+      const isHvHarness = partId === 'hv_busbar_harness'
+      if (!isHvHarness) {
+        for (const item of topExplodeEntries) {
+          this.explodeRecords.push({
+            obj: item.cloned,
+            assembledPos: item.cloned.position.clone(),
+            explodedPos: item.cloned.position.clone().add(item.offset),
+          })
+        }
+      }
+    }
+
+    if (partId === 'hv_busbar_harness' && this.partHolderGroup.children.length > 0) {
+      const rootHarness = this.partHolderGroup.children[0]
+      const branches = rootHarness.children
+      const center = new THREE.Vector3(1.05, 0.48, 0.0)
+      const tmpBox = new THREE.Box3()
+      const tmpPt = new THREE.Vector3()
+      for (let i = 0; i < branches.length; i++) {
+        const branch = branches[i]
+        tmpBox.setFromObject(branch)
+        tmpBox.getCenter(tmpPt)
+        const dir = tmpPt.sub(center)
+        if (dir.lengthSq() < 1e-4) dir.set(0, 1, 0)
+        dir.normalize().multiplyScalar(0.16)
+        dir.y += 0.06 + (i % 3) * 0.035
+        this.explodeRecords.push({
+          obj: branch,
+          assembledPos: branch.position.clone(),
+          explodedPos: branch.position.clone().add(dir),
+        })
+      }
+    }
+
+    // Generic fallback radial/layered explode for single-body parts with multiple child meshes
+    if (this.explodeRecords.length === 0) {
+      this.buildFallbackChildExplodeRecords()
     }
 
     this.partHolderGroup.position.set(0, 0, 0)
@@ -337,11 +584,26 @@ export class PartInspectionBench {
       pedestalClearance - rawBox.min.y,
       -rawCenter.z,
     )
+    this.baseHolderPos.copy(this.partHolderGroup.position)
     this.partHolderGroup.updateMatrixWorld(true)
 
-    const centeredBox = this.computeTightHardwareBox(this.partHolderGroup)
-    centeredBox.getSize(this.boxSize)
-    centeredBox.getCenter(this.boxCenter)
+    this.assembledBounds = this.computeTightHardwareBox(this.partHolderGroup)
+    this.assembledBounds.getSize(this.boxSize)
+    this.assembledBounds.getCenter(this.boxCenter)
+
+    // Precompute exploded envelope & bottom clearance compensation so exploded layers never clip through turntable
+    this.applyExplodePositions(1.0)
+    this.partHolderGroup.updateMatrixWorld(true)
+    const rawExplodedBox = this.computeTightHardwareBox(this.partHolderGroup)
+    this.maxExplodeDropY = Math.max(0.0, this.assembledBounds.min.y - rawExplodedBox.min.y)
+    this.partHolderGroup.position.y = this.baseHolderPos.y + this.maxExplodeDropY
+    this.partHolderGroup.updateMatrixWorld(true)
+    this.explodedBounds = this.computeTightHardwareBox(this.partHolderGroup)
+
+    // Reset to assembled (0%) state
+    this.applyExplodePositions(0.0)
+    this.partHolderGroup.position.copy(this.baseHolderPos)
+    this.partHolderGroup.updateMatrixWorld(true)
 
     this.liveDimensionsMm = {
       lengthMm: Math.max(1, Math.round(this.boxSize.x * 1000)),
@@ -350,8 +612,12 @@ export class PartInspectionBench {
     }
     this.subComponentNames3D = Array.from(subNamesSet)
 
+    if (this.clipPlanes.length > 0) {
+      this.setClippingPlanes(this.clipPlanes)
+    }
+
     this.buildMacroTurntable()
-    this.buildCadWireframeAndDimensions(centeredBox)
+    this.buildCadWireframeAndDimensions(this.assembledBounds)
 
     const framing = this.getFramingPose('iso', aspect, fovDeg)
     return {
@@ -365,18 +631,91 @@ export class PartInspectionBench {
     }
   }
 
-  private normalizeCloneTree(rootObj: THREE.Object3D, subNamesSet: Set<string>): void {
+  private buildFallbackChildExplodeRecords(): void {
+    const holderRoot = this.partHolderGroup.children[0]
+    if (!holderRoot) return
+    const candidates = holderRoot.children.filter((c) => c.userData.skipPick !== true)
+    if (candidates.length <= 1) return
+
+    const fullBox = this.computeTightHardwareBox(holderRoot)
+    const center = new THREE.Vector3()
+    fullBox.getCenter(center)
+    const size = new THREE.Vector3()
+    fullBox.getSize(size)
+    const scaleStep = Math.min(Math.max(Math.max(size.x, size.y, size.z) * 0.35, 0.06), 0.22)
+
+    const childBox = new THREE.Box3()
+    const childCenter = new THREE.Vector3()
+    for (let i = 0; i < candidates.length; i++) {
+      const child = candidates[i]
+      if (child instanceof THREE.LineSegments) continue
+      childBox.setFromObject(child)
+      if (childBox.isEmpty()) continue
+      childBox.getCenter(childCenter)
+      const dir = childCenter.sub(center)
+      if (dir.lengthSq() < 1e-5) {
+        dir.set(0, 1, 0)
+      }
+      dir.normalize().multiplyScalar(scaleStep)
+      dir.y += (i % 2 === 0 ? 0.02 : 0.06)
+      this.explodeRecords.push({
+        obj: child,
+        assembledPos: child.position.clone(),
+        explodedPos: child.position.clone().add(dir),
+      })
+    }
+  }
+
+  private applyExplodePositions(factor: number): void {
+    for (const rec of this.explodeRecords) {
+      rec.obj.position.lerpVectors(rec.assembledPos, rec.explodedPos, factor)
+    }
+    this.partHolderGroup.position.y = this.baseHolderPos.y + this.maxExplodeDropY * factor
+  }
+
+  private normalizeCloneTree(
+    rootObj: THREE.Object3D,
+    subNamesSet: Set<string>,
+  ): void {
     rootObj.traverse((obj) => {
-      if (obj !== rootObj && obj.userData.assembledPosition instanceof THREE.Vector3) {
+      if (
+        obj !== rootObj &&
+        obj.userData.assembledPosition instanceof THREE.Vector3 &&
+        obj.userData.explodedPosition instanceof THREE.Vector3
+      ) {
+        obj.position.copy(obj.userData.assembledPosition)
+        this.explodeRecords.push({
+          obj,
+          assembledPos: obj.userData.assembledPosition.clone(),
+          explodedPos: obj.userData.explodedPosition.clone(),
+        })
+      } else if (obj !== rootObj && obj.userData.assembledPosition instanceof THREE.Vector3) {
         obj.position.copy(obj.userData.assembledPosition)
       }
 
+      if (
+        typeof obj.userData.spinAxis === 'string' &&
+        typeof obj.userData.spinRatio === 'number'
+      ) {
+        const axis = obj.userData.spinAxis as 'x' | 'y' | 'z'
+        const spinSource =
+          obj.userData.spinSource === 'motor' || obj.userData.spinSource === 'fan'
+            ? (obj.userData.spinSource as 'motor' | 'fan')
+            : 'wheel'
+        const spinDir = typeof obj.userData.spinDir === 'number' ? obj.userData.spinDir : 1
+        this.spinRecords.push({
+          obj,
+          axis,
+          ratio: obj.userData.spinRatio,
+          spinDir,
+          spinSource,
+        })
+      }
+
       if (obj instanceof THREE.Mesh) {
-        if (obj.userData.skipPick === true) {
-          obj.visible = false
-          return
+        if (obj.userData.preserveVisibility !== true) {
+          obj.visible = true
         }
-        obj.visible = true
         obj.castShadow = true
         obj.receiveShadow = true
         if (obj instanceof THREE.InstancedMesh) {
@@ -401,7 +740,9 @@ export class PartInspectionBench {
         let baseTransparent = false
         let baseOpacity = 1.0
         let baseDepthWrite = true
-        let isShaderModule = false
+        let shaderKind: ShaderKind | null = null
+        let thermalRole: ThermalRole | null = null
+        const moduleId = typeof obj.userData.moduleId === 'number' ? obj.userData.moduleId : null
 
         if (origMat instanceof THREE.MeshStandardMaterial) {
           const stdClone = origMat.clone()
@@ -413,7 +754,7 @@ export class PartInspectionBench {
             typeof origMat.userData.baseEmissiveHex === 'number'
               ? origMat.userData.baseEmissiveHex
               : origMat.emissive.getHex()
-          baseEmissiveIntensity = origMat.userData.baseEmissiveHex ? 0.25 : 0.0
+          baseEmissiveIntensity = origMat.userData.baseEmissiveHex ? 0.16 : 0.0
           baseTransparent = Boolean(origMat.userData.baseTransparent)
           baseOpacity =
             typeof origMat.userData.baseOpacity === 'number' ? origMat.userData.baseOpacity : 1.0
@@ -422,22 +763,41 @@ export class PartInspectionBench {
               ? origMat.userData.baseDepthWrite
               : !baseTransparent
 
+          if (
+            origMat.userData.thermalRole === 'brake_rotor' ||
+            origMat.userData.thermalRole === 'brake_caliper' ||
+            origMat.userData.thermalRole === 'edu_housing' ||
+            origMat.userData.thermalRole === 'edu_stator' ||
+            origMat.userData.thermalRole === 'gearbox'
+          ) {
+            thermalRole = origMat.userData.thermalRole
+          }
+
           stdClone.color.setHex(baseColorHex)
           stdClone.emissive.setHex(baseEmissiveHex)
           stdClone.emissiveIntensity = baseEmissiveIntensity
           stdClone.transparent = baseTransparent
           stdClone.opacity = baseOpacity
           stdClone.depthWrite = baseDepthWrite
+          stdClone.clippingPlanes = this.clipPlanes
+          stdClone.clipShadows = true
           obj.material = stdClone
           clonedMat = stdClone
           this.ownedMaterials.push(stdClone)
         } else if (origMat instanceof THREE.ShaderMaterial) {
           const shClone = origMat.clone()
+          const rawKind = origMat.userData.shaderKind
+          if (rawKind === 'energy_flow' || rawKind === 'coolant_flow') {
+            shaderKind = rawKind
+          } else {
+            shaderKind = 'thermal_module'
+          }
           if (shClone.uniforms.uDimmed) shClone.uniforms.uDimmed.value = 0.0
           if (shClone.uniforms.uSelected) shClone.uniforms.uSelected.value = 0.0
+          shClone.clipping = true
+          shClone.clippingPlanes = this.clipPlanes
           obj.material = shClone
           clonedMat = shClone
-          isShaderModule = true
           this.ownedMaterials.push(shClone)
         }
 
@@ -451,7 +811,9 @@ export class PartInspectionBench {
           baseTransparent,
           baseOpacity,
           baseDepthWrite,
-          isShaderModule,
+          shaderKind,
+          moduleId,
+          thermalRole,
         })
       } else if (obj instanceof THREE.LineSegments) {
         obj.visible = true
@@ -467,6 +829,7 @@ export class PartInspectionBench {
           edgeClone.color.setHex(0x64748b)
           edgeClone.opacity = 0.42
           edgeClone.transparent = true
+          edgeClone.clippingPlanes = this.clipPlanes
           obj.material = edgeClone
           this.ownedMaterials.push(edgeClone)
           this.clonedEdges.push({
@@ -480,11 +843,20 @@ export class PartInspectionBench {
     })
   }
 
+  private isChainVisible(obj: THREE.Object3D): boolean {
+    let cur: THREE.Object3D | null = obj
+    while (cur !== null) {
+      if (!cur.visible) return false
+      cur = cur.parent
+    }
+    return true
+  }
+
   private computeTightHardwareBox(rootObj: THREE.Object3D): THREE.Box3 {
     const box = new THREE.Box3()
     const temp = new THREE.Box3()
     rootObj.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.visible) {
+      if (obj instanceof THREE.Mesh && this.isChainVisible(obj)) {
         if (obj instanceof THREE.InstancedMesh) {
           obj.computeBoundingBox()
         } else {
@@ -508,7 +880,6 @@ export class PartInspectionBench {
     const radius = Math.max(horizSpan * 0.88, 0.24)
     const pedestalHeight = Math.min(Math.max(radius * 0.06, 0.016), 0.045)
 
-    // Outer machined chamfered platter disc
     const platterGeom = new THREE.CylinderGeometry(radius, radius * 1.03, pedestalHeight, 72)
     this.ownedGeometries.push(platterGeom)
     const platterMat = new THREE.MeshStandardMaterial({
@@ -523,7 +894,6 @@ export class PartInspectionBench {
     platter.receiveShadow = true
     this.turntableGroup.add(platter)
 
-    // Inner recessed metrology top deck
     const deckGeom = new THREE.CylinderGeometry(radius * 0.92, radius * 0.92, 0.003, 72)
     this.ownedGeometries.push(deckGeom)
     const deckMat = new THREE.MeshStandardMaterial({
@@ -538,7 +908,6 @@ export class PartInspectionBench {
     deck.receiveShadow = true
     this.turntableGroup.add(deck)
 
-    // Soft contact AO shadow directly beneath isolated hardware
     const contactTex = createBenchContactTexture()
     this.ownedTextures.push(contactTex)
     const contactGeom = new THREE.PlaneGeometry(this.boxSize.x * 1.38, this.boxSize.z * 1.38)
@@ -555,7 +924,6 @@ export class PartInspectionBench {
     contactMesh.position.y = 0.001
     this.turntableGroup.add(contactMesh)
 
-    // Concentric calibration rings + perimeter 10-deg degree ticks
     const ringSpecs = [
       { factor: 0.34, color: 0x334155, opacity: 0.35 },
       { factor: 0.66, color: 0x334155, opacity: 0.42 },
@@ -583,7 +951,6 @@ export class PartInspectionBench {
       this.turntableGroup.add(new THREE.LineSegments(g, m))
     }
 
-    // Orthogonal X / Z crosshairs + 36 perimeter azimuth ticks
     const tickPts: THREE.Vector3[] = [
       new THREE.Vector3(-radius * 0.92, 0.0022, 0),
       new THREE.Vector3(radius * 0.92, 0.0022, 0),
@@ -626,7 +993,6 @@ export class PartInspectionBench {
     const h = maxY - minY
     const d = maxZ - minZ
 
-    // Subtle full bounding box outline
     const rawBoxGeom = new THREE.BoxGeometry(w, h, d)
     const edgesGeom = new THREE.EdgesGeometry(rawBoxGeom)
     rawBoxGeom.dispose()
@@ -643,7 +1009,6 @@ export class PartInspectionBench {
     boxEdges.position.set((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
     this.cadOverlayGroup.add(boxEdges)
 
-    // Crisp CAD corner brackets on all 8 bounding vertices
     const leg = Math.min(w, h, d) * 0.18
     const bracketLen = Math.min(Math.max(leg, 0.014), 0.09)
     const cornerPts: THREE.Vector3[] = []
@@ -670,7 +1035,6 @@ export class PartInspectionBench {
     this.ownedMaterials.push(cornerMat)
     this.cadOverlayGroup.add(new THREE.LineSegments(cornerGeom, cornerMat))
 
-    // Orthogonal L x W x H millimeter dimension rails + extension witness lines
     const offset = Math.min(Math.max(maxDim * 0.13, 0.036), 0.21)
     const gap = Math.min(Math.max(maxDim * 0.02, 0.006), 0.02)
     const tick = Math.min(Math.max(offset * 0.16, 0.008), 0.026)
@@ -689,7 +1053,6 @@ export class PartInspectionBench {
     })
     this.ownedMaterials.push(cyanMat, amberMat)
 
-    // L-axis (X): front bottom rail at y = minY, z = maxZ + offset
     const lz = maxZ + offset
     const lPts = [
       new THREE.Vector3(minX, minY, lz),
@@ -698,7 +1061,6 @@ export class PartInspectionBench {
       new THREE.Vector3(minX, minY, lz + gap * 1.4),
       new THREE.Vector3(maxX, minY, maxZ + gap),
       new THREE.Vector3(maxX, minY, lz + gap * 1.4),
-      // End chevron ticks
       new THREE.Vector3(minX, minY, lz),
       new THREE.Vector3(minX + tick, minY, lz - tick * 0.55),
       new THREE.Vector3(minX, minY, lz),
@@ -712,7 +1074,6 @@ export class PartInspectionBench {
     this.ownedGeometries.push(lGeom)
     this.cadOverlayGroup.add(new THREE.LineSegments(lGeom, cyanMat))
 
-    // W-axis (Z): right bottom rail at y = minY, x = maxX + offset
     const wx = maxX + offset
     const wPts = [
       new THREE.Vector3(wx, minY, minZ),
@@ -721,7 +1082,6 @@ export class PartInspectionBench {
       new THREE.Vector3(wx + gap * 1.4, minY, minZ),
       new THREE.Vector3(maxX + gap, minY, maxZ),
       new THREE.Vector3(wx + gap * 1.4, minY, maxZ),
-      // End chevron ticks
       new THREE.Vector3(wx, minY, minZ),
       new THREE.Vector3(wx - tick * 0.55, minY, minZ + tick),
       new THREE.Vector3(wx, minY, minZ),
@@ -735,7 +1095,6 @@ export class PartInspectionBench {
     this.ownedGeometries.push(wGeom)
     this.cadOverlayGroup.add(new THREE.LineSegments(wGeom, cyanMat))
 
-    // H-axis (Y): vertical rail at front-left corner x = minX - offset, z = maxZ
     const hx = minX - offset
     const hPts = [
       new THREE.Vector3(hx, minY, maxZ),
@@ -744,7 +1103,6 @@ export class PartInspectionBench {
       new THREE.Vector3(hx - gap * 1.4, minY, maxZ),
       new THREE.Vector3(minX - gap, maxY, maxZ),
       new THREE.Vector3(hx - gap * 1.4, maxY, maxZ),
-      // End chevron ticks
       new THREE.Vector3(hx, minY, maxZ),
       new THREE.Vector3(hx - tick * 0.55, minY + tick, maxZ),
       new THREE.Vector3(hx, minY, maxZ),
@@ -758,7 +1116,6 @@ export class PartInspectionBench {
     this.ownedGeometries.push(hGeom)
     this.cadOverlayGroup.add(new THREE.LineSegments(hGeom, amberMat))
 
-    // Millimeter dimension callout sprites
     const badgeL = createDimensionBadgeSprite(
       `L ${this.liveDimensionsMm.lengthMm} mm`,
       '#38BDF8',
@@ -854,12 +1211,16 @@ export class PartInspectionBench {
           mat.opacity = 0.14
           mat.depthWrite = false
         }
-      } else if (mat instanceof THREE.ShaderMaterial && rec.isShaderModule) {
-        if (mat.uniforms.uDimmed) {
+      } else if (mat instanceof THREE.ShaderMaterial) {
+        if (rec.shaderKind === 'thermal_module') {
+          if (mat.uniforms.uDimmed) {
+            mat.uniforms.uDimmed.value = matched ? 0.0 : 0.88
+          }
+          if (mat.uniforms.uSelected) {
+            mat.uniforms.uSelected.value = matched ? 0.95 : 0.0
+          }
+        } else if (mat.uniforms.uDimmed) {
           mat.uniforms.uDimmed.value = matched ? 0.0 : 0.88
-        }
-        if (mat.uniforms.uSelected) {
-          mat.uniforms.uSelected.value = matched ? 0.95 : 0.0
         }
       }
     }
@@ -890,7 +1251,7 @@ export class PartInspectionBench {
         mat.transparent = rec.baseTransparent
         mat.opacity = rec.baseOpacity
         mat.depthWrite = rec.baseDepthWrite
-      } else if (mat instanceof THREE.ShaderMaterial && rec.isShaderModule) {
+      } else if (mat instanceof THREE.ShaderMaterial) {
         if (mat.uniforms.uDimmed) mat.uniforms.uDimmed.value = 0.0
         if (mat.uniforms.uSelected) mat.uniforms.uSelected.value = 0.0
       }
@@ -903,8 +1264,152 @@ export class PartInspectionBench {
     }
   }
 
-  update(camera: THREE.Camera, target: THREE.Vector3): void {
-    if (this.activePartId === null || this.badgeEntries.length === 0) return
+  update(camera: THREE.Camera, target: THREE.Vector3, telemetry: BenchTelemetryInput): void {
+    if (this.activePartId === null) return
+
+    // 1. Smoothly animate internal sub-assembly explode separation
+    const expAlpha = 1.0 - Math.exp(-9.0 * telemetry.dt)
+    if (Math.abs(this.targetInternalExplode - this.displayedInternalExplode) > 0.0002) {
+      this.displayedInternalExplode +=
+        (this.targetInternalExplode - this.displayedInternalExplode) * expAlpha
+      if (Math.abs(this.targetInternalExplode - this.displayedInternalExplode) <= 0.0002) {
+        this.displayedInternalExplode = this.targetInternalExplode
+      }
+      this.applyExplodePositions(this.displayedInternalExplode)
+    }
+
+    // 2. Telemetry-driven rotational kinematics (rotor, helical gears, CV axles, brakes, wheels, fans)
+    const wheelOmega = telemetry.speedMps / WHEEL_RADIUS_M
+    const rawMotorOmega = (Math.abs(telemetry.motorRpm) * Math.PI * 2.0) / 60.0
+    const dutyNorm = Math.min(Math.max(telemetry.pumpDutyPct / 100.0, 0.0), 1.0)
+    const fanOmega = 2.0 + 18.0 * dutyNorm
+
+    for (let i = 0; i < this.spinRecords.length; i++) {
+      const sp = this.spinRecords[i]
+      let omega = 0.0
+      if (sp.spinSource === 'fan') {
+        omega = fanOmega
+      } else if (sp.spinSource === 'motor') {
+        omega = rawMotorOmega > 0.05 ? rawMotorOmega : wheelOmega * sp.ratio
+      } else {
+        omega = wheelOmega * sp.ratio
+      }
+      if (sp.axis === 'x') {
+        sp.obj.rotation.x += omega * sp.spinDir * telemetry.dt
+      } else if (sp.axis === 'y') {
+        sp.obj.rotation.y += omega * sp.spinDir * telemetry.dt
+      } else {
+        sp.obj.rotation.z -= omega * sp.spinDir * telemetry.dt
+      }
+    }
+
+    // 3. Directional flow shaders, thermal module shaders, and subtle thermal heatmap tinting
+    const packStatus = telemetry.partStatuses.battery_pack ?? 'NOMINAL'
+    const packHealthHex = HEALTH_COLORS_HEX[packStatus]
+    const inHealthMode = telemetry.displayMode === 'health'
+    const thermalActive = !inHealthMode && telemetry.thermalOverlayEnabled
+    const isSubHighlighted = this.highlightedQuery !== null
+
+    for (let i = 0; i < this.clonedMeshes.length; i++) {
+      const rec = this.clonedMeshes[i]
+      const mat = rec.clonedMat
+      if (!mat) continue
+
+      if (mat instanceof THREE.ShaderMaterial) {
+        if (rec.shaderKind === 'thermal_module') {
+          const modIdx = rec.moduleId ?? 0
+          const tempC = telemetry.moduleTempsC[modIdx] ?? 25.0
+          if (mat.uniforms.uTemp) mat.uniforms.uTemp.value = tempC
+          if (mat.uniforms.uTime) mat.uniforms.uTime.value = telemetry.simTimeS
+          if (mat.uniforms.uFaultIntensity) {
+            mat.uniforms.uFaultIntensity.value = telemetry.faultIntensity
+          }
+          if (mat.uniforms.uHealthMode) {
+            mat.uniforms.uHealthMode.value = inHealthMode ? 1.0 : 0.0
+          }
+          if (mat.uniforms.uThermalOverlay) {
+            mat.uniforms.uThermalOverlay.value = telemetry.thermalOverlayEnabled ? 1.0 : 0.0
+          }
+          if (mat.uniforms.uHealthColor) {
+            (mat.uniforms.uHealthColor.value as THREE.Color).setHex(packHealthHex)
+          }
+        } else if (rec.shaderKind === 'energy_flow') {
+          if (mat.uniforms.uPhase) mat.uniforms.uPhase.value = telemetry.flowPhase
+          if (mat.uniforms.uIntensity) mat.uniforms.uIntensity.value = telemetry.flowIntensity
+          if (mat.uniforms.uIsRegen) mat.uniforms.uIsRegen.value = telemetry.isRegen ? 1.0 : 0.0
+        } else if (rec.shaderKind === 'coolant_flow') {
+          if (mat.uniforms.uPhase) mat.uniforms.uPhase.value = telemetry.coolantPhase
+          if (mat.uniforms.uIntensity) mat.uniforms.uIntensity.value = telemetry.coolantIntensity
+        }
+      } else if (
+        !isSubHighlighted &&
+        rec.thermalRole !== null &&
+        mat instanceof THREE.MeshStandardMaterial
+      ) {
+        if (thermalActive) {
+          if (rec.thermalRole === 'brake_rotor') {
+            applySubtleThermalHeatmapTint(mat, telemetry.brakeTempC, {
+              onsetTempC: 45,
+              criticalTempC: 205,
+              maxAlbedoMix: 0.52,
+              maxEmissive: 0.56,
+              simTimeS: telemetry.simTimeS,
+              baseColorHex: rec.baseColorHex,
+              baseEmissiveHex: rec.baseEmissiveHex,
+            })
+          } else if (rec.thermalRole === 'brake_caliper') {
+            applySubtleThermalHeatmapTint(mat, telemetry.brakeTempC, {
+              onsetTempC: 55,
+              criticalTempC: 215,
+              maxAlbedoMix: 0.22,
+              maxEmissive: 0.16,
+              simTimeS: telemetry.simTimeS,
+              baseColorHex: rec.baseColorHex,
+              baseEmissiveHex: rec.baseEmissiveHex,
+            })
+          } else if (rec.thermalRole === 'edu_housing') {
+            applySubtleThermalHeatmapTint(mat, telemetry.motorTempC, {
+              onsetTempC: 30,
+              criticalTempC: 115,
+              maxAlbedoMix: 0.34,
+              maxEmissive: 0.24,
+              coolBaselineMix: 0.05,
+              simTimeS: telemetry.simTimeS,
+              baseColorHex: rec.baseColorHex,
+              baseEmissiveHex: rec.baseEmissiveHex,
+            })
+          } else if (rec.thermalRole === 'edu_stator') {
+            applySubtleThermalHeatmapTint(mat, telemetry.motorTempC, {
+              onsetTempC: 34,
+              criticalTempC: 120,
+              maxAlbedoMix: 0.4,
+              maxEmissive: 0.3,
+              simTimeS: telemetry.simTimeS,
+              baseColorHex: rec.baseColorHex,
+              baseEmissiveHex: rec.baseEmissiveHex,
+            })
+          } else if (rec.thermalRole === 'gearbox') {
+            applySubtleThermalHeatmapTint(mat, telemetry.gearboxTempC, {
+              onsetTempC: 30,
+              criticalTempC: 110,
+              maxAlbedoMix: 0.32,
+              maxEmissive: 0.22,
+              coolBaselineMix: 0.04,
+              simTimeS: telemetry.simTimeS,
+              baseColorHex: rec.baseColorHex,
+              baseEmissiveHex: rec.baseEmissiveHex,
+            })
+          }
+        } else {
+          mat.color.setHex(rec.baseColorHex)
+          mat.emissive.setHex(rec.baseEmissiveHex)
+          mat.emissiveIntensity = rec.baseEmissiveIntensity
+        }
+      }
+    }
+
+    // 4. Keep dimension callout sprites crisp across camera zoom
+    if (this.badgeEntries.length === 0) return
 
     let visibleSpanHeight = 1.0
     if (camera instanceof THREE.OrthographicCamera) {
@@ -923,13 +1428,19 @@ export class PartInspectionBench {
   clear(): void {
     this.activePartId = null
     this.highlightedQuery = null
+    this.targetInternalExplode = 0.0
+    this.displayedInternalExplode = 0.0
+    this.maxExplodeDropY = 0.0
     this.group.visible = false
 
     this.turntableGroup.clear()
     this.partHolderGroup.clear()
+    this.partHolderGroup.position.set(0, 0, 0)
     this.cadOverlayGroup.clear()
     this.clonedMeshes = []
     this.clonedEdges = []
+    this.explodeRecords = []
+    this.spinRecords = []
     this.badgeEntries = []
 
     for (const geom of this.ownedGeometries) {

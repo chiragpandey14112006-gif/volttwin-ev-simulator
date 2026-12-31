@@ -27,6 +27,10 @@ interface PartBenchOverlayProps {
   livePart: DesignPartTelemetry | undefined
   catalogItem: DesignV2PartItem | undefined
   selectedSpecId: string | undefined
+  internalExplodePct?: number
+  onInternalExplodePctChange?: (pct: number) => void
+  thermalOverlayEnabled?: boolean
+  onToggleThermalOverlay?: () => void
   onHoverSubComponent: (subQuery: string | null) => void
   onReturnToFullVehicle: () => void
 }
@@ -43,6 +47,10 @@ export function PartBenchOverlay({
   livePart,
   catalogItem,
   selectedSpecId,
+  internalExplodePct = 0,
+  onInternalExplodePctChange,
+  thermalOverlayEnabled = true,
+  onToggleThermalOverlay,
   onHoverSubComponent,
   onReturnToFullVehicle,
 }: PartBenchOverlayProps) {
@@ -150,6 +158,64 @@ export function PartBenchOverlay({
               {activeOption.badge}
             </span>
           </div>
+        )}
+      </section>
+
+      {/* Internal Sub-Assembly Explode & Thermal Overlay Controls */}
+      <section className="border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] p-3.5 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between border-b border-[var(--cae-border-hairline)] pb-1.5">
+          <span className="flex items-center gap-1.5 text-[10px] cae-status font-semibold uppercase tracking-wider text-[var(--cae-text-secondary)]">
+            <Layers className="h-3.5 w-3.5 text-[var(--cae-accent-cyan)]" />
+            <span>INTERNAL SUB-ASSEMBLY EXPLODE</span>
+          </span>
+          <span className="cae-telemetry text-[11px] font-semibold text-[var(--cae-accent-cyan)]">
+            {internalExplodePct}%
+          </span>
+        </div>
+
+        <input
+          type="range"
+          aria-label="Internal Sub-Assembly Explode"
+          min={0}
+          max={100}
+          step={1}
+          value={internalExplodePct}
+          onChange={(e) => onInternalExplodePctChange?.(Number(e.target.value))}
+          className="cae-slider w-full"
+        />
+
+        <div className="grid grid-cols-4 gap-1.5">
+          {[0, 35, 70, 100].map((pct) => (
+            <button
+              key={pct}
+              type="button"
+              data-active={internalExplodePct === pct ? 'true' : 'false'}
+              data-tone="cyan"
+              onClick={() => onInternalExplodePctChange?.(pct)}
+              className="cae-detent h-6 text-[10px] cae-telemetry uppercase"
+            >
+              {pct}%
+            </button>
+          ))}
+        </div>
+
+        {onToggleThermalOverlay && (
+          <button
+            type="button"
+            aria-pressed={thermalOverlayEnabled}
+            data-active={thermalOverlayEnabled ? 'true' : 'false'}
+            data-tone="amber"
+            onClick={onToggleThermalOverlay}
+            className="cae-detent w-full h-7 px-2.5 justify-between text-[10px] cae-status uppercase tracking-wider"
+          >
+            <span className="flex items-center gap-1.5">
+              <Thermometer className="h-3 w-3" />
+              <span>Thermal Heatmap Overlay</span>
+            </span>
+            <span className="cae-telemetry font-semibold">
+              {thermalOverlayEnabled ? 'ON' : 'OFF'}
+            </span>
+          </button>
         )}
       </section>
 

@@ -1,6 +1,10 @@
 import * as THREE from 'three'
 
+export type CoolantFlowVariant = 'cold' | 'hot'
+
 const THERMAL_VERTEX_SHADER = `
+#include <clipping_planes_pars_vertex>
+
 varying vec3 vNormalWorld;
 varying vec3 vWorldPos;
 varying vec2 vUv;
@@ -10,16 +14,21 @@ void main() {
   vec4 worldPosition = modelMatrix * vec4(position, 1.0);
   vWorldPos = worldPosition.xyz;
   vNormalWorld = normalize(mat3(modelMatrix) * normal);
-  gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  vec4 mvPosition = viewMatrix * worldPosition;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <clipping_planes_vertex>
 }
 `
 
 const THERMAL_FRAGMENT_SHADER = `
+#include <clipping_planes_pars_fragment>
+
 uniform float uTemp;
 uniform float uTime;
 uniform float uFaultIntensity;
 uniform float uSelected;
 uniform float uHealthMode;
+uniform float uThermalOverlay;
 uniform vec3 uHealthColor;
 uniform float uDimmed;
 
@@ -49,8 +58,12 @@ vec3 temperatureToColor(float tempC) {
 }
 
 void main() {
+  #include <clipping_planes_fragment>
+
   vec3 thermalColor = temperatureToColor(uTemp);
-  vec3 baseColor = mix(thermalColor, uHealthColor, uHealthMode);
+  vec3 neutralCadColor = vec3(0.235, 0.282, 0.349);
+  vec3 thermalOrCad = mix(neutralCadColor, thermalColor, clamp(uThermalOverlay, 0.0, 1.0));
+  vec3 baseColor = mix(thermalOrCad, uHealthColor, uHealthMode);
 
   vec3 normal = normalize(vNormalWorld);
   vec3 viewDir = normalize(cameraPosition - vWorldPos);
@@ -64,7 +77,7 @@ void main() {
   float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.8);
   vec3 rim = baseColor * (0.28 * fresnel);
 
-  float overCrit = smoothstep(52.0, 56.0, uTemp);
+  float overCrit = smoothstep(52.0, 56.0, uTemp) * clamp(uThermalOverlay, 0.0, 1.0);
   float pulseWave = 0.5 + 0.5 * sin(uTime * 5.8);
   float pulseStrength = mix(overCrit, uFaultIntensity, uHealthMode) * (0.18 + 0.14 * clamp(uFaultIntensity, 0.0, 1.0));
   vec3 thermalPulse = vec3(0.937, 0.267, 0.267) * (pulseWave * pulseStrength);
@@ -81,43 +94,55 @@ void main() {
 `
 
 const FLOW_VERTEX_SHADER = `
+#include <clipping_planes_pars_vertex>
+
 varying vec2 vUv;
 
 void main() {
   vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <clipping_planes_vertex>
 }
 `
 
 const FLOW_FRAGMENT_SHADER = `
+#include <clipping_planes_pars_fragment>
+
 uniform float uPhase;
 uniform float uIntensity;
 uniform float uIsRegen;
+uniform float uDimmed;
 uniform vec3 uBaseColor;
 uniform vec3 uPeakColor;
 
 varying vec2 vUv;
 
 void main() {
+  #include <clipping_planes_fragment>
+
+  float dimMask = mix(1.0, 0.12, clamp(uDimmed, 0.0, 1.0));
   float flowStrength = clamp(uIntensity, 0.0, 1.0);
   if (flowStrength < 0.01) {
-    gl_FragColor = vec4(uBaseColor, 0.10);
+    gl_FragColor = vec4(uBaseColor, 0.10 * dimMask);
     return;
   }
 
-  float wave = fract(vUv.x * 7.0 - uPhase);
-  float packet = smoothstep(0.0, 0.18, wave) * (1.0 - smoothstep(0.32, 0.62, wave));
+  float wave = fract(vUv.x * 6.0 - uPhase);
+  float forwardWave = mix(wave, 1.0 - wave, step(0.5, uIsRegen));
+  float tail = smoothstep(0.10, 0.78, forwardWave);
+  float head = 1.0 - smoothstep(0.78, 0.96, forwardWave);
+  float packet = tail * head;
+  float coreTip = smoothstep(0.60, 0.80, forwardWave) * head;
 
   vec3 regenBase = vec3(0.133, 0.827, 0.933);
   vec3 regenPeak = vec3(0.063, 0.725, 0.506);
 
-  vec3 color = mix(
-    mix(uBaseColor, uPeakColor, packet),
-    mix(regenBase, regenPeak, packet),
-    uIsRegen
-  );
+  vec3 activeBase = mix(uBaseColor, regenBase, uIsRegen);
+  vec3 activePeak = mix(uPeakColor, regenPeak, uIsRegen);
+  vec3 color = mix(activeBase, activePeak, clamp(packet * 0.75 + coreTip * 0.45, 0.0, 1.0));
 
-  float alpha = (0.18 + 0.78 * packet) * (0.35 + 0.65 * flowStrength);
+  float alpha = (0.14 + 0.82 * packet) * (0.38 + 0.62 * flowStrength) * dimMask;
   gl_FragColor = vec4(color, alpha);
 }
 `
@@ -166,14 +191,12 @@ void main() {
   float minor = gridLine(roadCoord, 0.5, 1.0);
   float major = gridLine(roadCoord, 1.0, 1.35);
 
-  // Metric calibration ticks along studio X (0.5m / 1.0m) and Z axes
   float tickX05 = axisTickLine(roadCoord.x, 0.5, 1.15) * (1.0 - smoothstep(0.035, 0.065, abs(vWorldPos.z)));
   float tickX10 = axisTickLine(roadCoord.x, 1.0, 1.45) * (1.0 - smoothstep(0.075, 0.115, abs(vWorldPos.z)));
   float tickZ05 = axisTickLine(vWorldPos.z, 0.5, 1.15) * (1.0 - smoothstep(0.035, 0.065, abs(vWorldPos.x)));
   float tickZ10 = axisTickLine(vWorldPos.z, 1.0, 1.45) * (1.0 - smoothstep(0.075, 0.115, abs(vWorldPos.x)));
   float calTicks = max(max(tickX05, tickX10), max(tickZ05, tickZ10));
 
-  // Studio turntable calibration rings (visible in static CAD inspect & subtly anchored)
   float turntableVisibility = 1.0 - 0.72 * uRoadEnabled;
   float outerRing = (1.0 - smoothstep(0.008, 0.022, abs(dist - 3.35))) * turntableVisibility;
   float innerRing = (1.0 - smoothstep(0.006, 0.018, abs(dist - 2.65))) * turntableVisibility;
@@ -221,17 +244,111 @@ void main() {
 }
 `
 
+const HEAT_COLD = new THREE.Color(0.055, 0.647, 0.914)
+const HEAT_NOMINAL = new THREE.Color(0.22, 0.741, 0.973)
+const HEAT_TEAL_GOLD = new THREE.Color(0.56, 0.675, 0.32)
+const HEAT_AMBER = new THREE.Color(0.961, 0.62, 0.043)
+const HEAT_CRITICAL = new THREE.Color(0.937, 0.267, 0.267)
+const TMP_BASE_COLOR = new THREE.Color()
+const TMP_HEAT_COLOR = new THREE.Color()
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(Math.max((x - edge0) / Math.max(edge1 - edge0, 1e-5), 0.0), 1.0)
+  return t * t * (3.0 - 2.0 * t)
+}
+
+/**
+ * Evaluates the exact 5-stop thermal heatmap spectrum defined in THERMAL_FRAGMENT_SHADER
+ * for a normalized heat factor in [0, 1].
+ */
+export function sampleThermalHeatmapByNorm(
+  heatNorm: number,
+  outColor: THREE.Color = new THREE.Color(),
+): THREE.Color {
+  const t = Math.min(Math.max(heatNorm, 0.0), 1.0)
+  if (t <= 0.21) {
+    return outColor.copy(HEAT_COLD).lerp(HEAT_NOMINAL, smoothstep01(0.0, 0.21, t))
+  }
+  if (t <= 0.42) {
+    return outColor.copy(HEAT_NOMINAL).lerp(HEAT_TEAL_GOLD, smoothstep01(0.21, 0.42, t))
+  }
+  if (t <= 0.68) {
+    return outColor.copy(HEAT_TEAL_GOLD).lerp(HEAT_AMBER, smoothstep01(0.42, 0.68, t))
+  }
+  return outColor.copy(HEAT_AMBER).lerp(HEAT_CRITICAL, smoothstep01(0.68, 1.0, t))
+}
+
+export function computeThermalHeatNorm(
+  tempC: number,
+  onsetTempC: number,
+  criticalTempC: number,
+): number {
+  return smoothstep01(onsetTempC, criticalTempC, tempC)
+}
+
+export interface ThermalTintOptions {
+  onsetTempC: number
+  criticalTempC: number
+  maxAlbedoMix: number
+  maxEmissive: number
+  coolBaselineMix?: number
+  simTimeS?: number
+  baseColorHex?: number
+  baseEmissiveHex?: number
+}
+
+/**
+ * Applies subtle physics-driven thermal heatmap tinting from the thermalShader spectrum
+ * onto a standard hardware PBR material while preserving metallic surface detail.
+ */
+export function applySubtleThermalHeatmapTint(
+  mat: THREE.MeshStandardMaterial,
+  tempC: number,
+  opts: ThermalTintOptions,
+): void {
+  const baseHex =
+    opts.baseColorHex ??
+    (typeof mat.userData.baseColorHex === 'number' ? mat.userData.baseColorHex : 0x64748b)
+  const baseEmissiveHex =
+    opts.baseEmissiveHex ??
+    (typeof mat.userData.baseEmissiveHex === 'number' ? mat.userData.baseEmissiveHex : 0x000000)
+
+  const heatNorm = computeThermalHeatNorm(tempC, opts.onsetTempC, opts.criticalTempC)
+  sampleThermalHeatmapByNorm(heatNorm, TMP_HEAT_COLOR)
+
+  TMP_BASE_COLOR.setHex(baseHex)
+  const coolBase = opts.coolBaselineMix ?? 0.0
+  const albedoMix = Math.min(coolBase + heatNorm * opts.maxAlbedoMix, 0.85)
+  mat.color.copy(TMP_BASE_COLOR).lerp(TMP_HEAT_COLOR, albedoMix)
+
+  if (heatNorm > 0.015) {
+    const overCrit = smoothstep01(0.76, 1.0, heatNorm)
+    const pulse =
+      opts.simTimeS !== undefined && overCrit > 0.01
+        ? 1.0 + 0.18 * overCrit * Math.sin(opts.simTimeS * 5.8)
+        : 1.0
+    mat.emissive.copy(TMP_HEAT_COLOR)
+    mat.emissiveIntensity = Math.min(1.0, (0.04 + heatNorm * opts.maxEmissive) * pulse)
+  } else {
+    mat.emissive.setHex(baseEmissiveHex)
+    mat.emissiveIntensity = baseEmissiveHex ? 0.08 : 0.0
+  }
+}
+
 export function createThermalModuleMaterial(initialTempC = 25.0): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexShader: THERMAL_VERTEX_SHADER,
     fragmentShader: THERMAL_FRAGMENT_SHADER,
     transparent: true,
+    clipping: true,
+    userData: { shaderKind: 'thermal_module' },
     uniforms: {
       uTemp: { value: initialTempC },
       uTime: { value: 0.0 },
       uFaultIntensity: { value: 0.0 },
       uSelected: { value: 0.0 },
       uHealthMode: { value: 0.0 },
+      uThermalOverlay: { value: 1.0 },
       uHealthColor: { value: new THREE.Color(0x38bdf8) },
       uDimmed: { value: 0.0 },
     },
@@ -244,30 +361,37 @@ export function createEnergyFlowMaterial(): THREE.ShaderMaterial {
     fragmentShader: FLOW_FRAGMENT_SHADER,
     transparent: true,
     depthWrite: false,
+    clipping: true,
     blending: THREE.AdditiveBlending,
+    userData: { shaderKind: 'energy_flow' },
     uniforms: {
       uPhase: { value: 0.0 },
       uIntensity: { value: 0.0 },
       uIsRegen: { value: 0.0 },
-      uBaseColor: { value: new THREE.Color(0x38bdf8) },
-      uPeakColor: { value: new THREE.Color(0xe6edf3) },
+      uDimmed: { value: 0.0 },
+      uBaseColor: { value: new THREE.Color(0xf59e0b) },
+      uPeakColor: { value: new THREE.Color(0xfef3c7) },
     },
   })
 }
 
-export function createCoolantFlowMaterial(): THREE.ShaderMaterial {
+export function createCoolantFlowMaterial(variant: CoolantFlowVariant = 'cold'): THREE.ShaderMaterial {
+  const isHot = variant === 'hot'
   return new THREE.ShaderMaterial({
     vertexShader: FLOW_VERTEX_SHADER,
     fragmentShader: FLOW_FRAGMENT_SHADER,
     transparent: true,
     depthWrite: false,
+    clipping: true,
     blending: THREE.AdditiveBlending,
+    userData: { shaderKind: 'coolant_flow', flowVariant: variant },
     uniforms: {
       uPhase: { value: 0.0 },
       uIntensity: { value: 0.45 },
       uIsRegen: { value: 0.0 },
-      uBaseColor: { value: new THREE.Color(0x0ea5e9) },
-      uPeakColor: { value: new THREE.Color(0x7dd3fc) },
+      uDimmed: { value: 0.0 },
+      uBaseColor: { value: new THREE.Color(isHot ? 0xea580c : 0x0ea5e9) },
+      uPeakColor: { value: new THREE.Color(isHot ? 0xfde047 : 0x7dd3fc) },
     },
   })
 }

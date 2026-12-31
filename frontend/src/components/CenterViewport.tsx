@@ -1,9 +1,19 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Maximize2, RotateCcw, SkipForward, X } from 'lucide-react'
+import {
+  ArrowLeft,
+  Layers,
+  Maximize2,
+  RotateCcw,
+  Scissors,
+  SkipForward,
+  Thermometer,
+  X,
+} from 'lucide-react'
 import {
   type CameraPreset,
   type CameraProjection,
   type OpeningSequenceUIState,
+  type SectionAxis,
   type ViewportDisplayMode,
   ViewportEngine,
 } from '../engine/ViewportEngine'
@@ -56,16 +66,20 @@ interface CenterViewportProps {
   mode: DriveMode
   explodedFactor: number
   displayMode: ViewportDisplayMode
+  thermalOverlayEnabled?: boolean
   roadMotionEnabled?: boolean
   selectedModuleId: number | null
   onExplodedFactorChange: (factor: number) => void
   onDisplayModeChange: (mode: ViewportDisplayMode) => void
+  onThermalOverlayChange?: (enabled: boolean) => void
   onRoadMotionChange?: (enabled: boolean) => void
   onSelectModule: (moduleId: number | null) => void
   onSelectPart: (partId: DesignPartId) => void
   onDriveInput: (input: { throttle?: number; brake?: number }) => void
   benchPartId?: DesignPartId | null
   benchSceneInfo?: PartBenchSceneInfo | null
+  benchInternalExplodePct?: number
+  onBenchInternalExplodePctChange?: (pct: number) => void
   onOpenPartBench?: (partId: DesignPartId) => void
   onClosePartBench?: () => void
   onBenchSceneInfoChange?: (info: PartBenchSceneInfo | null) => void
@@ -127,6 +141,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   onOpeningSequenceChange,
   onOpenPartBench,
   onBenchSceneInfoChange,
+  onSectionCoordChange,
   calloutElRef,
   seqCalloutElRef,
 }: {
@@ -138,6 +153,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   onOpeningSequenceChange: (state: OpeningSequenceUIState) => void
   onOpenPartBench?: (partId: DesignPartId) => void
   onBenchSceneInfoChange?: (info: PartBenchSceneInfo | null) => void
+  onSectionCoordChange: (coordMm: number) => void
   calloutElRef: React.RefObject<HTMLDivElement | null>
   seqCalloutElRef: React.RefObject<HTMLDivElement | null>
 }) {
@@ -149,6 +165,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   const onOpeningSequenceRef = useRef(onOpeningSequenceChange)
   const onOpenPartBenchRef = useRef(onOpenPartBench)
   const onBenchSceneInfoRef = useRef(onBenchSceneInfoChange)
+  const onSectionCoordRef = useRef(onSectionCoordChange)
   const lastCalloutKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -178,6 +195,10 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   useEffect(() => {
     onBenchSceneInfoRef.current = onBenchSceneInfoChange
   }, [onBenchSceneInfoChange])
+
+  useEffect(() => {
+    onSectionCoordRef.current = onSectionCoordChange
+  }, [onSectionCoordChange])
 
   useEffect(() => {
     const el = containerRef.current
@@ -265,6 +286,10 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       onOpenPartBenchRef.current?.(partId)
     })
 
+    const unsubSectionCoord = engine.onSectionCutCoordChange((coordMm) => {
+      onSectionCoordRef.current(coordMm)
+    })
+
     return () => {
       unsubMod()
       unsubPart()
@@ -274,6 +299,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       unsubSeqCallout()
       unsubBenchChange()
       unsubBenchOpen()
+      unsubSectionCoord()
       engine.dispose()
       viewportRef.current = null
       if (import.meta.env.DEV) {
@@ -291,16 +317,20 @@ export function CenterViewport({
   mode,
   explodedFactor,
   displayMode,
+  thermalOverlayEnabled = true,
   roadMotionEnabled = true,
   selectedModuleId,
   onExplodedFactorChange,
   onDisplayModeChange,
+  onThermalOverlayChange,
   onRoadMotionChange,
   onSelectModule,
   onSelectPart,
   onDriveInput,
   benchPartId = null,
   benchSceneInfo = null,
+  benchInternalExplodePct = 0,
+  onBenchInternalExplodePctChange,
   onOpenPartBench,
   onClosePartBench,
   onBenchSceneInfoChange,
@@ -315,6 +345,11 @@ export function CenterViewport({
   const [seqState, setSeqState] = useState<OpeningSequenceUIState | null>(null)
   const [throttleActive, setThrottleActive] = useState<boolean>(false)
   const [brakeActive, setBrakeActive] = useState<boolean>(false)
+  const [sectionCutEnabled, setSectionCutEnabled] = useState<boolean>(false)
+  const [sectionAxis, setSectionAxis] = useState<SectionAxis>('x')
+  const [sectionPos, setSectionPos] = useState<number>(0.5)
+  const [sectionFlipped, setSectionFlipped] = useState<boolean>(false)
+  const [sectionCoordMm, setSectionCoordMm] = useState<number>(0)
   const { hintsEnabled } = useHints()
 
   const pedalsRef = useRef({ throttle: false, brake: false })
@@ -361,8 +396,34 @@ export function CenterViewport({
   }, [displayMode, viewportRef])
 
   useEffect(() => {
+    viewportRef.current?.setThermalOverlay(thermalOverlayEnabled)
+  }, [thermalOverlayEnabled, viewportRef])
+
+  useEffect(() => {
+    viewportRef.current?.setInternalExplodeFactor(benchInternalExplodePct / 100)
+  }, [benchInternalExplodePct, viewportRef])
+
+  useEffect(() => {
+    viewportRef.current?.setSectionCut({
+      enabled: sectionCutEnabled,
+      axis: sectionAxis,
+      position: sectionPos,
+      flipped: sectionFlipped,
+    })
+  }, [sectionCutEnabled, sectionAxis, sectionPos, sectionFlipped, viewportRef])
+
+  useEffect(() => {
     viewportRef.current?.setRoadMotion(roadMotionEnabled)
   }, [roadMotionEnabled, viewportRef])
+
+  const handleToggleThermalOverlay = useCallback(() => {
+    if (displayMode === 'health') {
+      onDisplayModeChange('thermal')
+      onThermalOverlayChange?.(true)
+    } else {
+      onThermalOverlayChange?.(!thermalOverlayEnabled)
+    }
+  }, [displayMode, thermalOverlayEnabled, onDisplayModeChange, onThermalOverlayChange])
 
   const handleCameraPreset = useCallback(
     (preset: CameraPreset) => {
@@ -436,6 +497,9 @@ export function CenterViewport({
       } else if (e.code === 'KeyP') {
         e.preventDefault()
         handleToggleProjection()
+      } else if (e.code === 'KeyC') {
+        e.preventDefault()
+        setSectionCutEnabled((prev) => !prev)
       } else if (e.key === 'Escape' && benchActiveRef.current) {
         e.preventDefault()
         onClosePartBenchRef.current?.()
@@ -559,6 +623,7 @@ export function CenterViewport({
         onOpeningSequenceChange={setSeqState}
         onOpenPartBench={onOpenPartBench}
         onBenchSceneInfoChange={handleBenchSceneInfo}
+        onSectionCoordChange={setSectionCoordMm}
         calloutElRef={calloutElRef}
         seqCalloutElRef={seqCalloutElRef}
       />
@@ -612,6 +677,39 @@ export function CenterViewport({
                 )}
               </div>
 
+              <label className="flex items-center gap-1.5 border-l border-[var(--cae-border-hairline)] pl-1.5 text-[10px] cae-status uppercase text-[var(--cae-text-secondary)] shrink-0">
+                <Layers className="h-3 w-3 text-[var(--cae-accent-cyan)]" />
+                <span>Internal Explode</span>
+                <input
+                  type="range"
+                  aria-label="Internal Sub-Assembly Explode Slider"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={benchInternalExplodePct}
+                  onChange={(e) => onBenchInternalExplodePctChange?.(Number(e.target.value))}
+                  className="cae-slider w-16"
+                />
+                <span className="w-8 text-right cae-telemetry text-[var(--cae-text-primary)]">
+                  {benchInternalExplodePct}%
+                </span>
+              </label>
+
+              <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
+                <button
+                  type="button"
+                  aria-pressed={displayMode === 'thermal' && thermalOverlayEnabled}
+                  data-active={displayMode === 'thermal' && thermalOverlayEnabled ? 'true' : 'false'}
+                  data-tone="amber"
+                  onClick={handleToggleThermalOverlay}
+                  title="Toggle live physics-driven thermal heatmap overlay"
+                  className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase whitespace-nowrap"
+                >
+                  <Thermometer className="h-3 w-3" />
+                  <span>Thermal Overlay</span>
+                </button>
+              </div>
+
               {onClosePartBench && (
                 <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
                   <button
@@ -651,12 +749,15 @@ export function CenterViewport({
               <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 gap-0.5 shrink-0">
                 <button
                   type="button"
-                  data-active={displayMode === 'thermal' ? 'true' : 'false'}
+                  aria-pressed={displayMode === 'thermal' && thermalOverlayEnabled}
+                  data-active={displayMode === 'thermal' && thermalOverlayEnabled ? 'true' : 'false'}
                   data-tone="cyan"
-                  onClick={() => onDisplayModeChange('thermal')}
-                  className="cae-detent cae-detent-segment h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
+                  onClick={handleToggleThermalOverlay}
+                  title="Toggle live physics-driven thermal heatmap overlay on battery modules, brakes, and EDU"
+                  className="cae-detent cae-detent-segment h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase whitespace-nowrap"
                 >
-                  Thermal
+                  <Thermometer className="h-3 w-3" />
+                  <span>Thermal Overlay</span>
                 </button>
                 <button
                   type="button"
@@ -736,6 +837,93 @@ export function CenterViewport({
           )}
         </div>
 
+        <div className="max-w-full border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-1.5 py-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <button
+            type="button"
+            aria-pressed={sectionCutEnabled}
+            data-active={sectionCutEnabled ? 'true' : 'false'}
+            data-tone="amber"
+            onClick={() => setSectionCutEnabled((prev) => !prev)}
+            title="Toggle Live 3D Cross-Section Clipping Plane [C]"
+            className="cae-detent h-[24px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider whitespace-nowrap"
+          >
+            <Scissors className="h-3 w-3" />
+            <span>Section Cut</span>
+            <span className="text-[9px] text-[var(--cae-text-muted)]">C</span>
+          </button>
+
+          <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 gap-0.5 shrink-0">
+            {(['x', 'y', 'z'] as const).map((axis) => (
+              <button
+                key={axis}
+                type="button"
+                data-active={sectionCutEnabled && sectionAxis === axis ? 'true' : 'false'}
+                data-tone="cyan"
+                onClick={() => {
+                  setSectionAxis(axis)
+                  if (!sectionCutEnabled) setSectionCutEnabled(true)
+                }}
+                title={`Slice perpendicular to ${axis.toUpperCase()} axis`}
+                className="cae-detent cae-detent-segment h-[24px] w-[26px] cae-status text-[10px] uppercase font-semibold"
+              >
+                {axis.toUpperCase()}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={sectionFlipped}
+            data-active={sectionCutEnabled && sectionFlipped ? 'true' : 'false'}
+            data-tone="amber"
+            onClick={() => {
+              setSectionFlipped((prev) => !prev)
+              if (!sectionCutEnabled) setSectionCutEnabled(true)
+            }}
+            title="Flip kept side of cross-section clipping plane"
+            className="cae-detent h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
+          >
+            Flip
+          </button>
+
+          <label className="flex items-center gap-1.5 border-l border-[var(--cae-border-hairline)] pl-1.5 text-[10px] cae-status uppercase text-[var(--cae-text-secondary)] shrink-0">
+            <span>Plane</span>
+            <input
+              type="range"
+              aria-label="Cross-Section Clipping Plane Slider"
+              min={0}
+              max={1}
+              step={0.01}
+              value={sectionPos}
+              onChange={(e) => {
+                setSectionPos(Number(e.target.value))
+                if (!sectionCutEnabled) setSectionCutEnabled(true)
+              }}
+              className="cae-slider w-20"
+            />
+            <span className="w-14 text-right cae-telemetry text-[var(--cae-text-primary)] whitespace-nowrap">
+              {sectionCutEnabled
+                ? `${sectionCoordMm >= 0 ? '+' : ''}${sectionCoordMm}mm`
+                : `${Math.round(sectionPos * 100)}%`}
+            </span>
+          </label>
+
+          {sectionCutEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setSectionCutEnabled(false)
+                setSectionPos(0.5)
+                setSectionFlipped(false)
+              }}
+              title="Disable cross-section cut and reset plane"
+              className="cae-detent h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
         {benchPartId === null && seqState?.active && (
           <div
             role="status"
@@ -764,18 +952,39 @@ export function CenterViewport({
         )}
 
         {benchPartId === null &&
-          (hintsEnabled || explodedFactor > 0 || displayMode === 'health' || roadMotionEnabled) && (
+          (hintsEnabled ||
+            explodedFactor > 0 ||
+            displayMode === 'health' ||
+            !thermalOverlayEnabled ||
+            sectionCutEnabled ||
+            roadMotionEnabled) && (
           <div className="pointer-events-none flex flex-col gap-1 max-w-full">
             <ToggleHint
-              active={displayMode === 'health' || hintsEnabled}
-              labelPrefix={displayMode === 'thermal' ? 'Thermal Mode' : 'Health Mode'}
+              active={displayMode === 'health' || !thermalOverlayEnabled || hintsEnabled}
+              labelPrefix={
+                displayMode === 'health'
+                  ? 'Health Mode'
+                  : thermalOverlayEnabled
+                    ? 'Thermal Overlay'
+                    : 'CAD PBR Mode'
+              }
               hint={
-                displayMode === 'thermal'
-                  ? 'Colors battery modules live from cool blue to critical pulsing red.'
-                  : 'Colors all 3D parts by remaining State of Health status.'
+                displayMode === 'health'
+                  ? 'Colors all 3D parts by remaining State of Health status.'
+                  : thermalOverlayEnabled
+                    ? 'Colors battery modules, hot brakes, and EDU housing using live thermal shaders.'
+                    : 'Thermal heatmap tinting paused to inspect unpainted metallic CAD materials.'
               }
               className="border border-[var(--cae-border-hairline)] border-l-2 border-l-[var(--cae-accent-cyan)] bg-[var(--cae-bg-surface)]"
             />
+            {sectionCutEnabled && (
+              <ToggleHint
+                active
+                labelPrefix={`Section Cut (${sectionAxis.toUpperCase()})`}
+                hint="Slices local hardware along the active CAD plane to inspect internal packaging."
+                className="border border-[var(--cae-border-hairline)] border-l-2 border-l-[var(--cae-accent-amber)] bg-[var(--cae-bg-surface)]"
+              />
+            )}
             {onRoadMotionChange && (
               <ToggleHint
                 active={roadMotionEnabled || hintsEnabled}

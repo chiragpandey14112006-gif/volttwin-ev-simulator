@@ -286,12 +286,14 @@ export function App() {
   const [regenLevel, setRegenLevel] = useState<RegenLevel>(2)
   const [explodedFactor, setExplodedFactor] = useState<number>(0)
   const [displayMode, setDisplayMode] = useState<ViewportDisplayMode>('thermal')
+  const [thermalOverlayEnabled, setThermalOverlayEnabled] = useState<boolean>(true)
   const [roadMotionEnabled, setRoadMotionEnabled] = useState<boolean>(true)
   const [selectedModuleId, setSelectedModuleId] = useState<number | null>(null)
   const [selectedPartId, setSelectedPartId] = useState<DesignPartId>('battery_pack')
   const [isolatedPartId, setIsolatedPartId] = useState<DesignPartId | null>(null)
   const [benchPartId, setBenchPartId] = useState<DesignPartId | null>(null)
   const [benchSceneInfo, setBenchSceneInfo] = useState<PartBenchSceneInfo | null>(null)
+  const [benchInternalExplodePct, setBenchInternalExplodePct] = useState<number>(0)
 
   const {
     status,
@@ -1020,14 +1022,23 @@ export function App() {
     (partId: DesignPartId) => {
       setSelectedPartId(partId)
       commands.syncPartHistory(partId)
+      setBenchInternalExplodePct(0)
       setBenchPartId(partId)
     },
     [commands],
   )
 
   const handleClosePartBench = useCallback(() => {
+    setBenchInternalExplodePct(0)
     setBenchPartId(null)
     setBenchSceneInfo(null)
+  }, [])
+
+  const handleDisplayModeChange = useCallback((nextMode: ViewportDisplayMode) => {
+    setDisplayMode(nextMode)
+    if (nextMode === 'thermal') {
+      setThermalOverlayEnabled(true)
+    }
   }, [])
 
   const handleDriveInput = useCallback(
@@ -1039,6 +1050,7 @@ export function App() {
 
   const handleSelectTab = useCallback(
     (tab: WorkbenchTab) => {
+      setBenchInternalExplodePct(0)
       setBenchPartId(null)
       setBenchSceneInfo(null)
       setActiveTab(tab)
@@ -1060,7 +1072,7 @@ export function App() {
     setRoute: handleRouteChange,
     setRegen: handleRegenChange,
     setExplodedFactor,
-    setDisplayMode,
+    setDisplayMode: handleDisplayModeChange,
     setSelectedPartId,
     setIsolatedPartId,
     play: commands.play,
@@ -1274,16 +1286,20 @@ export function App() {
           mode={mode}
           explodedFactor={explodedFactor}
           displayMode={displayMode}
+          thermalOverlayEnabled={thermalOverlayEnabled}
           roadMotionEnabled={roadMotionEnabled}
           selectedModuleId={selectedModuleId}
           onExplodedFactorChange={setExplodedFactor}
-          onDisplayModeChange={setDisplayMode}
+          onDisplayModeChange={handleDisplayModeChange}
+          onThermalOverlayChange={setThermalOverlayEnabled}
           onRoadMotionChange={setRoadMotionEnabled}
           onSelectModule={handleSelectModule}
           onSelectPart={handleSelectPart}
           onDriveInput={handleDriveInput}
           benchPartId={benchPartId}
           benchSceneInfo={benchSceneInfo}
+          benchInternalExplodePct={benchInternalExplodePct}
+          onBenchInternalExplodePctChange={setBenchInternalExplodePct}
           onOpenPartBench={handleOpenPartBench}
           onClosePartBench={handleClosePartBench}
           onBenchSceneInfoChange={setBenchSceneInfo}
@@ -1327,6 +1343,10 @@ export function App() {
             livePart={benchLivePart}
             catalogItem={benchCatalogItem}
             selectedSpecId={benchSelectedSpecId}
+            internalExplodePct={benchInternalExplodePct}
+            onInternalExplodePctChange={setBenchInternalExplodePct}
+            thermalOverlayEnabled={thermalOverlayEnabled}
+            onToggleThermalOverlay={() => setThermalOverlayEnabled((prev) => !prev)}
             onHoverSubComponent={(subQuery) => {
               viewportRef.current?.setBenchHoveredSubComponent(subQuery)
             }}

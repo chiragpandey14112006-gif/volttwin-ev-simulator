@@ -182,7 +182,7 @@ export function buildThermalAssembly(
     coldHosesSub.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.012, 10, false), coldHoseMat))
     addHoseClampCollars(coldHosesSub, curve, 0.012, clampRubberMat)
 
-    const flowMat = createCoolantFlowMaterial()
+    const flowMat = createCoolantFlowMaterial('cold')
     const flowMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.017, 10, false), flowMat)
     flowMesh.userData.skipPick = true
     coldHosesSub.add(flowMesh)
@@ -214,7 +214,7 @@ export function buildThermalAssembly(
     hotHosesSub.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.012, 10, false), hotHoseMat))
     addHoseClampCollars(hotHosesSub, curve, 0.012, clampRubberMat)
 
-    const flowMat = createCoolantFlowMaterial()
+    const flowMat = createCoolantFlowMaterial('hot')
     const flowMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.017, 10, false), flowMat)
     flowMesh.userData.skipPick = true
     hotHosesSub.add(flowMesh)
@@ -467,6 +467,9 @@ export function buildThermalAssembly(
 
     const rotor = new THREE.Group()
     rotor.position.set(-0.016, 0, zCenter)
+    rotor.userData.spinAxis = 'x'
+    rotor.userData.spinRatio = 1.0
+    rotor.userData.spinSource = 'fan'
     rotor.add(new THREE.Mesh(fanHubGeom, fanShroudMat))
     for (let b = 0; b < 6; b++) {
       const ang = (b * Math.PI * 2) / 6
@@ -520,6 +523,9 @@ export function buildThermalAssembly(
   )
   appendSubLocalExplode(fanBinding, condenserSubGroup, new THREE.Vector3(0.22, 0.04, 0))
   appendSubLocalExplode(fanBinding, shroudSubGroup, new THREE.Vector3(-0.06, 0.08, 0))
+  for (const r of radiatorFanRotors) {
+    appendSubLocalExplode(fanBinding, r, new THREE.Vector3(-0.14, 0, 0))
+  }
 
   return {
     coolingBinding,

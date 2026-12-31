@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import {
   addWireframeOverlay,
+  appendSubLocalExplode,
   createPartBinding,
   registerPartGroup,
   tagSubAssembly,
@@ -61,10 +62,13 @@ function addCrossDrilledHoles(
 export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheelsBuildResult {
   // Isolated materials for Brakes vs Wheels so hover, glow, and health states remain independent
   const brakeRotorMat = makePartMat(0x64748b, 0.91, 0.22, 0xef4444, 1.55)
+  brakeRotorMat.userData.thermalRole = 'brake_rotor'
   const brakeHatMat = makePartMat(0x28313e, 0.82, 0.34, 0x000000, 1.3)
   const brakeCaliperMat = makePartMat(0x334155, 0.62, 0.34, 0xf59e0b, 1.3)
+  brakeCaliperMat.userData.thermalRole = 'brake_caliper'
   const knuckleMat = makePartMat(0x7c8798, 0.88, 0.26, 0x000000, 1.4)
   const padFrictionMat = makePartMat(0x2b1d17, 0.15, 0.78)
+  padFrictionMat.userData.thermalRole = 'brake_rotor'
   const drillDarkMat = makePartMat(0x0b0e14, 0.25, 0.7)
 
   const tireMat = makePartMat(0x15181f, 0.04, 0.87, 0xf59e0b, 0.42)
@@ -175,6 +179,9 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
 
     // Spinning Ventilated Cross-Drilled Brake Rotor + Anodized Hat
     const rotorSpinSub = new THREE.Group()
+    rotorSpinSub.userData.spinAxis = 'z'
+    rotorSpinSub.userData.spinRatio = 1.0
+    rotorSpinSub.userData.spinSource = 'wheel'
     const cheekFront = new THREE.Mesh(rotorOuterGeom, brakeRotorMat)
     cheekFront.position.z = 0.008
     rotorSpinSub.add(cheekFront)
@@ -189,7 +196,7 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
 
     addCrossDrilledHoles(rotorSpinSub, drillDarkMat, spec.side)
     cornerBrake.add(rotorSpinSub)
-    rotorSpinBindings.push({ obj: rotorSpinSub, ratio: 1.0 })
+    rotorSpinBindings.push({ obj: rotorSpinSub, ratio: 1.0, spinDir: 1, spinSource: 'wheel' })
 
     // Multi-Piston Painted Monobloc Brake Caliper + Internal Friction Pads
     const caliperSub = new THREE.Group()
@@ -216,7 +223,7 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
       category: 'chassis_brakes',
       subsystem: BRAKES_WHEELS_SUBSYSTEM,
       subComponentName: isFront ? 'Front Steering Knuckle Upright' : 'Rear Hub Carrier Knuckle',
-      explodeVector: new THREE.Vector3(0, 0, spec.side * 0.12),
+      explodeVector: new THREE.Vector3(0, 0, -spec.side * 0.11),
     })
     tagSubAssembly(rotorSpinSub, {
       partId: 'brake_system',
@@ -224,7 +231,7 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
       category: 'chassis_brakes',
       subsystem: BRAKES_WHEELS_SUBSYSTEM,
       subComponentName: 'Ventilated Cross-Drilled Brake Rotor',
-      explodeVector: new THREE.Vector3(0, 0, spec.side * 0.18),
+      explodeVector: new THREE.Vector3(0, 0, spec.side * 0.03),
     })
     tagSubAssembly(caliperSub, {
       partId: 'brake_system',
@@ -232,7 +239,7 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
       category: 'chassis_brakes',
       subsystem: BRAKES_WHEELS_SUBSYSTEM,
       subComponentName: 'Multi-Piston Painted Caliper & NAO Pads',
-      explodeVector: new THREE.Vector3(0, 0.06, spec.side * 0.24),
+      explodeVector: new THREE.Vector3(0, 0.07, spec.side * 0.14),
     })
 
     root.add(cornerBrake)
@@ -246,6 +253,9 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
       BRAKES_WHEELS_SUBSYSTEM,
       'Ventilated Cross-Drilled Rotor & Caliper',
     )
+    appendSubLocalExplode(brakeBinding, knuckleSubGroup, new THREE.Vector3(0, 0, -spec.side * 0.11))
+    appendSubLocalExplode(brakeBinding, rotorSpinSub, new THREE.Vector3(0, 0, spec.side * 0.03))
+    appendSubLocalExplode(brakeBinding, caliperSub, new THREE.Vector3(0, 0.07, spec.side * 0.14))
 
     // =========================================================================
     // 2. PROFILED EV TIRE, ALLOY BARREL, LUG NUTS & SPOKE ASSEMBLY
@@ -253,8 +263,13 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
     const cornerWheelMount = new THREE.Group()
     cornerWheelMount.position.set(spec.x, WHEEL_RADIUS_M, spec.z)
     const spinGroup = new THREE.Group()
-    spinGroup.add(new THREE.Mesh(tireGeom, tireMat))
-    spinGroup.add(new THREE.Mesh(rimGeom, alloyMat))
+    spinGroup.userData.spinAxis = 'z'
+    spinGroup.userData.spinRatio = 1.0
+    spinGroup.userData.spinSource = 'wheel'
+    const tireMesh = new THREE.Mesh(tireGeom, tireMat)
+    spinGroup.add(tireMesh)
+    const rimMesh = new THREE.Mesh(rimGeom, alloyMat)
+    spinGroup.add(rimMesh)
     const innerStep = new THREE.Mesh(rimInnerStepGeom, wheelAccentMat)
     innerStep.position.z = spec.side * 0.056
     spinGroup.add(innerStep)
@@ -262,7 +277,8 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
     hubMesh.position.z = spec.side * 0.03
     spinGroup.add(hubMesh)
 
-    spinGroup.add(buildWheelSpokesForStyle('aero_turbine_5', alloyMat, wheelAccentMat, spec.side))
+    const spokesGroup = buildWheelSpokesForStyle('aero_turbine_5', alloyMat, wheelAccentMat, spec.side)
+    spinGroup.add(spokesGroup)
     addWireframeOverlay(spinGroup, tireGeom, 0x334155, 0.36, 28)
 
     tagSubAssembly(spinGroup, {
@@ -287,6 +303,8 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
       BRAKES_WHEELS_SUBSYSTEM,
       'EV Low-RR Tire, Alloy Wheel & 5-Lug Hardware',
     )
+    appendSubLocalExplode(wheelBinding, spokesGroup, new THREE.Vector3(0, 0, spec.side * 0.14))
+    appendSubLocalExplode(wheelBinding, rimMesh, new THREE.Vector3(0, 0, spec.side * 0.06))
   }
 
   return {

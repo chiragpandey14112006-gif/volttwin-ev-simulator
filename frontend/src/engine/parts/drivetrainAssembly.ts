@@ -90,9 +90,13 @@ function buildSingleAxleEdu(params: {
 
   // Isolated materials for motor binding vs gearbox binding (prevents hover/health bleed)
   const motorHousingMat = makePartMat(0x3a4454, 0.88, 0.26, 0x38bdf8, 1.45)
+  motorHousingMat.userData.thermalRole = 'edu_housing'
   const motorSplitGlazingMat = makeGlazingPartMat(0x16202e, 0.24)
+  motorSplitGlazingMat.userData.thermalRole = 'edu_housing'
   const statorSteelMat = makePartMat(0x28313e, 0.72, 0.38)
+  statorSteelMat.userData.thermalRole = 'edu_stator'
   const copperHairpinMat = makePartMat(0xc46018, 0.94, 0.19, 0xf59e0b, 1.6)
+  copperHairpinMat.userData.thermalRole = 'edu_stator'
   const rotorLaminationMat = makePartMat(0x475569, 0.86, 0.28)
   const magnetPoleMat = makePartMat(0x0ea5e9, 0.55, 0.3, 0x38bdf8)
   const shaftSteelMat = makePartMat(0x94a3b8, 0.94, 0.18, 0x000000, 1.55)
@@ -100,7 +104,9 @@ function buildSingleAxleEdu(params: {
   const bracketMat = makePartMat(0x4b5563, 0.86, 0.3)
 
   const gbCaseMat = makePartMat(0x2a3442, 0.82, 0.32, 0x38bdf8, 1.35)
+  gbCaseMat.userData.thermalRole = 'gearbox'
   const gbGlazingMat = makeGlazingPartMat(0x141d28, 0.26)
+  gbGlazingMat.userData.thermalRole = 'gearbox'
   const gbGearSteelMat = makePartMat(0x8b98aa, 0.92, 0.2, 0x000000, 1.5)
   const gbBootRubberMat = makePartMat(0x101318, 0.06, 0.88)
   const gbAxleSteelMat = makePartMat(0x64748b, 0.9, 0.22, 0x000000, 1.4)
@@ -148,15 +154,22 @@ function buildSingleAxleEdu(params: {
   housingSubGroup.add(mainBarrel)
   addWireframeOverlay(mainBarrel, mainBarrelGeom, 0x64748b, 0.5, 22)
 
-  // Split cast end-bell plates (LH + RH) with perimeter case bolts
+  // Split cast end-bell plates (LH -Z & RH +Z) with perimeter case bolts
   const endBellGeom = new THREE.CylinderGeometry(0.148, 0.148, 0.022, 24)
   endBellGeom.rotateX(Math.PI / 2)
-  for (const bz of [-0.14, 0.14]) {
-    const bell = new THREE.Mesh(endBellGeom, motorHousingMat)
-    bell.position.set(mCenterX, mCenterY, bz)
-    housingSubGroup.add(bell)
-    addWireframeOverlay(bell, endBellGeom, 0x94a3b8, 0.48, 22)
-  }
+  const rearBellSub = new THREE.Group()
+  const rearBell = new THREE.Mesh(endBellGeom, motorHousingMat)
+  rearBell.position.set(mCenterX, mCenterY, -0.14)
+  rearBellSub.add(rearBell)
+  addWireframeOverlay(rearBell, endBellGeom, 0x94a3b8, 0.48, 22)
+  eduGroup.add(rearBellSub)
+
+  const frontBellSub = new THREE.Group()
+  const frontBell = new THREE.Mesh(endBellGeom, motorHousingMat)
+  frontBell.position.set(mCenterX, mCenterY, 0.14)
+  frontBellSub.add(frontBell)
+  addWireframeOverlay(frontBell, endBellGeom, 0x94a3b8, 0.48, 22)
+  eduGroup.add(frontBellSub)
 
   // External circumferential aluminum cooling ribs
   const ribGeom = new THREE.CylinderGeometry(0.16, 0.16, 0.012, 26)
@@ -279,13 +292,37 @@ function buildSingleAxleEdu(params: {
   eduGroup.add(mountsSubGroup)
 
   // Pre-tag EDU sub-assemblies & spin metadata before parent registration
+  tagSubAssembly(housingSubGroup, {
+    partId: 'pmsm_motor',
+    partName: 'PMSM Stator & Gearbox',
+    category: 'powertrain_drive',
+    subsystem: EDU_SUBSYSTEM,
+    subComponentName: `${prefix} Split Cast-Al Motor Housing`,
+    explodeVector: new THREE.Vector3(0, -0.08, 0),
+  })
+  tagSubAssembly(rearBellSub, {
+    partId: 'pmsm_motor',
+    partName: 'PMSM Stator & Gearbox',
+    category: 'powertrain_drive',
+    subsystem: EDU_SUBSYSTEM,
+    subComponentName: `${prefix} Split Cast-Al Motor Housing`,
+    explodeVector: new THREE.Vector3(0, 0, -0.15),
+  })
+  tagSubAssembly(frontBellSub, {
+    partId: 'pmsm_motor',
+    partName: 'PMSM Stator & Gearbox',
+    category: 'powertrain_drive',
+    subsystem: EDU_SUBSYSTEM,
+    subComponentName: `${prefix} Split Cast-Al Motor Housing`,
+    explodeVector: new THREE.Vector3(0, 0, 0.15),
+  })
   tagSubAssembly(motorTopShellSub, {
     partId: 'pmsm_motor',
     partName: 'PMSM Stator & Gearbox',
     category: 'powertrain_drive',
     subsystem: EDU_SUBSYSTEM,
     subComponentName: `${prefix} Split Cast-Al Motor Housing`,
-    explodeVector: new THREE.Vector3(0, 0.22, 0),
+    explodeVector: new THREE.Vector3(0, 0.24, 0),
   })
   tagSubAssembly(statorSubGroup, {
     partId: 'pmsm_motor',
@@ -293,7 +330,7 @@ function buildSingleAxleEdu(params: {
     category: 'powertrain_drive',
     subsystem: EDU_SUBSYSTEM,
     subComponentName: `${prefix} Copper Hairpin Stator Windings`,
-    explodeVector: new THREE.Vector3(0, 0.08, 0),
+    explodeVector: new THREE.Vector3(0, 0.06, 0),
   })
   tagSubAssembly(rotorSpinGroup, {
     partId: 'pmsm_motor',
@@ -301,10 +338,12 @@ function buildSingleAxleEdu(params: {
     category: 'powertrain_drive',
     subsystem: EDU_SUBSYSTEM,
     subComponentName: `${prefix} Laminated IPM Rotor & Shaft`,
-    explodeVector: new THREE.Vector3(0, 0.06, 0.18),
+    explodeVector: new THREE.Vector3(0, 0.03, 0.16),
   })
   rotorSpinGroup.userData.spinAxis = 'z'
   rotorSpinGroup.userData.spinRatio = 8.9
+  rotorSpinGroup.userData.spinDir = -1
+  rotorSpinGroup.userData.spinSource = 'motor'
   tagSubAssembly(mountsSubGroup, {
     partId: 'pmsm_motor',
     partName: 'PMSM Stator & Gearbox',
@@ -324,12 +363,15 @@ function buildSingleAxleEdu(params: {
     EDU_SUBSYSTEM,
     `${prefix} Ribbed Cast-Al PMSM Housing`,
   )
-  appendSubLocalExplode(motorBinding, motorTopShellSub, new THREE.Vector3(0, 0.22, 0))
-  appendSubLocalExplode(motorBinding, statorSubGroup, new THREE.Vector3(0, 0.08, 0))
-  appendSubLocalExplode(motorBinding, rotorSpinGroup, new THREE.Vector3(0, 0.06, 0.18))
+  appendSubLocalExplode(motorBinding, housingSubGroup, new THREE.Vector3(0, -0.08, 0))
+  appendSubLocalExplode(motorBinding, rearBellSub, new THREE.Vector3(0, 0, -0.15))
+  appendSubLocalExplode(motorBinding, frontBellSub, new THREE.Vector3(0, 0, 0.15))
+  appendSubLocalExplode(motorBinding, motorTopShellSub, new THREE.Vector3(0, 0.24, 0))
+  appendSubLocalExplode(motorBinding, statorSubGroup, new THREE.Vector3(0, 0.06, 0))
+  appendSubLocalExplode(motorBinding, rotorSpinGroup, new THREE.Vector3(0, 0.03, 0.16))
   appendSubLocalExplode(motorBinding, mountsSubGroup, new THREE.Vector3(0, -0.14, 0))
 
-  spinBindings.push({ obj: rotorSpinGroup, ratio: 8.9 })
+  spinBindings.push({ obj: rotorSpinGroup, ratio: 8.9, spinDir: -1, spinSource: 'motor' })
 
   // =========================================================================
   // PART B: HELICAL REDUCTION GEARBOX, DIFFERENTIAL CAGE & CV HALF-SHAFTS
@@ -408,6 +450,8 @@ function buildSingleAxleEdu(params: {
   halfShaftGeom.rotateX(Math.PI / 2)
 
   const shaftRotors: THREE.Group[] = []
+  const shaftPivots: Array<{ pivot: THREE.Group; side: number }> = []
+  const shaftSplineTabGeom = new THREE.BoxGeometry(0.048, 0.01, 0.06)
   for (const side of [-1, 1] as const) {
     // Non-spinning articulation pivot seated at differential stub (z = side * 0.11)
     const plungePivot = new THREE.Group()
@@ -417,6 +461,15 @@ function buildSingleAxleEdu(params: {
     const shaftBar = new THREE.Mesh(halfShaftGeom, gbAxleSteelMat)
     shaftBar.position.z = side * 0.31
     sideShaftRotor.add(shaftBar)
+
+    // Machined spline collar & balance rib so high-speed CV axle spin is visibly crisp
+    for (const sAng of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
+      const tab = new THREE.Mesh(shaftSplineTabGeom, gbGearSteelMat)
+      tab.position.set(Math.cos(sAng) * 0.012, Math.sin(sAng) * 0.012, side * 0.31)
+      tab.rotation.z = sAng
+      tab.userData.skipPick = true
+      sideShaftRotor.add(tab)
+    }
 
     const innerBoot = new THREE.Mesh(bootGeom, gbBootRubberMat)
     innerBoot.position.z = side * 0.1
@@ -435,6 +488,7 @@ function buildSingleAxleEdu(params: {
     plungePivot.add(sideShaftRotor)
     halfShaftsSubGroup.add(plungePivot)
     shaftRotors.push(sideShaftRotor)
+    shaftPivots.push({ pivot: plungePivot, side })
     halfShafts.push({
       isFront,
       side,
@@ -475,24 +529,32 @@ function buildSingleAxleEdu(params: {
     category: 'powertrain_drive',
     subsystem: EDU_SUBSYSTEM,
     subComponentName: `${prefix} CV Half-Shafts & Pleated Boots`,
-    explodeVector: new THREE.Vector3(0, -0.14, 0),
+    explodeVector: new THREE.Vector3(0, -0.12, 0),
   })
   for (const sr of shaftRotors) {
     sr.userData.spinAxis = 'z'
     sr.userData.spinRatio = 1.0
-    spinBindings.push({ obj: sr, ratio: 1.0 })
+    sr.userData.spinDir = 1
+    sr.userData.spinSource = 'wheel'
+    spinBindings.push({ obj: sr, ratio: 1.0, spinDir: 1, spinSource: 'wheel' })
   }
   pinionSpinGroup.userData.spinAxis = 'z'
   pinionSpinGroup.userData.spinRatio = 8.9
+  pinionSpinGroup.userData.spinDir = -1
+  pinionSpinGroup.userData.spinSource = 'motor'
   bullGearSpinGroup.userData.spinAxis = 'z'
   bullGearSpinGroup.userData.spinRatio = 1.0
+  bullGearSpinGroup.userData.spinDir = 1
+  bullGearSpinGroup.userData.spinSource = 'wheel'
   diffSpinGroup.userData.spinAxis = 'z'
   diffSpinGroup.userData.spinRatio = 1.0
+  diffSpinGroup.userData.spinDir = 1
+  diffSpinGroup.userData.spinSource = 'wheel'
 
   spinBindings.push(
-    { obj: pinionSpinGroup, ratio: 8.9 },
-    { obj: bullGearSpinGroup, ratio: 1.0 },
-    { obj: diffSpinGroup, ratio: 1.0 },
+    { obj: pinionSpinGroup, ratio: 8.9, spinDir: -1, spinSource: 'motor' },
+    { obj: bullGearSpinGroup, ratio: 1.0, spinDir: 1, spinSource: 'wheel' },
+    { obj: diffSpinGroup, ratio: 1.0, spinDir: 1, spinSource: 'wheel' },
   )
 
   registerPartGroup(
@@ -508,7 +570,10 @@ function buildSingleAxleEdu(params: {
   appendSubLocalExplode(gearboxBinding, gbShellSubGroup, new THREE.Vector3(-0.08, 0.12, -0.24))
   appendSubLocalExplode(gearboxBinding, gearsSubGroup, new THREE.Vector3(-0.1, 0.04, -0.14))
   appendSubLocalExplode(gearboxBinding, diffSpinGroup, new THREE.Vector3(0, -0.1, 0))
-  appendSubLocalExplode(gearboxBinding, halfShaftsSubGroup, new THREE.Vector3(0, -0.14, 0))
+  appendSubLocalExplode(gearboxBinding, halfShaftsSubGroup, new THREE.Vector3(0, -0.12, 0))
+  for (const sp of shaftPivots) {
+    appendSubLocalExplode(gearboxBinding, sp.pivot, new THREE.Vector3(0, 0, sp.side * 0.16))
+  }
 
   return { eduGroup, gearboxGroup }
 }

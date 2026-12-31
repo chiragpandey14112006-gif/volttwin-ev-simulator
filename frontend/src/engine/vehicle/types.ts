@@ -314,6 +314,8 @@ export type DrivetrainLayout = 'fwd' | 'rwd' | 'awd'
 export interface EduSpinBinding {
   obj: THREE.Object3D
   ratio: number
+  spinDir?: 1 | -1
+  spinSource?: 'wheel' | 'motor'
 }
 
 export interface ChassisCornerKinematics {

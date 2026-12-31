@@ -1,16 +1,61 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: dark;
+
+  /* Matte anodized slate surfaces */
+  --cae-bg-chassis: #0b0d10;
+  --cae-bg-surface: #12151b;
+  --cae-bg-elevated: #181c24;
+  --cae-bg-recessed: #080a0d;
+  --cae-bg-hover: #1d222c;
+  --cae-bg-active: #222834;
+
+  /* 1px precision hairline borders */
+  --cae-border-hairline: rgba(255, 255, 255, 0.08);
+  --cae-border-subtle: rgba(255, 255, 255, 0.05);
+  --cae-border-strong: rgba(255, 255, 255, 0.18);
+  --cae-border-active: rgba(255, 255, 255, 0.28);
+
+  /* Muted engineering steel text hierarchy */
+  --cae-text-primary: #e6eaf0;
+  --cae-text-secondary: #8c96a6;
+  --cae-text-muted: #5f6878;
+  --cae-text-inverse: #0b0d10;
+
+  /* Restrained functional accents (zero decorative glow) */
+  --cae-accent-amber: #e59a2b;
+  --cae-accent-amber-bg: rgba(229, 154, 43, 0.12);
+  --cae-accent-amber-border: rgba(229, 154, 43, 0.55);
+
+  --cae-accent-cyan: #38bdf8;
+  --cae-accent-cyan-bg: rgba(56, 189, 248, 0.1);
+  --cae-accent-cyan-border: rgba(56, 189, 248, 0.55);
+
+  --cae-accent-crimson: #ef4444;
+  --cae-accent-crimson-bg: rgba(239, 68, 68, 0.12);
+  --cae-accent-crimson-border: rgba(239, 68, 68, 0.6);
+
+  /* Typography & layout geometry */
+  --cae-font-sans: "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --cae-font-mono: "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --cae-topbar-h: 44px;
+}
+
 @theme {
-  --color-chassis: #0b0e11;
-  --color-surface: #12161c;
-  --color-elevated: #171c24;
-  --color-hairline: #222933;
+  --color-chassis: #0b0d10;
+  --color-surface: #12151b;
+  --color-elevated: #181c24;
+  --color-hairline: rgba(255, 255, 255, 0.08);
+  --color-signal-hv: #e59a2b;
   --color-signal-nominal: #38bdf8;
-  --color-signal-warn: #f59e0b;
+  --color-signal-warn: #e59a2b;
   --color-signal-critical: #ef4444;
-  --color-text-primary: #e6edf3;
-  --color-text-secondary: #8b949e;
-  --font-mono: ui-monospace, "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --color-text-primary: #e6eaf0;
+  --color-text-secondary: #8c96a6;
+  --color-text-muted: #5f6878;
+  --font-sans: "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
 @layer base {
@@ -19,39 +64,297 @@
   #root {
     height: 100%;
     margin: 0;
-    background-color: #0b0e11;
-    color: #e6edf3;
-    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background-color: var(--cae-bg-chassis);
+    color: var(--cae-text-primary);
+    font-family: var(--cae-font-sans);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: rgba(56, 189, 248, 0.22);
+    color: var(--cae-text-primary);
+  }
+
+  data,
+  time,
+  kbd,
+  code,
+  pre,
+  samp,
+  output,
+  input[type="number"] {
+    font-family: var(--cae-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1, "zero" 1;
+  }
+
+  table,
+  th,
+  td,
+  select,
+  input {
+    font-variant-numeric: tabular-nums;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #222933 #0b0e11;
+    scrollbar-color: rgba(255, 255, 255, 0.14) var(--cae-bg-chassis);
   }
 
   *::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
   }
 
   *::-webkit-scrollbar-track {
-    background: #0b0e11;
+    background: var(--cae-bg-chassis);
   }
 
   *::-webkit-scrollbar-thumb {
-    background-color: #222933;
+    background-color: rgba(255, 255, 255, 0.14);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.26);
   }
 
   button:focus-visible,
   input:focus-visible,
-  select:focus-visible {
-    outline: 1px solid #38bdf8;
-    outline-offset: 1px;
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 1px solid var(--cae-accent-cyan);
+    outline-offset: -1px;
+    box-shadow: none;
+  }
+
+  input[type="range"].cae-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 2px;
+    background: rgba(255, 255, 255, 0.16);
+    cursor: pointer;
+  }
+
+  input[type="range"].cae-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 8px;
+    height: 12px;
+    background: var(--cae-accent-cyan);
+    border: 1px solid var(--cae-bg-chassis);
+    border-radius: 0;
+  }
+
+  input[type="range"].cae-slider::-moz-range-thumb {
+    width: 8px;
+    height: 12px;
+    background: var(--cae-accent-cyan);
+    border: 1px solid var(--cae-bg-chassis);
+    border-radius: 0;
   }
 }
 
-.metric-value {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+@layer components {
+  .font-mono,
+  .tabular-nums,
+  .metric-value,
+  .cae-telemetry,
+  .cae-dimension,
+  .cae-status {
+    font-family: var(--cae-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1, "zero" 1;
+  }
+
+  .cae-panel {
+    background-color: var(--cae-bg-surface);
+    background-image: none;
+    border: 1px solid var(--cae-border-hairline);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .cae-well {
+    background-color: var(--cae-bg-chassis);
+    background-image: none;
+    border: 1px solid var(--cae-border-hairline);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .cae-detent {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--cae-border-hairline);
+    border-radius: 0;
+    background-color: var(--cae-bg-chassis);
+    background-image: none;
+    color: var(--cae-text-secondary);
+    box-shadow: none;
+    transition:
+      border-color 80ms linear,
+      background-color 80ms linear,
+      color 80ms linear,
+      transform 50ms linear;
+  }
+
+  .cae-detent::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background-color: transparent;
+    pointer-events: none;
+    transition: background-color 80ms linear;
+  }
+
+  .cae-detent:hover:not(:disabled) {
+    border-color: var(--cae-border-strong);
+    background-color: var(--cae-bg-elevated);
+    color: var(--cae-text-primary);
+  }
+
+  .cae-detent:hover:not(:disabled)::after {
+    background-color: rgba(255, 255, 255, 0.22);
+  }
+
+  .cae-detent:active:not(:disabled) {
+    transform: translateY(1px);
+    background-color: var(--cae-bg-recessed);
+    border-color: var(--cae-border-active);
+  }
+
+  .cae-detent:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .cae-detent-segment {
+    border-color: transparent;
+    background-color: transparent;
+  }
+
+  .cae-detent[data-active="true"] {
+    background-color: var(--cae-bg-elevated);
+    color: var(--cae-text-primary);
+    border-color: var(--cae-accent-cyan-border);
+  }
+
+  .cae-detent[data-active="true"]::after {
+    background-color: var(--cae-accent-cyan);
+  }
+
+  .cae-detent[data-active="true"][data-tone="cyan"] {
+    color: var(--cae-accent-cyan);
+    border-color: var(--cae-accent-cyan-border);
+  }
+
+  .cae-detent[data-active="true"][data-tone="cyan"]::after {
+    background-color: var(--cae-accent-cyan);
+  }
+
+  .cae-detent[data-active="true"][data-tone="amber"] {
+    color: var(--cae-accent-amber);
+    border-color: var(--cae-accent-amber-border);
+  }
+
+  .cae-detent[data-active="true"][data-tone="amber"]::after {
+    background-color: var(--cae-accent-amber);
+  }
+
+  .cae-detent[data-active="true"][data-tone="crimson"] {
+    color: var(--cae-accent-crimson);
+    border-color: var(--cae-accent-crimson-border);
+  }
+
+  .cae-detent[data-active="true"][data-tone="crimson"]::after {
+    background-color: var(--cae-accent-crimson);
+  }
+
+  .cae-detent[data-tone="amber"]:hover:not(:disabled) {
+    border-color: var(--cae-accent-amber-border);
+  }
+
+  .cae-detent[data-tone="crimson"]:hover:not(:disabled) {
+    border-color: var(--cae-accent-crimson-border);
+  }
+
+  .cae-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 100%;
+    border-left: 1px solid transparent;
+    border-right: 1px solid transparent;
+    background-color: transparent;
+    color: var(--cae-text-secondary);
+    white-space: nowrap;
+    transition:
+      border-color 80ms linear,
+      background-color 80ms linear,
+      color 80ms linear,
+      transform 50ms linear;
+  }
+
+  .cae-tab::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background-color: transparent;
+    pointer-events: none;
+    transition: background-color 80ms linear;
+  }
+
+  .cae-tab:hover {
+    background-color: var(--cae-bg-elevated);
+    border-left-color: var(--cae-border-hairline);
+    border-right-color: var(--cae-border-hairline);
+    color: var(--cae-text-primary);
+  }
+
+  .cae-tab:hover::after {
+    background-color: rgba(255, 255, 255, 0.24);
+  }
+
+  .cae-tab:active {
+    transform: translateY(1px);
+    background-color: var(--cae-bg-recessed);
+  }
+
+  .cae-tab[data-active="true"] {
+    background-color: var(--cae-bg-elevated);
+    border-left-color: var(--cae-border-hairline);
+    border-right-color: var(--cae-border-hairline);
+    color: var(--cae-text-primary);
+  }
+
+  .cae-tab[data-active="true"]::after {
+    background-color: var(--cae-accent-cyan);
+  }
+
+  .cae-tab[data-active="true"][data-tone="amber"]::after {
+    background-color: var(--cae-accent-amber);
+  }
+
+  .cae-tab[data-active="true"][data-tone="crimson"]::after {
+    background-color: var(--cae-accent-crimson);
+  }
+
+  .cae-no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .cae-no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }

@@ -106,7 +106,7 @@ export function AskVoltTwinDrawer({
   return (
     <aside
       aria-label="Ask VoltTwin Engineering Assistant"
-      className="fixed top-[100px] right-0 bottom-0 z-40 w-[400px] max-w-[92vw] border-l border-[#38BDF8]/60 bg-[#0B0E11] flex flex-col"
+      className="fixed top-[var(--cae-topbar-h)] right-0 bottom-0 z-40 w-[400px] max-w-[92vw] border-l border-[var(--cae-accent-cyan-border)] bg-[var(--cae-bg-chassis)] flex flex-col"
     >
       <header className="shrink-0 border-b border-[#222933] bg-[#12161C] px-4 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

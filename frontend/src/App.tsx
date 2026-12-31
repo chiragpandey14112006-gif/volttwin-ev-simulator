@@ -111,30 +111,31 @@ function ActiveSessionStrip({
   if (!showStrip) return null
 
   return (
-    <div className="shrink-0 border-b border-[#222933] bg-[#12161C] px-4 py-1.5 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono">
-      <div className="flex flex-wrap items-center gap-3 min-w-0">
+    <div className="shrink-0 border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[11px] cae-telemetry">
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
         {autoDemoActive && (
-          <div className="flex items-center gap-2 border border-[#38BDF8] bg-[#10202B] px-2.5 py-0.5 text-[#E6EDF3]">
-            <MonitorPlay className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
-            <span className="text-[10px] font-semibold uppercase text-[#38BDF8]">
-              AUTO-DEMO KIOSK ACTIVE
+          <div className="flex items-center gap-2 border border-[var(--cae-accent-cyan-border)] border-l-2 border-l-[var(--cae-accent-cyan)] bg-[var(--cae-bg-elevated)] px-2 py-0.5 text-[var(--cae-text-primary)]">
+            <MonitorPlay className="h-3.5 w-3.5 shrink-0 text-[var(--cae-accent-cyan)]" />
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cae-accent-cyan)]">
+              AUTO-DEMO KIOSK
             </span>
-            <span className="text-[10px] text-[#E6EDF3]/85">
-              Self-narrating 3D tour across fault, thermal risk, repair, and DC charge.
+            <span className="text-[10px] text-[var(--cae-text-secondary)]">
+              3D tour: fault, thermal risk, repair, DC charge
             </span>
           </div>
         )}
         {csvState.recording && (
-          <div className="flex items-center gap-2 border border-[#F59E0B] bg-[#241B0D] px-2.5 py-0.5 text-[#F59E0B]">
+          <div className="flex items-center gap-2 border border-[var(--cae-accent-amber-border)] border-l-2 border-l-[var(--cae-accent-amber)] bg-[var(--cae-bg-elevated)] px-2 py-0.5 text-[var(--cae-accent-amber)]">
             <Radio className="h-3 w-3 shrink-0" />
-            <span className="tabular-nums">RECORDING CSV · {csvState.recordedCount} ROWS</span>
-            <span className="text-[10px] text-[#E6EDF3]/80">
-              Logging 20 Hz channels for offline replay.
+            <span className="cae-telemetry font-semibold">
+              REC CSV · {csvState.recordedCount} ROWS
             </span>
+            <span className="text-[10px] text-[var(--cae-text-secondary)]">20 Hz offline log</span>
             <button
               type="button"
               onClick={onSaveCsv}
-              className="border border-[#F59E0B] bg-[#0B0E11] px-2 py-px text-[10px] text-[#F59E0B] hover:bg-[#171C24]"
+              className="cae-detent h-[20px] px-2 text-[10px] uppercase tracking-wider text-[var(--cae-accent-amber)]"
+              data-tone="amber"
             >
               SAVE NOW
             </button>
@@ -142,26 +143,26 @@ function ActiveSessionStrip({
         )}
 
         {csvState.replaying && (
-          <div className="flex items-center gap-2.5 border border-[#38BDF8] bg-[#10202B] px-2.5 py-0.5 text-[#E6EDF3]">
-            <span className="text-[10px] uppercase text-[#38BDF8] font-semibold shrink-0">
+          <div className="flex items-center gap-2 border border-[var(--cae-accent-cyan-border)] border-l-2 border-l-[var(--cae-accent-cyan)] bg-[var(--cae-bg-elevated)] px-2 py-0.5 text-[var(--cae-text-primary)]">
+            <span className="text-[10px] uppercase text-[var(--cae-accent-cyan)] font-semibold shrink-0">
               CSV REPLAY
             </span>
-            <span className="truncate max-w-[180px] text-[10px] text-[#8B949E]">
+            <span className="truncate max-w-[180px] text-[10px] text-[var(--cae-text-secondary)]">
               {csvState.replayFilename}
             </span>
             <button
               type="button"
               onClick={onToggleReplayPause}
-              className="flex items-center gap-1 border border-[#222933] bg-[#0B0E11] px-2 py-px text-[10px] hover:border-[#38BDF8]"
+              className="cae-detent h-[20px] gap-1 px-2 text-[10px] uppercase tracking-wider"
             >
               {csvState.replayPaused ? (
                 <>
-                  <Play className="h-3 w-3 text-[#38BDF8]" />
+                  <Play className="h-2.5 w-2.5 text-[var(--cae-accent-cyan)]" />
                   <span>RESUME</span>
                 </>
               ) : (
                 <>
-                  <Pause className="h-3 w-3 text-[#38BDF8]" />
+                  <Pause className="h-2.5 w-2.5 text-[var(--cae-accent-cyan)]" />
                   <span>PAUSE</span>
                 </>
               )}
@@ -176,52 +177,50 @@ function ActiveSessionStrip({
               max={Math.max(csvState.replayTotal - 1, 0)}
               value={csvState.replayIndex}
               onChange={(e) => onSeekReplay(Number(e.target.value))}
-              className="w-28 accent-[#38BDF8]"
+              className="cae-slider w-28"
             />
-            <span className="tabular-nums text-[10px] text-[#8B949E]">
+            <span className="cae-telemetry text-[10px] text-[var(--cae-text-secondary)]">
               {csvState.replayIndex + 1}/{csvState.replayTotal} ({csvState.replayDurationS.toFixed(1)}s)
             </span>
             <button
               type="button"
               onClick={onStopReplay}
-              className="flex items-center gap-1 border border-[#EF4444]/70 bg-[#0B0E11] px-2 py-px text-[10px] text-[#EF4444] hover:bg-[#261215]"
+              data-tone="crimson"
+              className="cae-detent h-[20px] gap-1 px-2 text-[10px] uppercase tracking-wider text-[var(--cae-accent-crimson)]"
             >
               <Square className="h-2.5 w-2.5" />
-              <span>EXIT REPLAY</span>
+              <span>EXIT</span>
             </button>
           </div>
         )}
 
         {csvState.replayError !== null && (
-          <div className="border border-[#EF4444] bg-[#261215] px-2.5 py-0.5 text-[10px] text-[#EF4444]">
+          <div className="border border-[var(--cae-accent-crimson-border)] border-l-2 border-l-[var(--cae-accent-crimson)] bg-[var(--cae-bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--cae-accent-crimson)]">
             CSV ERROR: {csvState.replayError}
           </div>
         )}
 
         {activeMission !== null && (
           <div
-            className="flex items-center gap-2.5 border px-2.5 py-0.5"
+            className="flex items-center gap-2 border border-[var(--cae-border-hairline)] border-l-2 bg-[var(--cae-bg-elevated)] px-2 py-0.5"
             style={{
-              borderColor:
-                activeMission.status === 'PASSED'
-                  ? '#10B981'
-                  : activeMission.status === 'FAILED'
-                    ? '#EF4444'
-                    : '#38BDF8',
-              backgroundColor: '#0B0E11',
+              borderLeftColor:
+                activeMission.status === 'FAILED'
+                  ? 'var(--cae-accent-crimson)'
+                  : 'var(--cae-accent-cyan)',
             }}
           >
-            <Target className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
-            <span className="text-[#E6EDF3] font-semibold">{activeMission.title}</span>
+            <Target className="h-3 w-3 text-[var(--cae-accent-cyan)] shrink-0" />
+            <span className="text-[var(--cae-text-primary)] font-semibold">
+              {activeMission.title}
+            </span>
             <span
-              className="tabular-nums font-semibold"
+              className="cae-telemetry font-semibold"
               style={{
                 color:
-                  activeMission.status === 'PASSED'
-                    ? '#10B981'
-                    : activeMission.status === 'FAILED'
-                      ? '#EF4444'
-                      : '#38BDF8',
+                  activeMission.status === 'FAILED'
+                    ? 'var(--cae-accent-crimson)'
+                    : 'var(--cae-accent-cyan)',
               }}
             >
               {activeMission.status === 'ACTIVE'
@@ -231,7 +230,7 @@ function ActiveSessionStrip({
                   : 'FAILED'}
             </span>
             {activeMission.checklist.length > 0 && (
-              <span className="tabular-nums text-[10px] text-[#8B949E]">
+              <span className="cae-telemetry text-[10px] text-[var(--cae-text-secondary)]">
                 {activeMission.checklist.filter((c) => c.met).length}/
                 {activeMission.checklist.length} CHECKS
               </span>
@@ -239,14 +238,14 @@ function ActiveSessionStrip({
             <button
               type="button"
               onClick={onOpenMissions}
-              className="border border-[#222933] bg-[#171C24] px-2 py-px text-[10px] text-[#38BDF8] hover:border-[#38BDF8]"
+              className="cae-detent h-[20px] px-2 text-[10px] uppercase tracking-wider text-[var(--cae-accent-cyan)]"
             >
               CHECKLIST
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab(activeMission.target_tab)}
-              className="border border-[#222933] bg-[#171C24] px-2 py-px text-[10px] text-[#E6EDF3] hover:border-[#38BDF8]"
+              className="cae-detent h-[20px] px-2 text-[10px] uppercase tracking-wider text-[var(--cae-text-primary)]"
             >
               TARGET TAB
             </button>
@@ -255,11 +254,9 @@ function ActiveSessionStrip({
       </div>
 
       {hintsEnabled && (
-        <div className="flex items-center gap-2 text-[10px] text-[#38BDF8]">
-          <HelpCircle className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            Hints ON: Missions score diagnostic speed; CSV logs drive offline 3D playback.
-          </span>
+        <div className="flex items-center gap-1.5 text-[10px] cae-status text-[var(--cae-accent-cyan)]">
+          <HelpCircle className="h-3 w-3 shrink-0" />
+          <span>Hints ON: Missions score diagnostic speed; CSV logs drive offline 3D playback.</span>
         </div>
       )}
     </div>
@@ -1061,7 +1058,7 @@ export function App() {
 
   return (
     <HintsProvider>
-      <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0B0E11] text-[#E6EDF3]">
+      <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--cae-bg-chassis)] text-[var(--cae-text-primary)]">
         <div className="shrink-0">
           <TopCommandBar
             activeTab={activeTab}
@@ -1104,7 +1101,7 @@ export function App() {
           />
         </div>
 
-        <main className="flex-1 min-h-0 flex w-full overflow-hidden divide-x divide-[#222933]">
+        <main className="flex-1 min-h-0 flex w-full overflow-hidden divide-x divide-[var(--cae-border-hairline)]">
         {activeTab === 'overview' && (
           <OverviewLeftPanel
             frame={latestFrame}

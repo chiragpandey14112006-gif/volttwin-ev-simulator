@@ -46,10 +46,10 @@ export function DesignViewportOverlay({
   const { hintsEnabled } = useHints()
 
   return (
-    <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 max-w-[calc(100%-24px)] flex flex-col items-center gap-1.5">
+    <div className="pointer-events-none w-full max-w-full flex flex-col items-center gap-1.5">
       {swapDelta !== null && (
         <div
-          className="cae-panel border-l-2 border-l-[var(--cae-accent-cyan)] px-2.5 py-1 flex items-center gap-2.5 max-w-full overflow-x-auto whitespace-nowrap"
+          className="pointer-events-auto cae-panel border-l-2 border-l-[var(--cae-accent-cyan)] px-2.5 py-1 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 max-w-full"
           role="status"
           aria-live="polite"
         >
@@ -115,7 +115,7 @@ export function DesignViewportOverlay({
       )}
 
       {showCoG && weightBalance !== null && (
-        <div className="cae-panel px-2.5 py-1.5 flex items-center gap-3 max-w-full overflow-x-auto whitespace-nowrap">
+        <div className="pointer-events-auto cae-panel px-2.5 py-1.5 flex items-center gap-3 max-w-full overflow-x-auto no-scrollbar whitespace-nowrap">
           <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase shrink-0">
             <Crosshair className="h-3 w-3 text-[var(--cae-accent-amber)]" />
             <span className="text-[var(--cae-text-secondary)]">AXLE BIAS</span>
@@ -176,7 +176,7 @@ export function DesignViewportOverlay({
         </div>
       )}
 
-      <div className="max-w-full cae-panel px-2 py-1 flex items-center gap-1.5 overflow-x-auto whitespace-nowrap">
+      <div className="pointer-events-auto max-w-full cae-panel px-2 py-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap">
         <div className="flex items-center gap-1.5 pr-2 border-r border-[var(--cae-border-hairline)] shrink-0">
           <span className="h-1.5 w-1.5 bg-[var(--cae-accent-cyan)]" />
           <span className="text-[10px] cae-status font-semibold text-[var(--cae-text-primary)]">

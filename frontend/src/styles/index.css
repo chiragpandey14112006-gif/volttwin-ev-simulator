@@ -39,7 +39,20 @@
   /* Typography & layout geometry */
   --cae-font-sans: "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --cae-font-mono: "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
-  --cae-topbar-h: 44px;
+  --cae-topbar-h: 84px;
+  --rail-left-w: 260px;
+  --rail-right-w: 300px;
+  --rail-design-left-w: 280px;
+  --rail-workspace-left-w: 290px;
+}
+
+@media (min-width: 1280px) {
+  :root {
+    --rail-left-w: 280px;
+    --rail-right-w: 330px;
+    --rail-design-left-w: 300px;
+    --rail-workspace-left-w: 310px;
+  }
 }
 
 @theme {
@@ -350,11 +363,13 @@
     background-color: var(--cae-accent-crimson);
   }
 
-  .cae-no-scrollbar {
+  .cae-no-scrollbar,
+  .no-scrollbar {
     scrollbar-width: none;
   }
 
-  .cae-no-scrollbar::-webkit-scrollbar {
+  .cae-no-scrollbar::-webkit-scrollbar,
+  .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
 }

@@ -168,7 +168,7 @@ function BusVoltageSparkline({
   const isRegen = currentAmps < -0.5
 
   return (
-    <section className="cae-panel p-2.5 flex flex-col gap-2">
+    <section className="cae-panel p-3.5 flex flex-col gap-2.5">
       <CaeSectionHeader
         icon={Activity}
         title="PACK BUS VOLTAGE"
@@ -435,7 +435,7 @@ export function OverviewLeftPanel({
   const regenPct = Math.min(100, (regenKw / maxRegenKw) * 100)
 
   return (
-    <div className="p-3 space-y-2.5">
+    <div className="p-3.5 space-y-3">
       <BusVoltageSparkline
         history={history}
         nominalVoltageV={nominalVoltageV}
@@ -443,13 +443,13 @@ export function OverviewLeftPanel({
         currentAmps={frame?.pack_current_a ?? 0}
       />
 
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           icon={BatteryCharging}
           title="STATE OF CHARGE"
           right={
             <span
-              className="text-[9px] cae-telemetry uppercase text-[var(--cae-text-secondary)] truncate max-w-[96px]"
+              className="text-[9px] cae-telemetry uppercase text-[var(--cae-text-secondary)] truncate max-w-[125px]"
               title={vehicleLabel}
             >
               {vehicleLabel}
@@ -511,12 +511,12 @@ export function OverviewLeftPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           title="ML vs RATED RANGE"
           right={
             <span
-              className="text-[10px] cae-telemetry font-semibold"
+              className="text-[10px] cae-telemetry font-semibold shrink-0"
               style={{
                 color: deltaKm >= -5 ? 'var(--cae-accent-cyan)' : 'var(--cae-accent-amber)',
               }}
@@ -528,8 +528,8 @@ export function OverviewLeftPanel({
         />
 
         <div className="grid grid-cols-2 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-hairline)] cae-telemetry">
-          <div className="p-2">
-            <div className="text-[8px] cae-status uppercase text-[var(--cae-text-muted)]">
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status uppercase text-[var(--cae-text-muted)] truncate">
               ML PREDICTED
             </div>
             <div className="text-sm font-semibold text-[var(--cae-text-primary)] mt-0.5">
@@ -537,8 +537,8 @@ export function OverviewLeftPanel({
               <span className="text-[9px] text-[var(--cae-text-secondary)]">km</span>
             </div>
           </div>
-          <div className="p-2">
-            <div className="text-[8px] cae-status uppercase text-[var(--cae-text-muted)]">
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status uppercase text-[var(--cae-text-muted)] truncate">
               RATED ARAI
             </div>
             <div className="text-sm font-semibold text-[var(--cae-text-secondary)] mt-0.5">
@@ -664,13 +664,13 @@ export function OverviewRightPanel({
   const parts = frame?.parts ?? []
 
   return (
-    <div className="p-3 space-y-2.5">
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+    <div className="p-3.5 space-y-3">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           icon={MapPin}
           title="ROUTE ELEVATION"
           right={
-            <span className="text-[9px] cae-telemetry text-[var(--cae-text-primary)]">
+            <span className="text-[9px] cae-telemetry text-[var(--cae-text-primary)] shrink-0">
               {(frame?.grade_pct ?? 0) >= 0 ? '+' : ''}
               {(frame?.grade_pct ?? 0).toFixed(1)}%
             </span>
@@ -681,28 +681,28 @@ export function OverviewRightPanel({
 
         {activeRoute !== undefined && (
           <div className="grid grid-cols-4 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-subtle)] text-[9px] cae-telemetry">
-            <div className="px-1.5 py-1">
-              <div className="text-[var(--cae-text-muted)] text-[8px]">ELEV</div>
+            <div className="px-1.5 py-1 min-w-0">
+              <div className="text-[var(--cae-text-muted)] text-[8px] truncate">ELEV</div>
               <div className="text-[var(--cae-text-primary)] truncate">
                 {Math.round(activeRoute.min_elevation_m ?? 0)}–
                 {Math.round(activeRoute.max_elevation_m ?? 0)}
               </div>
             </div>
-            <div className="px-1.5 py-1">
-              <div className="text-[var(--cae-text-muted)] text-[8px]">CLIMB</div>
-              <div className="text-[var(--cae-accent-cyan)]">
+            <div className="px-1.5 py-1 min-w-0">
+              <div className="text-[var(--cae-text-muted)] text-[8px] truncate">CLIMB</div>
+              <div className="text-[var(--cae-accent-cyan)] truncate">
                 +{Math.round(activeRoute.elevation_gain_m ?? 0)}m
               </div>
             </div>
-            <div className="px-1.5 py-1">
-              <div className="text-[var(--cae-text-muted)] text-[8px]">PEAK</div>
-              <div className="text-[var(--cae-accent-amber)]">
+            <div className="px-1.5 py-1 min-w-0">
+              <div className="text-[var(--cae-text-muted)] text-[8px] truncate">PEAK</div>
+              <div className="text-[var(--cae-accent-amber)] truncate">
                 {(activeRoute.peak_grade_pct ?? 0).toFixed(1)}%
               </div>
             </div>
-            <div className="px-1.5 py-1">
-              <div className="text-[var(--cae-text-muted)] text-[8px]">AVG</div>
-              <div className="text-[var(--cae-text-primary)]">
+            <div className="px-1.5 py-1 min-w-0">
+              <div className="text-[var(--cae-text-muted)] text-[8px] truncate">AVG</div>
+              <div className="text-[var(--cae-text-primary)] truncate">
                 {(activeRoute.avg_speed_kmh ?? 0).toFixed(0)}k
               </div>
             </div>
@@ -767,41 +767,41 @@ export function OverviewRightPanel({
         <SegmentedHintStrip options={ROUTE_HINT_OPTIONS} activeId={activeRouteId} />
       </section>
 
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           icon={Gauge}
           title="MOTOR & POWERTRAIN"
           right={
-            <span className="text-[9px] cae-telemetry text-[var(--cae-text-muted)]">
+            <span className="text-[9px] cae-telemetry text-[var(--cae-text-muted)] shrink-0">
               TRIP {(distanceM / 1000).toFixed(2)}km
             </span>
           }
         />
 
         <div className="grid grid-cols-2 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] cae-telemetry">
-          <div className="p-2 border-b border-r border-[var(--cae-border-subtle)]">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">SPEED</div>
+          <div className="p-2 min-w-0 border-b border-r border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">SPEED</div>
             <div className="text-sm font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {(frame?.speed_kmh ?? 0).toFixed(1)}{' '}
               <span className="text-[9px] font-normal text-[var(--cae-text-secondary)]">km/h</span>
             </div>
           </div>
-          <div className="p-2 border-b border-[var(--cae-border-subtle)]">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">POWER</div>
+          <div className="p-2 min-w-0 border-b border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">POWER</div>
             <div className="text-sm font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {(frame?.motor_power_kw ?? 0).toFixed(1)}{' '}
               <span className="text-[9px] font-normal text-[var(--cae-text-secondary)]">kW</span>
             </div>
           </div>
-          <div className="p-2 border-r border-[var(--cae-border-subtle)]">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">TORQUE</div>
+          <div className="p-2 min-w-0 border-r border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">TORQUE</div>
             <div className="text-sm font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {(frame?.torque_nm ?? 0).toFixed(0)}{' '}
               <span className="text-[9px] font-normal text-[var(--cae-text-secondary)]">Nm</span>
             </div>
           </div>
-          <div className="p-2">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">MOTOR RPM</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">MOTOR RPM</div>
             <div className="text-sm font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {Math.round(frame?.motor_rpm ?? 0).toLocaleString()}
             </div>
@@ -809,7 +809,7 @@ export function OverviewRightPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           icon={ShieldCheck}
           title="SYSTEM HEALTH MATRIX"
@@ -817,7 +817,7 @@ export function OverviewRightPanel({
             <button
               type="button"
               onClick={() => onNavigateTab(dtcCount > 0 ? 'faults' : 'parts')}
-              className="text-[9px] cae-status uppercase text-[var(--cae-accent-cyan)] hover:underline"
+              className="text-[9px] cae-status uppercase text-[var(--cae-accent-cyan)] hover:underline shrink-0"
             >
               {dtcCount > 0 ? `${dtcCount} DTCS ->` : 'INSPECT ->'}
             </button>
@@ -825,14 +825,14 @@ export function OverviewRightPanel({
         />
 
         <div className="grid grid-cols-2 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-hairline)] cae-telemetry">
-          <div className="p-2">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">VEH HEALTH</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">VEH HEALTH</div>
             <div className="text-sm font-semibold mt-0.5" style={{ color: healthColor }}>
               {vehicleHealth.toFixed(1)}%
             </div>
           </div>
           <div
-            className={`p-2 transition-colors ${
+            className={`p-2 min-w-0 transition-colors ${
               highlightRisk ? 'bg-[var(--cae-bg-elevated)]' : ''
             }`}
           >

@@ -227,22 +227,22 @@ export function DesignRightScorecardPanel({
 
   return (
     <div className="h-full bg-[var(--cae-bg-chassis)] flex flex-col">
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
-        <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
+        <section className="border border-[#222933] bg-[#12161C] p-3.5 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E] truncate">
               BUILD SCORECARD
             </span>
-            <span className="text-[9px] font-mono uppercase text-[#38BDF8]">
+            <span className="text-[9px] font-mono uppercase text-[#38BDF8] shrink-0">
               {validating ? 'UPDATING...' : simpleMode ? 'BEGINNER VIEW' : 'PRO METRICS'}
             </span>
           </div>
 
           <div className="flex flex-col gap-2.5 font-mono tabular-nums">
             <div className="bg-[#171C24] border border-[#222933] p-3 flex flex-col gap-1.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[10px] text-[#8B949E]">REAL-WORLD INDIAN RANGE</span>
-                <span className="text-base font-semibold text-[#E6EDF3]">
+              <div className="flex items-baseline justify-between gap-2 min-w-0">
+                <span className="text-[10px] text-[#8B949E] truncate">REAL-WORLD INDIAN RANGE</span>
+                <span className="text-base font-semibold text-[#E6EDF3] shrink-0">
                   {est.rangeKm.toFixed(0)} km
                 </span>
               </div>
@@ -259,9 +259,9 @@ export function DesignRightScorecardPanel({
             </div>
 
             <div className="bg-[#171C24] border border-[#222933] p-3 flex flex-col gap-1.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[10px] text-[#8B949E]">ACCELERATION (0-100 KM/H)</span>
-                <span className="text-base font-semibold text-[#E6EDF3]">
+              <div className="flex items-baseline justify-between gap-2 min-w-0">
+                <span className="text-[10px] text-[#8B949E] truncate">ACCELERATION (0-100 KM/H)</span>
+                <span className="text-base font-semibold text-[#E6EDF3] shrink-0">
                   {est.accelS.toFixed(1)} s
                 </span>
               </div>
@@ -278,9 +278,9 @@ export function DesignRightScorecardPanel({
             </div>
 
             <div className="bg-[#171C24] border border-[#222933] p-3 flex flex-col gap-1.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[10px] text-[#8B949E]">45°C SUMMER THERMAL SAFETY</span>
-                <span className="text-sm font-semibold uppercase" style={{ color: thermalColor }}>
+              <div className="flex items-baseline justify-between gap-2 min-w-0">
+                <span className="text-[10px] text-[#8B949E] truncate">45°C SUMMER THERMAL SAFETY</span>
+                <span className="text-sm font-semibold uppercase shrink-0" style={{ color: thermalColor }}>
                   {est.thermalTier}
                 </span>
               </div>
@@ -296,9 +296,9 @@ export function DesignRightScorecardPanel({
             </div>
 
             <div className="bg-[#171C24] border border-[#222933] p-3 flex flex-col gap-1.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[10px] text-[#8B949E]">INDIAN ROAD CLEARANCE</span>
-                <span className="text-base font-semibold text-[#E6EDF3]">
+              <div className="flex items-baseline justify-between gap-2 min-w-0">
+                <span className="text-[10px] text-[#8B949E] truncate">INDIAN ROAD CLEARANCE</span>
+                <span className="text-base font-semibold text-[#E6EDF3] shrink-0">
                   {est.clearanceMm} mm
                 </span>
               </div>
@@ -308,14 +308,14 @@ export function DesignRightScorecardPanel({
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <div className="bg-[#171C24] border border-[#222933] p-3">
-                <div className="text-[9px] text-[#8B949E]">CURB WEIGHT</div>
+              <div className="bg-[#171C24] border border-[#222933] p-3 min-w-0">
+                <div className="text-[9px] text-[#8B949E] truncate">CURB WEIGHT</div>
                 <div className="text-base font-semibold text-[#E6EDF3] mt-0.5">
                   {est.curbMassKg.toFixed(0)} kg
                 </div>
               </div>
-              <div className="bg-[#171C24] border border-[#222933] p-3">
-                <div className="text-[9px] text-[#8B949E]">ESTIMATED COST</div>
+              <div className="bg-[#171C24] border border-[#222933] p-3 min-w-0">
+                <div className="text-[9px] text-[#8B949E] truncate">ESTIMATED COST</div>
                 <div className="text-base font-semibold text-[#E6EDF3] mt-0.5">
                   ₹{est.costLakhs.toFixed(2)} L
                 </div>
@@ -324,18 +324,18 @@ export function DesignRightScorecardPanel({
           </div>
         </section>
 
-        <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#38BDF8]" />
-              <span>SMART COMPATIBILITY GUARD</span>
+        <section className="border border-[#222933] bg-[#12161C] p-3.5 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E] min-w-0">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
+              <span className="truncate">SMART COMPATIBILITY GUARD</span>
             </div>
             {compatible ? (
-              <span className="px-2 py-0.5 border border-[#10B981] bg-[#0B0E11] text-[9px] font-mono font-semibold uppercase text-[#10B981]">
+              <span className="shrink-0 px-2 py-0.5 border border-[#10B981] bg-[#0B0E11] text-[9px] font-mono font-semibold uppercase text-[#10B981]">
                 ALL {bom?.total_parts_count ?? 24} PARTS COMPATIBLE
               </span>
             ) : (
-              <span className="px-2 py-0.5 border border-[#F59E0B] bg-[#0B0E11] text-[9px] font-mono font-semibold uppercase text-[#F59E0B]">
+              <span className="shrink-0 px-2 py-0.5 border border-[#F59E0B] bg-[#0B0E11] text-[9px] font-mono font-semibold uppercase text-[#F59E0B]">
                 {warnings.length} MISMATCH{warnings.length > 1 ? 'ES' : ''}
               </span>
             )}
@@ -392,25 +392,25 @@ export function DesignRightScorecardPanel({
             type="button"
             onClick={() => setBomExpanded((prev) => !prev)}
             aria-expanded={bomExpanded}
-            className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#171C24] transition-colors"
+            className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#171C24] transition-colors"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               {bomExpanded ? (
-                <ChevronDown className="h-3.5 w-3.5 text-[#38BDF8]" />
+                <ChevronDown className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
               ) : (
-                <ChevronRight className="h-3.5 w-3.5 text-[#8B949E]" />
+                <ChevronRight className="h-3.5 w-3.5 text-[#8B949E] shrink-0" />
               )}
-              <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
+              <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E] truncate">
                 BILL OF MATERIALS (BOM)
               </span>
             </div>
-            <span className="text-[10px] font-mono tabular-nums text-[#38BDF8]">
+            <span className="text-[10px] font-mono tabular-nums text-[#38BDF8] shrink-0">
               {bom?.installed_parts_count ?? 24}/{bom?.total_parts_count ?? 24} PARTS
             </span>
           </button>
 
           {bomExpanded && (
-            <div className="border-t border-[#222933] p-4 flex flex-col gap-3 bg-[#0B0E11]">
+            <div className="border-t border-[#222933] p-3.5 flex flex-col gap-2.5 bg-[#0B0E11]">
               <div className="space-y-1.5">
                 {(bom?.category_counts ?? []).map((cat) => (
                   <div
@@ -461,20 +461,20 @@ export function DesignRightScorecardPanel({
             type="button"
             onClick={() => setGarageExpanded((prev) => !prev)}
             aria-expanded={garageExpanded}
-            className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#171C24] transition-colors"
+            className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#171C24] transition-colors"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               {garageExpanded ? (
-                <ChevronDown className="h-3.5 w-3.5 text-[#38BDF8]" />
+                <ChevronDown className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
               ) : (
-                <ChevronRight className="h-3.5 w-3.5 text-[#8B949E]" />
+                <ChevronRight className="h-3.5 w-3.5 text-[#8B949E] shrink-0" />
               )}
-              <Archive className="h-3.5 w-3.5 text-[#38BDF8]" />
-              <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
+              <Archive className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
+              <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E] truncate">
                 SAVED GARAGE (SQLITE)
               </span>
             </div>
-            <span className="text-[10px] font-mono tabular-nums text-[#38BDF8]">
+            <span className="text-[10px] font-mono tabular-nums text-[#38BDF8] shrink-0">
               {garageBuilds.length} SAVED
             </span>
           </button>
@@ -483,7 +483,7 @@ export function DesignRightScorecardPanel({
             active={garageExpanded}
             labelPrefix="Garage"
             hint="Saves 24-part custom builds persistently in SQLite across restarts."
-            className="mx-3 mb-2"
+            className="mx-3.5 mb-2.5"
           />
 
           {garageExpanded && (
@@ -643,7 +643,7 @@ export function DesignRightScorecardPanel({
         )}
       </div>
 
-      <div className="shrink-0 border-t border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] px-3 py-3 space-y-2">
+      <div className="shrink-0 border-t border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] px-3.5 py-3 space-y-2">
         <ComplexControlCard
           active={appliedStatusMsg !== null}
           labelPrefix="Sync Twin"

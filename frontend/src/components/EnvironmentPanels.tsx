@@ -90,12 +90,12 @@ export function EnvironmentLeftPresetsPanel({
   onApplyPreset: (presetId: EnvironmentPresetId, config: EnvironmentPresetInfo['config']) => void
 }) {
   return (
-    <div className="p-3 space-y-2.5">
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+    <div className="p-3.5 space-y-3">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           title="CLIMATE PRESETS"
           right={
-            <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)]">
+            <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)] shrink-0">
               {envPresets.length}
             </span>
           }
@@ -113,7 +113,7 @@ export function EnvironmentLeftPresetsPanel({
                 onClick={() => onApplyPreset(preset.id, preset.config)}
                 className="cae-detent w-full p-2.5 flex-col items-stretch text-left gap-1.5"
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 min-w-0">
                   <span className="text-[11px] cae-status font-semibold text-[var(--cae-text-primary)] truncate">
                     {preset.label}
                   </span>
@@ -125,9 +125,9 @@ export function EnvironmentLeftPresetsPanel({
                 </p>
 
                 <div className="grid grid-cols-3 gap-1 pt-1 border-t border-[var(--cae-border-hairline)] text-[8px] cae-telemetry text-[var(--cae-text-muted)]">
-                  <span>{preset.config.ambient_temp_c.toFixed(0)}°C AMB</span>
-                  <span>{preset.config.wind_speed_kmh.toFixed(0)} km/h</span>
-                  <span>{preset.config.altitude_m.toFixed(0)}m ALT</span>
+                  <span className="truncate">{preset.config.ambient_temp_c.toFixed(0)}°C AMB</span>
+                  <span className="truncate">{preset.config.wind_speed_kmh.toFixed(0)} km/h</span>
+                  <span className="truncate">{preset.config.altitude_m.toFixed(0)}m ALT</span>
                 </div>
 
                 <ToggleHint
@@ -174,13 +174,13 @@ export function EnvironmentRightControlsPanel({
   const hvacKw = env?.hvac_power_kw ?? 0
 
   return (
-    <div className="p-3 space-y-2.5">
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+    <div className="p-3.5 space-y-3">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           icon={Wind}
           title="ATMOSPHERIC BOUNDARY"
           right={
-            <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)]">
+            <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)] shrink-0">
               {rho.toFixed(3)} kg/m³
             </span>
           }
@@ -188,12 +188,12 @@ export function EnvironmentRightControlsPanel({
 
         <div className="flex flex-col gap-1.5">
           <label className="cae-well p-2 flex flex-col gap-1.5">
-            <div className="flex items-center justify-between text-[9px] cae-status">
-              <span className="text-[var(--cae-text-secondary)] flex items-center gap-1">
-                <Thermometer className="h-3 w-3 text-[var(--cae-accent-cyan)]" />
-                AMBIENT TEMP
+            <div className="flex items-center justify-between gap-2 text-[9px] cae-status">
+              <span className="text-[var(--cae-text-secondary)] flex items-center gap-1 min-w-0 truncate">
+                <Thermometer className="h-3 w-3 text-[var(--cae-accent-cyan)] shrink-0" />
+                <span className="truncate">AMBIENT TEMP</span>
               </span>
-              <span className="cae-telemetry text-[var(--cae-text-primary)] font-semibold">
+              <span className="cae-telemetry text-[var(--cae-text-primary)] font-semibold shrink-0">
                 {envState.ambient_temp_c.toFixed(0)} °C
               </span>
             </div>
@@ -335,7 +335,7 @@ export function EnvironmentRightControlsPanel({
         />
       </section>
 
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader icon={CloudRain} title="SURFACE & CABIN HVAC" />
 
         <div className="grid grid-cols-2 gap-1.5">
@@ -408,14 +408,14 @@ export function EnvironmentRightControlsPanel({
         />
       </section>
 
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader title="ENVIRONMENT IMPACT" />
 
         <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-subtle)] cae-telemetry">
-          <div className="p-1.5">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">AERO DRAG</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">AERO DRAG</div>
             <div
-              className="text-[11px] font-semibold mt-0.5"
+              className="text-[11px] font-semibold mt-0.5 truncate"
               style={{
                 color: aeroDeltaPct > 10 ? 'var(--cae-accent-amber)' : 'var(--cae-accent-cyan)',
               }}
@@ -424,10 +424,10 @@ export function EnvironmentRightControlsPanel({
               {aeroDeltaPct.toFixed(0)}%
             </div>
           </div>
-          <div className="p-1.5">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">GRIP μ</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">GRIP μ</div>
             <div
-              className="text-[11px] font-semibold mt-0.5"
+              className="text-[11px] font-semibold mt-0.5 truncate"
               style={{
                 color: muVal < 0.5 ? 'var(--cae-accent-crimson)' : 'var(--cae-text-primary)',
               }}
@@ -435,9 +435,9 @@ export function EnvironmentRightControlsPanel({
               {muVal.toFixed(2)}
             </div>
           </div>
-          <div className="p-1.5">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">HVAC</div>
-            <div className="text-[11px] font-semibold text-[var(--cae-accent-cyan)] mt-0.5">
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">HVAC</div>
+            <div className="text-[11px] font-semibold text-[var(--cae-accent-cyan)] mt-0.5 truncate">
               {hvacKw.toFixed(2)}kW
             </div>
           </div>

@@ -1,5 +1,17 @@
 import * as THREE from 'three'
 import type { DesignCategoryId, DesignPartId } from '../../types/telemetry'
+import type { PartVisualBinding, ProportionAnchorMode } from './types'
+
+export interface StructuredPartUserData {
+  partId: DesignPartId
+  partName: string
+  category: DesignCategoryId
+  subsystem: string
+  subComponentName: string
+  explodeVector: THREE.Vector3
+  moduleId?: number
+  skipPick?: boolean
+}
 
 export function addWireframeOverlay(
   parent: THREE.Object3D,
@@ -21,17 +33,188 @@ export function addWireframeOverlay(
   return lines
 }
 
+export function createPartBinding(
+  id: DesignPartId,
+  name: string,
+  category: DesignCategoryId,
+  isLegacyPart: boolean,
+  anchorLocal: THREE.Vector3,
+): PartVisualBinding {
+  return {
+    id,
+    name,
+    category,
+    isLegacyPart,
+    anchorLocal,
+    pickMeshes: [],
+    edges: [],
+    solidMaterials: [],
+    movableEntries: [],
+  }
+}
+
 export function tagMeshPart(
   mesh: THREE.Mesh,
   partId: DesignPartId,
   partName: string,
   category: DesignCategoryId,
   moduleId?: number,
+  subsystem?: string,
+  subComponentName?: string,
+  explodeVector?: THREE.Vector3,
 ): void {
-  mesh.userData =
-    moduleId !== undefined
-      ? { partId, partName, category, moduleId }
-      : { partId, partName, category }
+  mesh.userData = {
+    ...mesh.userData,
+    partId,
+    partName,
+    category,
+    ...(subsystem !== undefined ? { subsystem } : {}),
+    ...(subComponentName !== undefined ? { subComponentName } : {}),
+    ...(explodeVector !== undefined ? { explodeVector: explodeVector.clone() } : {}),
+    ...(moduleId !== undefined ? { moduleId } : {}),
+  }
+}
+
+export function tagSubAssembly(
+  rootObj: THREE.Object3D,
+  meta: {
+    partId: DesignPartId
+    partName: string
+    category: DesignCategoryId
+    subsystem: string
+    subComponentName: string
+    explodeVector: THREE.Vector3
+    moduleId?: number
+  },
+): void {
+  const applyMeta = (target: THREE.Object3D) => {
+    target.userData = {
+      ...target.userData,
+      partId: meta.partId,
+      partName: meta.partName,
+      category: meta.category,
+      ...(target.userData.subsystem === undefined ? { subsystem: meta.subsystem } : {}),
+      ...(target.userData.subComponentName === undefined
+        ? { subComponentName: meta.subComponentName }
+        : {}),
+      ...(target.userData.explodeVector === undefined
+        ? { explodeVector: meta.explodeVector.clone() }
+        : {}),
+      ...(meta.moduleId !== undefined && target.userData.moduleId === undefined
+        ? { moduleId: meta.moduleId }
+        : {}),
+    }
+  }
+  applyMeta(rootObj)
+  rootObj.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      applyMeta(child)
+    }
+  })
+}
+
+export function createInstancedHexFasteners(
+  positions: ReadonlyArray<readonly [number, number, number]>,
+  material: THREE.Material,
+  radius = 0.01,
+  height = 0.012,
+): THREE.InstancedMesh {
+  const geom = new THREE.CylinderGeometry(radius, radius * 1.16, height, 6)
+  const inst = new THREE.InstancedMesh(geom, material, positions.length)
+  const dummy = new THREE.Object3D()
+  positions.forEach(([x, y, z], idx) => {
+    dummy.position.set(x, y, z)
+    dummy.rotation.set(0, (idx * 0.45) % Math.PI, 0)
+    dummy.scale.set(1, 1, 1)
+    dummy.updateMatrix()
+    inst.setMatrixAt(idx, dummy.matrix)
+  })
+  inst.instanceMatrix.needsUpdate = true
+  inst.computeBoundingSphere()
+  return inst
+}
+
+export function registerPartGroup(
+  binding: PartVisualBinding,
+  group: THREE.Object3D,
+  explodeOffset: THREE.Vector3,
+  anchorMode: ProportionAnchorMode,
+  signX = 0,
+  signZ = 0,
+  subsystem?: string,
+  subComponentName?: string,
+): void {
+  const assembled = group.position.clone()
+  const exploded = assembled.clone().add(explodeOffset)
+  group.userData = {
+    ...group.userData,
+    partId: binding.id,
+    partName: binding.name,
+    category: binding.category,
+    ...(subsystem !== undefined ? { subsystem } : {}),
+    ...(subComponentName !== undefined ? { subComponentName } : {}),
+    explodeVector: explodeOffset.clone(),
+    assembledPosition: assembled.clone(),
+    explodedPosition: exploded.clone(),
+  }
+  binding.movableEntries.push({
+    obj: group,
+    baseAssembledPosition: assembled.clone(),
+    baseExplodedPosition: exploded.clone(),
+    assembledPosition: assembled,
+    explodedPosition: exploded,
+    anchorMode,
+    signX,
+    signZ,
+  })
+  group.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      if (child.userData.partId === undefined) {
+        tagMeshPart(
+          child,
+          binding.id,
+          binding.name,
+          binding.category,
+          undefined,
+          subsystem,
+          subComponentName,
+          explodeOffset,
+        )
+      } else {
+        if (subsystem !== undefined && child.userData.subsystem === undefined) {
+          child.userData.subsystem = subsystem
+        }
+        if (subComponentName !== undefined && child.userData.subComponentName === undefined) {
+          child.userData.subComponentName = subComponentName
+        }
+        if (child.userData.explodeVector === undefined) {
+          child.userData.explodeVector = explodeOffset.clone()
+        }
+      }
+      binding.pickMeshes.push(child)
+    } else if (child instanceof THREE.LineSegments) {
+      binding.edges.push(child)
+    }
+  })
+}
+
+export function appendSubLocalExplode(
+  binding: PartVisualBinding,
+  subObj: THREE.Object3D,
+  explodeVector: THREE.Vector3,
+): void {
+  const assembled = subObj.position.clone()
+  const exploded = assembled.clone().add(explodeVector)
+  subObj.userData.assembledPosition = assembled.clone()
+  subObj.userData.explodedPosition = exploded.clone()
+  binding.movableEntries.push({
+    obj: subObj,
+    baseAssembledPosition: assembled.clone(),
+    baseExplodedPosition: exploded.clone(),
+    assembledPosition: assembled,
+    explodedPosition: exploded,
+    anchorMode: 'sub_local',
+  })
 }
 
 export interface BodySculptOptions {

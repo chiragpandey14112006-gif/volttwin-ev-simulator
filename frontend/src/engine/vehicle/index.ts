@@ -142,6 +142,10 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
         }
         break
       }
+      case 'sub_local': {
+        // Parent group already carries chassis proportion transforms; child animates strictly in local frame.
+        break
+      }
     }
 
     entry.assembledPosition.set(ba.x + dx, ba.y + dy, ba.z + dz)

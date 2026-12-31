@@ -1,17 +1,21 @@
 import * as THREE from 'three'
-import type { DesignCategoryId, DesignPartId } from '../../types/telemetry'
+import type { DesignPartId } from '../../types/telemetry'
+import { buildBatteryAssembly } from '../parts/batteryAssembly'
+import { buildPowerElectronicsAssembly } from '../parts/powerElectronics'
 import {
   createCoolantFlowMaterial,
   createEnergyFlowMaterial,
-  createThermalModuleMaterial,
 } from '../thermalShader'
-import { addWireframeOverlay, tagMeshPart } from './geometryUtils'
+import {
+  addWireframeOverlay,
+  createPartBinding,
+  registerPartGroup,
+  tagMeshPart,
+} from './geometryUtils'
 import { makePartMat } from './materials'
 import { buildWheelSpokesForStyle } from './wheels'
 import {
-  NUM_BATTERY_MODULES,
   type PartVisualBinding,
-  type ProportionAnchorMode,
   type SpecVisualHooks,
   WHEEL_RADIUS_M,
 } from './types'
@@ -27,291 +31,34 @@ export interface InternalAssembliesResult {
   specHooks: SpecVisualHooks
 }
 
-function registerPartGroup(
-  binding: PartVisualBinding,
-  group: THREE.Object3D,
-  explodeOffset: THREE.Vector3,
-  anchorMode: ProportionAnchorMode,
-  signX = 0,
-  signZ = 0,
-): void {
-  const assembled = group.position.clone()
-  const exploded = assembled.clone().add(explodeOffset)
-  group.userData = {
-    ...group.userData,
-    partId: binding.id,
-    partName: binding.name,
-    category: binding.category,
-    assembledPosition: assembled.clone(),
-    explodedPosition: exploded.clone(),
-  }
-  binding.movableEntries.push({
-    obj: group,
-    baseAssembledPosition: assembled.clone(),
-    baseExplodedPosition: exploded.clone(),
-    assembledPosition: assembled,
-    explodedPosition: exploded,
-    anchorMode,
-    signX,
-    signZ,
-  })
-  group.traverse((child) => {
-    if (child instanceof THREE.Mesh) {
-      if (child.userData.partId === undefined) {
-        tagMeshPart(child, binding.id, binding.name, binding.category)
-      }
-      binding.pickMeshes.push(child)
-    } else if (child instanceof THREE.LineSegments) {
-      binding.edges.push(child)
-    }
-  })
-}
-
 export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssembliesResult {
-  const initBinding = (
-    id: DesignPartId,
-    name: string,
-    category: DesignCategoryId,
-    isLegacyPart: boolean,
-    anchorLocal: THREE.Vector3,
-  ): PartVisualBinding => ({
-    id,
-    name,
-    category,
-    isLegacyPart,
-    anchorLocal,
-    pickMeshes: [],
-    edges: [],
-    solidMaterials: [],
-    movableEntries: [],
-  })
-
   // =========================================================================
-  // EXISTING 12 LIVE-TELEMETRY ASSEMBLIES (UNCHANGED GEOMETRY & SHADERS)
+  // MODULAR HIGH-DETAIL BATTERY PACK & POWER ELECTRONICS ASSEMBLIES
   // =========================================================================
+  const batteryBuild = buildBatteryAssembly(root)
+  const peBuild = buildPowerElectronicsAssembly(root)
 
-  // 1. HV Skateboard Battery Pack (16 shader modules + aluminum skid tray)
-  const batteryGroup = new THREE.Group()
-  root.add(batteryGroup)
-  const batteryMat = makePartMat(0x262e3a, 0.78, 0.36)
-  const batteryFloorMat = makePartMat(0x171c24, 0.65, 0.45)
-  const batteryBinding = initBinding(
-    'battery_pack',
-    'HV Skateboard Battery Pack',
-    'energy_charging',
-    true,
-    new THREE.Vector3(0.0, 0.34, 0.0),
-  )
-  batteryBinding.solidMaterials.push(batteryMat, batteryFloorMat)
+  const {
+    batteryBinding,
+    bmsBinding,
+    coldPlateBinding,
+    moduleMeshes,
+    moduleMaterials,
+    moduleHighlightEdges,
+    batteryRailMat,
+    bmsLedMat,
+    coldPlateFlowMaterials,
+  } = batteryBuild
 
-  const trayFloorGeom = new THREE.BoxGeometry(2.04, 0.025, 1.24)
-  const trayFloor = new THREE.Mesh(trayFloorGeom, batteryFloorMat)
-  trayFloor.position.set(0, 0.2, 0)
-  batteryGroup.add(trayFloor)
-  addWireframeOverlay(trayFloor, trayFloorGeom, 0x3b4758, 0.65, 20)
-
-  const sideRailGeom = new THREE.BoxGeometry(2.08, 0.145, 0.05)
-  for (const zPos of [-0.645, 0.645]) {
-    const rail = new THREE.Mesh(sideRailGeom, batteryMat)
-    rail.position.set(0, 0.265, zPos)
-    batteryGroup.add(rail)
-    addWireframeOverlay(rail, sideRailGeom, 0x475569, 0.6, 20)
-  }
-
-  const endBeamGeom = new THREE.BoxGeometry(0.06, 0.145, 1.34)
-  for (const xPos of [-1.01, 1.01]) {
-    const beam = new THREE.Mesh(endBeamGeom, batteryMat)
-    beam.position.set(xPos, 0.265, 0)
-    batteryGroup.add(beam)
-    addWireframeOverlay(beam, endBeamGeom, 0x475569, 0.6, 20)
-  }
-
-  const spineGeom = new THREE.BoxGeometry(1.96, 0.125, 0.045)
-  batteryGroup.add(new THREE.Mesh(spineGeom, batteryMat).translateY(0.265))
-
-  const moduleMeshes: THREE.Mesh[] = []
-  const moduleMaterials: THREE.ShaderMaterial[] = []
-  const moduleHighlightEdges: THREE.LineSegments[] = []
-
-  const moduleGeom = new THREE.BoxGeometry(0.205, 0.105, 0.52)
-  const startX = -0.805
-  const pitchX = 0.23
-  const rowZ = [-0.31, 0.31]
-
-  for (let idx = 0; idx < NUM_BATTERY_MODULES; idx++) {
-    const row = Math.floor(idx / 8)
-    const col = idx % 8
-    const modMat = createThermalModuleMaterial(25.0)
-    const modMesh = new THREE.Mesh(moduleGeom, modMat)
-    modMesh.position.set(startX + col * pitchX, 0.27, rowZ[row])
-    tagMeshPart(modMesh, 'battery_pack', 'HV Skateboard Battery Pack', 'energy_charging', idx)
-    batteryGroup.add(modMesh)
-
-    const highlight = addWireframeOverlay(modMesh, moduleGeom, 0xe6edf3, 0.32, 20)
-    moduleMeshes.push(modMesh)
-    moduleMaterials.push(modMat)
-    moduleHighlightEdges.push(highlight)
-  }
-  registerPartGroup(batteryBinding, batteryGroup, new THREE.Vector3(0, -0.18, 0), 'floor_pack')
-
-  // 2. Battery Management System (Front battery bulkhead + LED status strip)
-  const bmsGroup = new THREE.Group()
-  bmsGroup.position.set(0.94, 0.39, 0.0)
-  root.add(bmsGroup)
-  const bmsMat = makePartMat(0x232d3b, 0.72, 0.34, 0x38bdf8)
-  const bmsLedMat = makePartMat(0x38bdf8, 0.25, 0.25, 0x38bdf8)
-  bmsLedMat.emissiveIntensity = 0.65
-  const bmsHdrMat = makePartMat(0x171c24, 0.6, 0.4)
-  const bmsBoxGeom = new THREE.BoxGeometry(0.18, 0.075, 0.38)
-  bmsGroup.add(new THREE.Mesh(bmsBoxGeom, bmsMat))
-  addWireframeOverlay(bmsGroup, bmsBoxGeom, 0x38bdf8, 0.55, 20)
-  const ledStripGeom = new THREE.BoxGeometry(0.02, 0.014, 0.26)
-  const ledMesh = new THREE.Mesh(ledStripGeom, bmsLedMat)
-  ledMesh.position.set(0.09, 0.02, 0)
-  bmsGroup.add(ledMesh)
-  const hdrGeom = new THREE.BoxGeometry(0.04, 0.035, 0.07)
-  for (const zOff of [-0.12, 0.12]) {
-    const hdr = new THREE.Mesh(hdrGeom, bmsHdrMat)
-    hdr.position.set(-0.08, 0.01, zOff)
-    bmsGroup.add(hdr)
-  }
-  const bmsBinding = initBinding(
-    'bms_controller',
-    'Battery Management System (BMS)',
-    'energy_charging',
-    true,
-    bmsGroup.position.clone(),
-  )
-  bmsBinding.solidMaterials.push(bmsMat, bmsHdrMat)
-  registerPartGroup(bmsBinding, bmsGroup, new THREE.Vector3(-0.06, 0.26, 0.0), 'bulkhead')
-
-  // 3. On-Board Charger & Port Housing (Rear quarter)
-  const obcGroup = new THREE.Group()
-  obcGroup.position.set(-1.18, 0.62, -0.34)
-  root.add(obcGroup)
-  const obcMat = makePartMat(0x283240, 0.76, 0.34, 0x38bdf8)
-  const obcPortMat = makePartMat(0x1a2029, 0.65, 0.42)
-  const obcGeom = new THREE.BoxGeometry(0.32, 0.10, 0.26)
-  obcGroup.add(new THREE.Mesh(obcGeom, obcMat))
-  addWireframeOverlay(obcGroup, obcGeom, 0x64748b, 0.55, 20)
-  const portGeom = new THREE.CylinderGeometry(0.045, 0.045, 0.18, 16)
-  portGeom.rotateX(Math.PI / 2)
-  const portMesh = new THREE.Mesh(portGeom, obcPortMat)
-  portMesh.position.set(-0.18, 0.08, -0.34)
-  obcGroup.add(portMesh)
-  addWireframeOverlay(portMesh, portGeom, 0x38bdf8, 0.55, 22)
-  const obcBinding = initBinding(
-    'obc_charger',
-    'On-Board Charger (OBC)',
-    'energy_charging',
-    true,
-    obcGroup.position.clone(),
-  )
-  obcBinding.solidMaterials.push(obcMat, obcPortMat)
-  registerPartGroup(obcBinding, obcGroup, new THREE.Vector3(-0.24, 0.30, -0.32), 'rear_axle')
-
-  // 4. Traction Inverter (Finned housing over front axle)
-  const inverterGroup = new THREE.Group()
-  inverterGroup.position.set(1.25, 0.58, 0.0)
-  root.add(inverterGroup)
-  const invMat = makePartMat(0x2d3748, 0.84, 0.28, 0x38bdf8, 1.35)
-  const invFinMat = makePartMat(0x7c8798, 0.92, 0.2, 0x000000, 1.55)
-  const inverterGeom = new THREE.BoxGeometry(0.36, 0.12, 0.40)
-  inverterGroup.add(new THREE.Mesh(inverterGeom, invMat))
-  addWireframeOverlay(inverterGroup, inverterGeom, 0x94a3b8, 0.65, 20)
-  const finTopGeom = new THREE.BoxGeometry(0.34, 0.018, 0.016)
-  for (let f = -5; f <= 5; f++) {
-    const fin = new THREE.Mesh(finTopGeom, invFinMat)
-    fin.position.set(0, 0.07, f * 0.032)
-    fin.userData.skipPick = true
-    inverterGroup.add(fin)
-  }
-  const invBinding = initBinding(
-    'traction_inverter',
-    'Traction Inverter',
-    'powertrain_drive',
-    true,
-    inverterGroup.position.clone(),
-  )
-  invBinding.solidMaterials.push(invMat, invFinMat)
-  registerPartGroup(invBinding, inverterGroup, new THREE.Vector3(0.12, 0.38, 0.0), 'front_axle')
-
-  // 5. HV-to-12V DC-DC Converter (Compact finned unit beside inverter)
-  const dcdcGroup = new THREE.Group()
-  dcdcGroup.position.set(1.20, 0.54, 0.34)
-  root.add(dcdcGroup)
-  const dcdcMat = makePartMat(0x263140, 0.78, 0.34, 0x38bdf8)
-  const dcdcFinMat = makePartMat(0x64748b, 0.8, 0.3)
-  const dcdcGeom = new THREE.BoxGeometry(0.24, 0.085, 0.18)
-  dcdcGroup.add(new THREE.Mesh(dcdcGeom, dcdcMat))
-  addWireframeOverlay(dcdcGroup, dcdcGeom, 0x64748b, 0.6, 20)
-  const dcdcFinGeom = new THREE.BoxGeometry(0.22, 0.012, 0.012)
-  for (let f = -3; f <= 3; f++) {
-    const fin = new THREE.Mesh(dcdcFinGeom, dcdcFinMat)
-    fin.position.set(0, 0.048, f * 0.022)
-    fin.userData.skipPick = true
-    dcdcGroup.add(fin)
-  }
-  const dcdcBinding = initBinding(
-    'dcdc_converter',
-    'HV-to-12V DC-DC Converter',
-    'power_electronics',
-    true,
-    dcdcGroup.position.clone(),
-  )
-  dcdcBinding.solidMaterials.push(dcdcMat, dcdcFinMat)
-  registerPartGroup(dcdcBinding, dcdcGroup, new THREE.Vector3(0.08, 0.28, 0.34), 'front_axle')
-
-  // 6. HV Busbar Harness (Pack <-> Inverter <-> Motor <-> OBC + directional flow pulses)
-  const busbarGroup = new THREE.Group()
-  root.add(busbarGroup)
-  const copperBusbarMat = makePartMat(0xc9641a, 0.92, 0.20, 0xf59e0b, 1.5)
-  const energyFlowMaterials: THREE.ShaderMaterial[] = []
-  const busbarPaths: THREE.Vector3[][] = [
-    [
-      new THREE.Vector3(0.96, 0.28, -0.14),
-      new THREE.Vector3(1.08, 0.36, -0.14),
-      new THREE.Vector3(1.16, 0.52, -0.11),
-      new THREE.Vector3(1.25, 0.54, -0.09),
-    ],
-    [
-      new THREE.Vector3(0.96, 0.28, 0.14),
-      new THREE.Vector3(1.08, 0.36, 0.14),
-      new THREE.Vector3(1.16, 0.52, 0.11),
-      new THREE.Vector3(1.25, 0.54, 0.09),
-    ],
-    [
-      new THREE.Vector3(1.25, 0.52, -0.08),
-      new THREE.Vector3(1.28, 0.44, -0.06),
-      new THREE.Vector3(1.29, 0.36, -0.04),
-    ],
-    [
-      new THREE.Vector3(-0.96, 0.28, -0.18),
-      new THREE.Vector3(-1.08, 0.44, -0.26),
-      new THREE.Vector3(-1.18, 0.59, -0.32),
-    ],
-  ]
-  for (const pts of busbarPaths) {
-    const curve = new THREE.CatmullRomCurve3(pts)
-    const copperGeom = new THREE.TubeGeometry(curve, 32, 0.015, 10, false)
-    busbarGroup.add(new THREE.Mesh(copperGeom, copperBusbarMat))
-
-    const flowGeom = new THREE.TubeGeometry(curve, 36, 0.021, 10, false)
-    const flowMat = createEnergyFlowMaterial()
-    const flowMesh = new THREE.Mesh(flowGeom, flowMat)
-    tagMeshPart(flowMesh, 'hv_busbar_harness', 'HV Orange Busbar Harness', 'powertrain_drive')
-    busbarGroup.add(flowMesh)
-    energyFlowMaterials.push(flowMat)
-  }
-  const busbarBinding = initBinding(
-    'hv_busbar_harness',
-    'HV Orange Busbar Harness',
-    'powertrain_drive',
-    true,
-    new THREE.Vector3(1.05, 0.42, -0.12),
-  )
-  busbarBinding.solidMaterials.push(copperBusbarMat)
-  registerPartGroup(busbarBinding, busbarGroup, new THREE.Vector3(0.0, 0.14, 0.0), 'bulkhead')
+  const {
+    invBinding,
+    obcBinding,
+    dcdcBinding,
+    pduBinding,
+    busbarBinding,
+    inverterBodyMat,
+    energyFlowMaterials,
+  } = peBuild
 
   // 7. PMSM Stator & Differential (Front eAxle core)
   const motorHousingMat = makePartMat(0x3a4454, 0.88, 0.28, 0x38bdf8, 1.45)
@@ -345,7 +92,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   frontMotorGroup.add(new THREE.Mesh(axleGeom, motorAxleMat))
   root.add(frontMotorGroup)
 
-  const motorBinding = initBinding(
+  const motorBinding = createPartBinding(
     'pmsm_motor',
     'PMSM Stator & Gearbox',
     'powertrain_drive',
@@ -366,7 +113,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   addWireframeOverlay(radMesh, radGeom, 0x38bdf8, 0.72, 20)
 
   const coolingLiquidObjects: THREE.Object3D[] = []
-  const coolantFlowMaterials: THREE.ShaderMaterial[] = []
+  const coolantFlowMaterials: THREE.ShaderMaterial[] = [...coldPlateFlowMaterials]
 
   const pumpGeom = new THREE.CylinderGeometry(0.065, 0.065, 0.16, 16)
   pumpGeom.rotateZ(Math.PI / 2)
@@ -395,7 +142,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   coolingLiquidObjects.push(coolantFlowMesh)
   coolantFlowMaterials.push(coolantFlowMat)
 
-  const coolingBinding = initBinding(
+  const coolingBinding = createPartBinding(
     'cooling_loop',
     'Thermal Cooling Loop & Chiller',
     'thermal_cabin',
@@ -418,7 +165,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   const compMesh = new THREE.Mesh(compGeom, hvacMat)
   compMesh.position.set(-0.02, -0.09, 0.04)
   hvacGroup.add(compMesh)
-  const hvacBinding = initBinding(
+  const hvacBinding = createPartBinding(
     'hvac_heat_pump',
     'Cabin HVAC Heat Pump',
     'thermal_cabin',
@@ -443,7 +190,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     { x: -1.29, z: -0.79, signX: -1, side: -1 },
   ]
 
-  const brakeBinding = initBinding(
+  const brakeBinding = createPartBinding(
     'brake_system',
     'Regen + Hydraulic Brakes',
     'chassis_brakes',
@@ -452,7 +199,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   )
   brakeBinding.solidMaterials.push(brakeRotorMat, brakeCaliperMat)
 
-  const strutBinding = initBinding(
+  const strutBinding = createPartBinding(
     'suspension_struts',
     'MacPherson / Multi-Link Struts',
     'chassis_brakes',
@@ -461,7 +208,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   )
   strutBinding.solidMaterials.push(strutDamperMat, strutSpringMat)
 
-  const wheelBinding = initBinding(
+  const wheelBinding = createPartBinding(
     'tyres_hubs',
     'Tyres & Wheel Hubs',
     'chassis_brakes',
@@ -713,7 +460,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   chargingFlowMaterials.push(cordFlowMat)
   chargeStationGroup.add(new THREE.Mesh(new THREE.TubeGeometry(stationCordCurve, 40, 0.025, 10, false), cordFlowMat))
 
-  const ccs2Binding = initBinding(
+  const ccs2Binding = createPartBinding(
     'ccs2_charge_port',
     'CCS2 DC / Type-2 AC Charge Inlet',
     'energy_charging',
@@ -749,7 +496,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     rib.userData.skipPick = true
     gearboxGroup.add(rib)
   }
-  const gearboxBinding = initBinding(
+  const gearboxBinding = createPartBinding(
     'reduction_gearbox',
     'Single-Speed Reduction Gearbox',
     'powertrain_drive',
@@ -782,7 +529,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     plug.position.set(0.095, -0.005, zOff)
     vcuGroup.add(plug)
   }
-  const vcuBinding = initBinding(
+  const vcuBinding = createPartBinding(
     'vcu_controller',
     'Vehicle Control Unit (VCU)',
     'power_electronics',
@@ -792,36 +539,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   vcuBinding.solidMaterials.push(vcuMat, vcuPlugMat)
   registerPartGroup(vcuBinding, vcuGroup, new THREE.Vector3(-0.08, 0.36, 0.06), 'bulkhead')
 
-  // 16. Power Distribution Unit / HV Contactor Box (Above front pack bulkhead)
-  const pduGroup = new THREE.Group()
-  pduGroup.position.set(0.92, 0.52, 0.08)
-  root.add(pduGroup)
-  const pduMat = makePartMat(0x1e2530, 0.72, 0.38, 0x38bdf8)
-  const pduLugMat = makePartMat(0xea580c, 0.78, 0.28, 0xf59e0b)
-
-  const pduBoxGeom = new THREE.BoxGeometry(0.18, 0.085, 0.24)
-  pduGroup.add(new THREE.Mesh(pduBoxGeom, pduMat))
-  addWireframeOverlay(pduGroup, pduBoxGeom, 0x94a3b8, 0.65, 20)
-  const pduCapGeom = new THREE.BoxGeometry(0.12, 0.02, 0.14)
-  const pduCap = new THREE.Mesh(pduCapGeom, pduMat)
-  pduCap.position.set(0, 0.052, 0)
-  pduGroup.add(pduCap)
-  const pduLugGeom = new THREE.CylinderGeometry(0.015, 0.015, 0.045, 12)
-  pduLugGeom.rotateZ(Math.PI / 2)
-  for (const zOff of [-0.075, 0.0, 0.075]) {
-    const lug = new THREE.Mesh(pduLugGeom, pduLugMat)
-    lug.position.set(0.10, 0.01, zOff)
-    pduGroup.add(lug)
-  }
-  const pduBinding = initBinding(
-    'hv_pdu_junction',
-    'HV PDU Contactor Box',
-    'power_electronics',
-    false,
-    pduGroup.position.clone(),
-  )
-  pduBinding.solidMaterials.push(pduMat, pduLugMat)
-  registerPartGroup(pduBinding, pduGroup, new THREE.Vector3(0.0, 0.36, 0.0), 'bulkhead')
+  // 16. HV Power Distribution Unit handled cleanly in buildPowerElectronicsAssembly
 
   // 17. 12V Auxiliary Battery (Front-left bay with +/- terminals)
   const aux12vGroup = new THREE.Group()
@@ -845,7 +563,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   const negPost = new THREE.Mesh(postGeom, auxNegMat)
   negPost.position.set(-0.06, 0.098, -0.045)
   aux12vGroup.add(negPost)
-  const aux12vBinding = initBinding(
+  const aux12vBinding = createPartBinding(
     'aux_12v_battery',
     '12V Auxiliary Battery',
     'power_electronics',
@@ -893,7 +611,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     fanGroup.add(rotor)
     radiatorFanRotors.push(rotor)
   }
-  const fanBinding = initBinding(
+  const fanBinding = createPartBinding(
     'radiator_fan_module',
     'Front Condenser & Cooling Fan',
     'thermal_cabin',
@@ -903,39 +621,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   fanBinding.solidMaterials.push(fanShroudMat, fanBladeMat)
   registerPartGroup(fanBinding, fanGroup, new THREE.Vector3(0.24, 0.14, 0.0), 'front_overhang')
 
-  // 19. Under-Cell Cold Plate & TIM Interface (Seated cleanly below battery tray floor)
-  const coldPlateGroup = new THREE.Group()
-  coldPlateGroup.position.set(0, 0.172, 0)
-  root.add(coldPlateGroup)
-  const coldPlateMat = makePartMat(0x526174, 0.90, 0.23, 0x38bdf8, 1.45)
-  const coldChannelMat = makePartMat(0x0ea5e9, 0.65, 0.32, 0x38bdf8)
-
-  const plateGeom = new THREE.BoxGeometry(1.98, 0.014, 1.18)
-  coldPlateGroup.add(new THREE.Mesh(plateGeom, coldPlateMat))
-  addWireframeOverlay(coldPlateGroup, plateGeom, 0x38bdf8, 0.58, 20)
-
-  const channelBarGeom = new THREE.BoxGeometry(1.88, 0.006, 0.022)
-  for (const zOff of [-0.46, -0.28, -0.10, 0.10, 0.28, 0.46]) {
-    const ch = new THREE.Mesh(channelBarGeom, coldChannelMat)
-    ch.position.set(0, -0.008, zOff)
-    coldPlateGroup.add(ch)
-  }
-  const manifoldPortGeom = new THREE.CylinderGeometry(0.016, 0.016, 0.06, 12)
-  manifoldPortGeom.rotateZ(Math.PI / 2)
-  for (const zOff of [-0.26, 0.26]) {
-    const port = new THREE.Mesh(manifoldPortGeom, coldChannelMat)
-    port.position.set(1.01, 0, zOff)
-    coldPlateGroup.add(port)
-  }
-  const coldPlateBinding = initBinding(
-    'battery_thermal_plate',
-    'Under-Cell Cold Plate & TIM',
-    'thermal_cabin',
-    false,
-    coldPlateGroup.position.clone(),
-  )
-  coldPlateBinding.solidMaterials.push(coldPlateMat, coldChannelMat)
-  registerPartGroup(coldPlateBinding, coldPlateGroup, new THREE.Vector3(0, -0.32, 0), 'floor_pack')
+  // 19. Under-Cell Cold Plate & TIM Interface handled cleanly in buildBatteryAssembly
 
   // 20. ABS / EBD / ESC Hydraulic Modulator Block (Near right firewall)
   const espGroup = new THREE.Group()
@@ -964,7 +650,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     stub.userData.skipPick = true
     espGroup.add(stub)
   }
-  const espBinding = initBinding(
+  const espBinding = createPartBinding(
     'abs_esp_module',
     'ABS / EBD / ESC Modulator',
     'chassis_brakes',
@@ -1011,7 +697,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   addStrutBeam(new THREE.Vector3(1.94, 0.56, -0.52), new THREE.Vector3(1.94, 0.56, 0.52), 0.026)
   addStrutBeam(new THREE.Vector3(-1.90, 0.56, -0.54), new THREE.Vector3(-1.90, 0.56, 0.54), 0.026)
 
-  const cageBinding = initBinding(
+  const cageBinding = createPartBinding(
     'body_safety_cage',
     'High-Tensile Safety Cage',
     'body_safety',
@@ -1043,7 +729,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   frontLip.rotation.z = 0.34
   skidGroup.add(frontLip)
 
-  const skidBinding = initBinding(
+  const skidBinding = createPartBinding(
     'underbody_skid_plate',
     'IP67 Underbody Skid Plate',
     'body_safety',
@@ -1097,7 +783,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   steeringWheel.rotation.x = -0.35
   epsGroup.add(steeringWheel)
 
-  const epsBinding = initBinding(
+  const epsBinding = createPartBinding(
     'eps_steering_rack',
     'EPS Steering Rack & Column',
     'body_safety',
@@ -1147,7 +833,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   addWireframeOverlay(sharkFinMesh, sharkFinGeom, 0x38bdf8, 0.55, 20)
   root.add(adasFinGroup)
 
-  const adasBinding = initBinding(
+  const adasBinding = createPartBinding(
     'adas_tcu_suite',
     'ADAS Radar, Camera & TCU',
     'body_safety',
@@ -1215,8 +901,8 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
       strutDynamicGroups,
       tireMat,
       alloyMat,
-      inverterBodyMat: invMat,
-      batteryRailMat: batteryMat,
+      inverterBodyMat,
+      batteryRailMat,
       chargeStationGroup,
       chargeGunGroup,
       chargingFlowMaterials,

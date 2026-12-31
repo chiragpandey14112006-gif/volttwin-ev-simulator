@@ -2021,6 +2021,9 @@ export class ViewportEngine {
 
     const collectResources = (rootObj: THREE.Object3D) => {
       rootObj.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh) {
+          obj.dispose()
+        }
         if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments || obj instanceof THREE.Line) {
           geometries.add(obj.geometry)
           if (Array.isArray(obj.material)) {

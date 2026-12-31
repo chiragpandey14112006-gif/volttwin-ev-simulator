@@ -284,6 +284,7 @@ export type ProportionAnchorMode =
   | 'floor_pack'
   | 'bulkhead'
   | 'roof_mount'
+  | 'sub_local'
 
 export interface PartMovableEntry {
   obj: THREE.Object3D

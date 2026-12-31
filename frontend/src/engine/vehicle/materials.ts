@@ -25,6 +25,35 @@ export function makePartMat(
   })
 }
 
+export function makeGlazingPartMat(
+  color: number,
+  opacity = 0.24,
+  emissive = 0x000000,
+): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color,
+    metalness: 0.16,
+    roughness: 0.08,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    ior: 1.52,
+    reflectivity: 0.92,
+    envMapIntensity: 1.6,
+    emissive,
+    emissiveIntensity: 0.0,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    userData: {
+      baseColorHex: color,
+      baseEmissiveHex: emissive,
+      baseOpacity: opacity,
+      baseTransparent: true,
+      baseDepthWrite: false,
+    },
+  })
+}
+
 interface PaintPresetSpec {
   color: number
   metalness: number

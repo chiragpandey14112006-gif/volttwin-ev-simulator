@@ -139,15 +139,15 @@ export function DesignLeftBuilderPanel({
   }, [categories, effectiveMissingOnly, normalizedQuery, parts, selectedParts])
 
   return (
-    <div className="p-3 space-y-2.5 bg-[var(--cae-bg-chassis)]">
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
-            <Wrench className="h-3.5 w-3.5 text-[#38BDF8]" />
-            <span>DESIGN BUILDER</span>
+    <div className="p-3.5 space-y-3 bg-[var(--cae-bg-chassis)]">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E] min-w-0">
+            <Wrench className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
+            <span className="truncate">DESIGN BUILDER</span>
           </div>
           <span
-            className={`px-2 py-0.5 border text-[10px] font-mono tabular-nums font-semibold ${
+            className={`shrink-0 px-2 py-0.5 border text-[10px] font-mono tabular-nums font-semibold ${
               installedCount === totalCount
                 ? 'border-[#10B981] bg-[#0B0E11] text-[#10B981]'
                 : 'border-[#F59E0B] bg-[#0B0E11] text-[#F59E0B]'
@@ -188,12 +188,12 @@ export function DesignLeftBuilderPanel({
         />
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
+      <section className="border border-[#222933] bg-[#12161C] p-3.5 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E] truncate">
             MAKE YOUR OWN EV
           </span>
-          <span className="px-1.5 py-px border border-[#222933] bg-[#0B0E11] text-[9px] font-mono uppercase text-[#38BDF8]">
+          <span className="shrink-0 px-1.5 py-px border border-[#222933] bg-[#0B0E11] text-[9px] font-mono uppercase text-[#38BDF8]">
             {activePrototypeId === 'custom' ? 'CUSTOM DIY' : 'BASELINE'}
           </span>
         </div>
@@ -279,16 +279,16 @@ export function DesignLeftBuilderPanel({
         />
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
-            <Layers className="h-3.5 w-3.5 text-[#38BDF8]" />
-            <span>ALL {totalCount} CAR PARTS</span>
+      <section className="border border-[#222933] bg-[#12161C] p-3.5 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E] min-w-0">
+            <Layers className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
+            <span className="truncate">ALL {totalCount} CAR PARTS</span>
           </div>
           <button
             type="button"
             onClick={allExpanded ? onCollapseAllCategories : onExpandAllCategories}
-            className="border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] px-1.5 py-0.5 text-[9px] font-mono uppercase text-[#38BDF8]"
+            className="shrink-0 border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] px-1.5 py-0.5 text-[9px] font-mono uppercase text-[#38BDF8]"
           >
             {allExpanded ? 'COLLAPSE ALL' : 'SHOW ALL 24'}
           </button>

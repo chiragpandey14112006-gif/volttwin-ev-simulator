@@ -14,6 +14,7 @@ import {
 import { createCadGridMaterial } from './thermalShader'
 import {
   applyProportionTransformToRig,
+  ARCHETYPE_DEFAULT_PROPORTIONS,
   BASE_AXLE_HALF_X,
   BASE_CLEARANCE_MM,
   BASE_SHELL_HEIGHT_M,
@@ -22,9 +23,12 @@ import {
   buildVehicleDigitalTwin,
   NUM_BATTERY_MODULES,
   type ProportionTransform,
+  resolveArchetypeForBodyStyle,
+  swapRigShellArchetype,
+  type VehicleArchetypeId,
   type VehicleRig,
   WHEEL_RADIUS_M,
-} from './vehicleBuilder'
+} from './vehicle'
 
 export type CameraPreset =
   | 'iso'
@@ -41,6 +45,7 @@ export type PartSelectCallback = (partId: PartId | null) => void
 export type PartHoverCallback = (partId: PartId | null) => void
 export type DesignPartSelectCallback = (partId: DesignPartId | null) => void
 export type DesignPartHoverCallback = (partId: DesignPartId | null) => void
+export type BodyArchetypeChangeCallback = (archetype: VehicleArchetypeId) => void
 export type CalloutCoordsCallback = (
   coords: {
     x: number
@@ -394,6 +399,8 @@ export class ViewportEngine {
   private designPartSelectCallbacks = new Set<DesignPartSelectCallback>()
   private designPartHoverCallbacks = new Set<DesignPartHoverCallback>()
   private calloutCallbacks = new Set<CalloutCoordsCallback>()
+  private bodyArchetypeCallbacks = new Set<BodyArchetypeChangeCallback>()
+  private archetypeOverride: VehicleArchetypeId | null = null
 
   private cameraLerpActive = false
   private autoOrbitEnabled = false
@@ -924,17 +931,11 @@ export class ViewportEngine {
     for (const shellGroup of this.rig.shellGroups) {
       shellGroup.visible = this.shellVisible
     }
-    const lowerMat = this.rig.shellMaterials[0]
-    const upperMat = this.rig.shellMaterials[1]
-    if (lowerMat) {
-      const val = this.xRayOpacity * factor
-      lowerMat.opacity = val
-      lowerMat.visible = this.shellVisible && val > 0.005
-    }
-    if (upperMat) {
-      const val = Math.min(0.75, this.xRayOpacity * 1.32) * factor
-      upperMat.opacity = val
-      upperMat.visible = this.shellVisible && val > 0.005
+    for (const mat of this.rig.shellMaterials) {
+      const ratio = typeof mat.userData.opacityScale === 'number' ? mat.userData.opacityScale : 1.0
+      const val = Math.min(0.92, this.xRayOpacity * ratio) * factor
+      mat.opacity = val
+      mat.visible = this.shellVisible && val > 0.005
     }
     for (const edge of this.rig.shellEdges) {
       edge.visible = this.shellVisible
@@ -975,8 +976,52 @@ export class ViewportEngine {
     this.refreshPartVisuals()
   }
 
+  getBodyArchetype(): VehicleArchetypeId {
+    return this.rig.archetype
+  }
+
+  onBodyArchetypeChange(cb: BodyArchetypeChangeCallback): () => void {
+    this.bodyArchetypeCallbacks.add(cb)
+    return () => {
+      this.bodyArchetypeCallbacks.delete(cb)
+    }
+  }
+
+  setBodyArchetype(
+    archetype: VehicleArchetypeId | null,
+    applyArchetypeProportions = true,
+  ): void {
+    this.archetypeOverride = archetype
+    const resolved =
+      archetype ?? resolveArchetypeForBodyStyle(this.targetProportions.body_style)
+    const swapped = swapRigShellArchetype(this.rig, resolved)
+    if (swapped) {
+      this.applyShellOpacity()
+      for (const cb of this.bodyArchetypeCallbacks) {
+        cb(resolved)
+      }
+    }
+    if (archetype !== null && applyArchetypeProportions) {
+      this.targetProportions = { ...ARCHETYPE_DEFAULT_PROPORTIONS[archetype] }
+    }
+    this.proportionsDirty = true
+  }
+
   setVehicleProportions(proportions: VehicleProportions | null): void {
-    this.targetProportions = proportions ? { ...proportions } : { ...DEFAULT_PROPORTIONS }
+    const prevStyle = this.targetProportions.body_style
+    const nextProps = proportions ? { ...proportions } : { ...DEFAULT_PROPORTIONS }
+    this.targetProportions = nextProps
+
+    if (this.archetypeOverride === null || nextProps.body_style !== prevStyle) {
+      this.archetypeOverride = null
+      const resolved = resolveArchetypeForBodyStyle(nextProps.body_style)
+      if (swapRigShellArchetype(this.rig, resolved)) {
+        this.applyShellOpacity()
+        for (const cb of this.bodyArchetypeCallbacks) {
+          cb(resolved)
+        }
+      }
+    }
     this.proportionsDirty = true
   }
 
@@ -1632,7 +1677,7 @@ export class ViewportEngine {
       (this.displayedHeightMm / (BASE_SHELL_HEIGHT_M * 1000.0)) * this.displayedStyleHeightFactor
     const axleDeltaX = (this.displayedWheelbaseMm / 1000.0) * 0.5 - BASE_AXLE_HALF_X
     const overhangDeltaX = (lengthScale - 1.0) * 1.92
-    const rideHeightDelta = ((this.displayedClearanceMm - BASE_CLEARANCE_MM) / 1000.0) * 2.2
+    const rideHeightDelta = ((this.displayedClearanceMm - BASE_CLEARANCE_MM) / 1000.0) * 1.35
     const trackDeltaZ = (widthScale - 1.0) * 0.78
     const packScaleX = 1.0 + axleDeltaX * 0.45
 
@@ -1647,6 +1692,10 @@ export class ViewportEngine {
       trackDeltaZ,
       packScaleX,
       bodyStyle: tp.body_style,
+      rawLengthMm: this.displayedLengthMm,
+      rawWidthMm: this.displayedWidthMm,
+      rawHeightMm: this.displayedHeightMm,
+      rawClearanceMm: this.displayedClearanceMm,
     }
     applyProportionTransformToRig(this.rig, transform)
 
@@ -1954,5 +2003,6 @@ export class ViewportEngine {
     this.designPartSelectCallbacks.clear()
     this.designPartHoverCallbacks.clear()
     this.calloutCallbacks.clear()
+    this.bodyArchetypeCallbacks.clear()
   }
 }

@@ -1,0 +1,436 @@
+import * as THREE from 'three'
+import type { DesignCategoryId, DesignPartId } from '../../types/telemetry'
+
+export function addWireframeOverlay(
+  parent: THREE.Object3D,
+  geometry: THREE.BufferGeometry,
+  color: number,
+  opacity: number,
+  thresholdAngle = 16,
+): THREE.LineSegments {
+  const edges = new THREE.EdgesGeometry(geometry, thresholdAngle)
+  const lineMat = new THREE.LineBasicMaterial({
+    color,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    userData: { baseOpacity: opacity },
+  })
+  const lines = new THREE.LineSegments(edges, lineMat)
+  parent.add(lines)
+  return lines
+}
+
+export function tagMeshPart(
+  mesh: THREE.Mesh,
+  partId: DesignPartId,
+  partName: string,
+  category: DesignCategoryId,
+  moduleId?: number,
+): void {
+  mesh.userData =
+    moduleId !== undefined
+      ? { partId, partName, category, moduleId }
+      : { partId, partName, category }
+}
+
+export interface BodySculptOptions {
+  halfWidth: number
+  frontStart: number
+  frontEnd: number
+  frontTaper: number
+  rearStart: number
+  rearEnd: number
+  rearTaper: number
+  rockerY: number
+  rockerTuck: number
+  beltY: number
+  creaseY: number
+  creaseDepth: number
+  tumblehomeTopY?: number
+  tumblehomeFactor?: number
+  haunchX?: number
+  haunchSpan?: number
+  haunchFlare?: number
+  hoodCrownXMin?: number
+  hoodCrownXMax?: number
+  hoodCrownLift?: number
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(Math.max((x - edge0) / Math.max(edge1 - edge0, 1e-5), 0), 1)
+  return t * t * (3 - 2 * t)
+}
+
+/**
+ * Applies smooth automotive plan-view nose/tail taper, rocker tuck, side body creases,
+ * rear haunch flare, and cabin tumblehome directly to a beveled side-profile extrusion.
+ */
+export function sculptBodyGeometry(
+  geom: THREE.BufferGeometry,
+  opts: BodySculptOptions,
+): THREE.BufferGeometry {
+  const pos = geom.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    let y = pos.getY(i)
+    const z = pos.getZ(i)
+    const signZ = z >= 0 ? 1 : -1
+    const absZ = Math.abs(z)
+    const normZ = Math.min(absZ / Math.max(opts.halfWidth, 1e-4), 1.0)
+
+    let scaleZ = 1.0
+
+    if (x > opts.frontStart) {
+      const f = smoothstep(opts.frontStart, opts.frontEnd, x)
+      scaleZ -= opts.frontTaper * f * f
+    }
+
+    if (x < opts.rearStart) {
+      const r = smoothstep(opts.rearStart, opts.rearEnd, x)
+      scaleZ -= opts.rearTaper * r * r
+    }
+
+    if (y < opts.rockerY + 0.14) {
+      const tuck = 1.0 - smoothstep(opts.rockerY, opts.rockerY + 0.14, y)
+      scaleZ -= opts.rockerTuck * tuck
+    }
+
+    // Crisp side character crease along flanks
+    if (opts.creaseDepth > 0 && normZ > 0.72) {
+      const distCrease = Math.abs(y - opts.creaseY)
+      if (distCrease < 0.085) {
+        const creaseProfile = 1.0 - distCrease / 0.085
+        scaleZ -= opts.creaseDepth * creaseProfile * normZ
+      }
+    }
+
+    // Sculpted rear haunch flare over rear wheel arch
+    if (opts.haunchX !== undefined && opts.haunchSpan && opts.haunchFlare && normZ > 0.6) {
+      const hx = Math.abs(x - opts.haunchX) / opts.haunchSpan
+      if (hx < 1.0 && y > opts.rockerY + 0.1 && y < opts.beltY + 0.06) {
+        const bell = Math.cos(hx * Math.PI * 0.5)
+        scaleZ += opts.haunchFlare * bell * bell * smoothstep(opts.rockerY + 0.1, opts.beltY, y)
+      }
+    }
+
+    // Tumblehome inward slope for greenhouse / upper cabin
+    if (opts.tumblehomeTopY !== undefined && opts.tumblehomeFactor) {
+      const th = smoothstep(opts.beltY, opts.tumblehomeTopY, y)
+      scaleZ -= opts.tumblehomeFactor * th
+    }
+
+    // Subtle longitudinal hood crown curvature
+    if (
+      opts.hoodCrownLift &&
+      opts.hoodCrownXMin !== undefined &&
+      opts.hoodCrownXMax !== undefined &&
+      x >= opts.hoodCrownXMin &&
+      x <= opts.hoodCrownXMax &&
+      y > opts.beltY - 0.16
+    ) {
+      const centerFactor = 1.0 - normZ * normZ
+      const xEnv =
+        smoothstep(opts.hoodCrownXMin, opts.hoodCrownXMin + 0.25, x) *
+        (1.0 - smoothstep(opts.hoodCrownXMax - 0.25, opts.hoodCrownXMax, x))
+      y += opts.hoodCrownLift * centerFactor * xEnv
+    }
+
+    pos.setXYZ(i, x, y, signZ * absZ * Math.max(0.25, scaleZ))
+  }
+  pos.needsUpdate = true
+  geom.computeVertexNormals()
+  return geom
+}
+
+export interface LoftStation {
+  x: number
+  /** Points in (y, z) for the +Z half profile from bottom centerline out to flank and up to roof center. */
+  halfProfile: ReadonlyArray<readonly [number, number]>
+}
+
+/**
+ * Generates a symmetric multi-station lofted shell mesh (both +Z and -Z flanks)
+ * for sculpted roofs, fastback tails, hood power-domes, and ducktail spoilers.
+ */
+export function createSymmetricLoftGeometry(stations: readonly LoftStation[]): THREE.BufferGeometry {
+  const numStations = stations.length
+  const profileLen = stations[0]?.halfProfile.length ?? 0
+  if (numStations < 2 || profileLen < 2) {
+    return new THREE.BufferGeometry()
+  }
+
+  // Full cross-section mirrors halfProfile: +Z side (0..profileLen-1) then -Z side reversed
+  const ringPts = profileLen * 2 - 2
+  const positions: number[] = []
+  const indices: number[] = []
+
+  for (let s = 0; s < numStations; s++) {
+    const st = stations[s]
+    for (let p = 0; p < profileLen; p++) {
+      positions.push(st.x, st.halfProfile[p][0], st.halfProfile[p][1])
+    }
+    for (let p = profileLen - 2; p >= 1; p--) {
+      positions.push(st.x, st.halfProfile[p][0], -st.halfProfile[p][1])
+    }
+  }
+
+  for (let s = 0; s < numStations - 1; s++) {
+    const row0 = s * ringPts
+    const row1 = (s + 1) * ringPts
+    for (let k = 0; k < ringPts; k++) {
+      const kNext = (k + 1) % ringPts
+      const a = row0 + k
+      const b = row1 + k
+      const c = row1 + kNext
+      const d = row0 + kNext
+      indices.push(a, b, d)
+      indices.push(b, c, d)
+    }
+  }
+
+  const geom = new THREE.BufferGeometry()
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geom.setIndex(indices)
+  geom.computeVertexNormals()
+  return geom
+}
+
+export interface WheelArchFlareOptions {
+  centerX: number
+  centerY: number
+  zSide: number
+  trackHalfZ: number
+  innerRadius: number
+  outerRadius: number
+  depthZ: number
+  squared?: boolean
+}
+
+/**
+ * Builds sculpted wheel-arch cladding or flared fender lips (rounded or squared trapezoidal).
+ */
+export function createWheelArchCladding(opts: WheelArchFlareOptions): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape()
+  const { innerRadius, outerRadius, squared = false } = opts
+
+  if (squared) {
+    const angStart = Math.PI + 0.14
+    const angEnd = -0.14
+    const steps = 12
+    for (let i = 0; i <= steps; i++) {
+      const a = angStart + ((angEnd - angStart) * i) / steps
+      const px = Math.cos(a) * innerRadius
+      const py = Math.sin(a) * innerRadius
+      if (i === 0) shape.moveTo(px, py)
+      else shape.lineTo(px, py)
+    }
+    shape.lineTo(outerRadius * 1.04, -outerRadius * 0.12)
+    shape.lineTo(outerRadius * 0.88, outerRadius * 0.72)
+    shape.lineTo(outerRadius * 0.44, outerRadius * 0.99)
+    shape.lineTo(-outerRadius * 0.44, outerRadius * 0.99)
+    shape.lineTo(-outerRadius * 0.88, outerRadius * 0.72)
+    shape.lineTo(-outerRadius * 1.04, -outerRadius * 0.12)
+    shape.closePath()
+  } else {
+    shape.absarc(0, 0, outerRadius, -0.12, Math.PI + 0.12, false)
+    shape.absarc(0, 0, innerRadius, Math.PI + 0.14, -0.14, true)
+    shape.closePath()
+  }
+
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: opts.depthZ,
+    bevelEnabled: true,
+    bevelThickness: 0.015,
+    bevelSize: 0.012,
+    bevelSegments: 2,
+    curveSegments: 18,
+  })
+  geom.translate(
+    opts.centerX,
+    opts.centerY,
+    opts.zSide > 0 ? opts.trackHalfZ - opts.depthZ * 0.45 : -opts.trackHalfZ - opts.depthZ * 0.55,
+  )
+  return geom
+}
+
+/**
+ * Builds an angled A/B/C/D pillar beam connecting waist and roof coordinates with rectangular bevel.
+ */
+export function createPillarBeam(
+  pBottom: THREE.Vector3,
+  pTop: THREE.Vector3,
+  widthX: number,
+  thicknessZ: number,
+): THREE.BufferGeometry {
+  const dir = new THREE.Vector3().subVectors(pTop, pBottom)
+  const len = dir.length()
+  const shape = new THREE.Shape()
+  const hw = widthX * 0.5
+  const ht = thicknessZ * 0.5
+  shape.moveTo(-hw, -ht)
+  shape.lineTo(hw, -ht)
+  shape.lineTo(hw, ht)
+  shape.lineTo(-hw, ht)
+  shape.closePath()
+
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: len,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.006,
+    bevelSegments: 1,
+  })
+  geom.translate(0, 0, -len * 0.5)
+  geom.rotateX(-Math.PI / 2)
+
+  const mid = new THREE.Vector3().addVectors(pBottom, pTop).multiplyScalar(0.5)
+  const quat = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    dir.normalize(),
+  )
+  const mat = new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1))
+  geom.applyMatrix4(mat)
+  return geom
+}
+
+/**
+ * Builds a custom sculpted teardrop wing mirror + mounting stalk for left/right sides.
+ */
+export function createWingMirror(
+  x: number,
+  y: number,
+  zSide: number,
+  waistHalfZ: number,
+  compact = false,
+): THREE.Group {
+  const group = new THREE.Group()
+  const scale = compact ? 0.86 : 1.0
+
+  const podShape = new THREE.Shape()
+  podShape.moveTo(0.08 * scale, -0.025 * scale)
+  podShape.quadraticCurveTo(0.11 * scale, 0.02 * scale, 0.04 * scale, 0.048 * scale)
+  podShape.lineTo(-0.075 * scale, 0.044 * scale)
+  podShape.quadraticCurveTo(-0.095 * scale, 0.0, -0.065 * scale, -0.036 * scale)
+  podShape.closePath()
+
+  const podGeom = new THREE.ExtrudeGeometry(podShape, {
+    depth: 0.125 * scale,
+    bevelEnabled: true,
+    bevelThickness: 0.014 * scale,
+    bevelSize: 0.012 * scale,
+    bevelSegments: 2,
+    curveSegments: 12,
+  })
+  const zOffset = zSide > 0 ? waistHalfZ + 0.035 : -waistHalfZ - 0.035 - 0.125 * scale
+  podGeom.translate(x, y, zOffset)
+
+  const stalkGeom = new THREE.BoxGeometry(0.075 * scale, 0.024 * scale, 0.065 * scale)
+  stalkGeom.translate(x + 0.015 * scale, y - 0.032 * scale, zSide * (waistHalfZ + 0.015))
+
+  group.userData.geometries = [podGeom, stalkGeom]
+  return group
+}
+
+/**
+ * Builds a smooth swept light-blade tube along 3D anchor points for DRLs and rear light bars.
+ */
+export function createSweptLightBlade(
+  pts: ReadonlyArray<readonly [number, number, number]>,
+  radius = 0.014,
+): THREE.TubeGeometry {
+  const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)))
+  return new THREE.TubeGeometry(curve, 24, radius, 8, false)
+}
+
+/**
+ * Builds an extruded anodized roof rail profile along X at ±roofZ.
+ */
+export function createRoofRailGeometry(
+  xFront: number,
+  xRear: number,
+  yRoof: number,
+  zRail: number,
+  height = 0.038,
+): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape()
+  shape.moveTo(xRear, yRoof - 0.01)
+  shape.lineTo(xRear + 0.1, yRoof + height)
+  shape.lineTo(xFront - 0.1, yRoof + height)
+  shape.lineTo(xFront, yRoof - 0.01)
+  shape.lineTo(xFront - 0.05, yRoof - 0.01)
+  shape.lineTo(xFront - 0.13, yRoof + height * 0.45)
+  shape.lineTo(xRear + 0.13, yRoof + height * 0.45)
+  shape.lineTo(xRear + 0.05, yRoof - 0.01)
+  shape.closePath()
+
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.026,
+    bevelEnabled: true,
+    bevelThickness: 0.005,
+    bevelSize: 0.004,
+    bevelSegments: 1,
+  })
+  geom.translate(0, 0, zRail - 0.013)
+  return geom
+}
+
+/**
+ * Builds a sculpted rear spoiler / ducktail profile across Z width.
+ */
+export function createSpoilerGeometry(
+  profilePts: ReadonlyArray<readonly [number, number]>,
+  spanZ: number,
+): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape()
+  profilePts.forEach(([x, y], idx) => {
+    if (idx === 0) shape.moveTo(x, y)
+    else shape.lineTo(x, y)
+  })
+  shape.closePath()
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: spanZ,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.008,
+    bevelSegments: 2,
+  })
+  geom.translate(0, 0, -spanZ * 0.5)
+  return geom
+}
+
+/**
+ * Builds a front or rear molded bumper beam + lower lip contour spanning Z.
+ */
+export function createBumperContourGeometry(
+  profilePts: ReadonlyArray<readonly [number, number]>,
+  spanZ: number,
+  taperX = 0.08,
+): THREE.BufferGeometry {
+  const shape = new THREE.Shape()
+  profilePts.forEach(([x, y], idx) => {
+    if (idx === 0) shape.moveTo(x, y)
+    else shape.lineTo(x, y)
+  })
+  shape.closePath()
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: spanZ,
+    bevelEnabled: true,
+    bevelThickness: 0.02,
+    bevelSize: 0.015,
+    bevelSegments: 2,
+  })
+  geom.translate(0, 0, -spanZ * 0.5)
+  const pos = geom.attributes.position
+  const halfSpan = Math.max(spanZ * 0.5, 1e-4)
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const z = pos.getZ(i)
+    const ratio = Math.min(Math.abs(z) / halfSpan, 1)
+    const signX = x >= 0 ? 1 : -1
+    pos.setX(i, x - signX * taperX * ratio * ratio)
+  }
+  pos.needsUpdate = true
+  geom.computeVertexNormals()
+  return geom
+}

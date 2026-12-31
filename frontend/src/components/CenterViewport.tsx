@@ -6,6 +6,7 @@ import {
   type ViewportDisplayMode,
   ViewportEngine,
 } from '../engine/ViewportEngine'
+import { ARCHETYPE_OPTIONS, type VehicleArchetypeId } from '../engine/vehicle'
 import { useHints } from '../hooks/hintsContext'
 import type {
   DesignCategoryId,
@@ -115,18 +116,21 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   onSelectModule,
   onSelectPart,
   onCalloutMeta,
+  onBodyArchetypeChange,
   calloutElRef,
 }: {
   viewportRef: React.RefObject<ViewportEngine | null>
   onSelectModule: (moduleId: number | null) => void
   onSelectPart: (partId: DesignPartId) => void
   onCalloutMeta: (meta: CalloutMeta | null) => void
+  onBodyArchetypeChange: (archetype: VehicleArchetypeId) => void
   calloutElRef: React.RefObject<HTMLDivElement | null>
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const onSelectModuleRef = useRef(onSelectModule)
   const onSelectPartRef = useRef(onSelectPart)
   const onCalloutMetaRef = useRef(onCalloutMeta)
+  const onBodyArchetypeRef = useRef(onBodyArchetypeChange)
   const lastCalloutKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -140,6 +144,10 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   useEffect(() => {
     onCalloutMetaRef.current = onCalloutMeta
   }, [onCalloutMeta])
+
+  useEffect(() => {
+    onBodyArchetypeRef.current = onBodyArchetypeChange
+  }, [onBodyArchetypeChange])
 
   useEffect(() => {
     const el = containerRef.current
@@ -160,6 +168,9 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       if (partId !== null) {
         onSelectPartRef.current(partId)
       }
+    })
+    const unsubArch = engine.onBodyArchetypeChange((arch) => {
+      onBodyArchetypeRef.current(arch)
     })
     const unsubCallout = engine.onCalloutUpdate((coords) => {
       if (coords === null) {
@@ -199,6 +210,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
     return () => {
       unsubMod()
       unsubPart()
+      unsubArch()
       unsubCallout()
       engine.dispose()
       viewportRef.current = null
@@ -231,6 +243,7 @@ export function CenterViewport({
 }: CenterViewportProps) {
   const [activeView, setActiveView] = useState<CameraPreset>('iso')
   const [projection, setProjection] = useState<CameraProjection>('perspective')
+  const [archetype, setArchetype] = useState<VehicleArchetypeId>('compact_suv')
   const [calloutMeta, setCalloutMeta] = useState<CalloutMeta | null>(null)
   const [throttleActive, setThrottleActive] = useState<boolean>(false)
   const [brakeActive, setBrakeActive] = useState<boolean>(false)
@@ -271,6 +284,14 @@ export function CenterViewport({
       return next
     })
   }, [viewportRef])
+
+  const handleSelectArchetype = useCallback(
+    (nextArchetype: VehicleArchetypeId) => {
+      setArchetype(nextArchetype)
+      viewportRef.current?.setBodyArchetype(nextArchetype, true)
+    },
+    [viewportRef],
+  )
 
   useEffect(() => {
     if (hidden) return
@@ -419,6 +440,7 @@ export function CenterViewport({
         onSelectModule={onSelectModule}
         onSelectPart={onSelectPart}
         onCalloutMeta={setCalloutMeta}
+        onBodyArchetypeChange={setArchetype}
         calloutElRef={calloutElRef}
       />
 
@@ -508,6 +530,26 @@ export function CenterViewport({
               </button>
             </div>
           )}
+
+          <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
+            <label htmlFor="viewport-body-archetype-select" className="sr-only">
+              3D Vehicle Body Archetype
+            </label>
+            <select
+              id="viewport-body-archetype-select"
+              aria-label="3D Vehicle Body Archetype"
+              title="Switch procedural 3D EV body shell archetype"
+              value={archetype}
+              onChange={(e) => handleSelectArchetype(e.target.value as VehicleArchetypeId)}
+              className="h-[24px] border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] px-1.5 cae-status text-[10px] uppercase tracking-wider text-[var(--cae-text-primary)] hover:border-[var(--cae-border-strong)] focus:border-[var(--cae-accent-cyan)] focus:outline-none"
+            >
+              {ARCHETYPE_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {(hintsEnabled || explodedFactor > 0 || displayMode === 'health' || roadMotionEnabled) && (

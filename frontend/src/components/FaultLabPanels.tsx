@@ -151,8 +151,8 @@ export function FaultLabLeftSwitchesPanel({
   const overloadActive = activeFaultSet.has('aggressive_thermal_load')
 
   return (
-    <div className="p-3 space-y-2.5">
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+    <div className="p-3.5 space-y-3">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           icon={Flame}
           title="STRESS PRESETS"
@@ -255,7 +255,7 @@ export function FaultLabLeftSwitchesPanel({
         className="cae-panel divide-y divide-[var(--cae-border-hairline)]"
         onMouseLeave={() => onHoverPart?.(null)}
       >
-        <div className="px-2.5 py-2 flex items-center justify-between gap-1.5">
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[10px] cae-status font-semibold uppercase tracking-wider text-[var(--cae-text-secondary)] min-w-0">
             <ShieldAlert className="h-3.5 w-3.5 text-[var(--cae-accent-crimson)] shrink-0" />
             <span className="truncate">FAULT SWITCHES</span>
@@ -411,9 +411,9 @@ export function FaultLabRightDiagnosticsPanel({
   const recentEvents = eventLog.slice(0, 24)
 
   return (
-    <div className="p-3 space-y-2.5">
+    <div className="p-3.5 space-y-3">
       <section
-        className={`cae-panel p-2.5 flex flex-col gap-2 transition-colors ${
+        className={`cae-panel p-3.5 flex flex-col gap-2.5 transition-colors ${
           highlightRisk ? 'border-[var(--cae-accent-cyan-border)] bg-[var(--cae-bg-elevated)]' : ''
         }`}
       >
@@ -443,7 +443,7 @@ export function FaultLabRightDiagnosticsPanel({
       </section>
 
       <section
-        className="cae-panel p-2.5 flex flex-col gap-2"
+        className="cae-panel p-3.5 flex flex-col gap-2.5"
         onMouseLeave={() => onHoverPart?.(null)}
       >
         <CaeSectionHeader
@@ -502,7 +502,7 @@ export function FaultLabRightDiagnosticsPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           icon={Terminal}
           title="EVENT LOG"
@@ -512,7 +512,7 @@ export function FaultLabRightDiagnosticsPanel({
               data-active="false"
               data-tone="cyan"
               onClick={onRepairAllParts}
-              className="cae-detent h-5 px-1.5 gap-1 text-[8px] cae-status uppercase text-[var(--cae-accent-cyan)]"
+              className="cae-detent h-5 px-1.5 gap-1 text-[8px] cae-status uppercase text-[var(--cae-accent-cyan)] shrink-0"
             >
               <Wrench className="h-2.5 w-2.5" />
               <span>CLEAR ALL</span>
@@ -553,7 +553,7 @@ export function FaultLabRightDiagnosticsPanel({
                   <span className="font-semibold shrink-0" style={{ color: sevColor }}>
                     {ev.source}
                   </span>
-                  <span className="text-[var(--cae-text-primary)] leading-snug">{ev.message}</span>
+                  <span className="text-[var(--cae-text-primary)] leading-snug min-w-0 break-words">{ev.message}</span>
                 </div>
               )
             })

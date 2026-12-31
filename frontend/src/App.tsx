@@ -116,7 +116,7 @@ function ActiveSessionStrip({
   if (!showStrip) return null
 
   return (
-    <div className="shrink-0 border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[11px] cae-telemetry">
+    <div className="shrink-0 border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-[11px] cae-telemetry">
       <div className="flex flex-wrap items-center gap-2 min-w-0">
         {autoDemoActive && (
           <div className="flex items-center gap-2 border border-[var(--cae-accent-cyan-border)] border-l-2 border-l-[var(--cae-accent-cyan)] bg-[var(--cae-bg-elevated)] px-2 py-0.5 text-[var(--cae-text-primary)]">
@@ -1305,17 +1305,20 @@ export function App() {
         </div>
         )}
 
-        <main className="flex-1 min-h-0 flex w-full overflow-hidden">
-          {!showcase.active && benchPartId === null && (
-            <CollapsibleSideDrawer
-              side="left"
-              open={leftDrawerOpen}
-              onToggle={handleToggleLeftDrawer}
-              openWidthCss={
-                activeTab === 'economics' || activeTab === 'compare'
-                  ? 'clamp(224px, 19vw, 286px)'
-                  : undefined
-              }
+        <div className="relative flex-1 min-h-0 flex w-full overflow-hidden">
+          <main className="flex-1 min-w-0 flex w-full h-full overflow-hidden">
+            {!showcase.active && benchPartId === null && (
+              <CollapsibleSideDrawer
+                side="left"
+                open={leftDrawerOpen}
+                onToggle={handleToggleLeftDrawer}
+                openWidthCss={
+                  activeTab === 'economics' || activeTab === 'compare'
+                    ? 'var(--rail-workspace-left-w, 290px)'
+                    : activeTab === 'design'
+                      ? 'var(--rail-design-left-w, 280px)'
+                      : 'var(--rail-left-w, 260px)'
+                }
               title={
                 activeTab === 'overview'
                   ? 'TELEMETRY SUMMARY'
@@ -1576,7 +1579,11 @@ export function App() {
               side="right"
               open={rightDrawerOpen}
               onToggle={handleToggleRightDrawer}
-              openWidthCss={benchPartId !== null ? 'clamp(288px, 24vw, 368px)' : undefined}
+              openWidthCss={
+                benchPartId !== null
+                  ? 'clamp(300px, 24vw, 368px)'
+                  : 'var(--rail-right-w, 300px)'
+              }
               title={
                 benchPartId !== null
                   ? 'BENCH DATASHEET'
@@ -1765,15 +1772,16 @@ export function App() {
               }}
             />
           )}
-        </main>
+          </main>
 
-        <AskVoltTwinDrawer
-          open={assistantOpen}
-          apiBase={apiBase}
-          sessionId={sessionId}
-          frame={latestFrame}
-          onClose={() => setAssistantOpen(false)}
-        />
+          <AskVoltTwinDrawer
+            open={assistantOpen}
+            apiBase={apiBase}
+            sessionId={sessionId}
+            frame={latestFrame}
+            onClose={() => setAssistantOpen(false)}
+          />
+        </div>
 
         {missionsModalOpen && (
           <LabMissionsModal

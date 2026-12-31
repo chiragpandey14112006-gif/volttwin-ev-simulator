@@ -9,8 +9,10 @@ import { buildThermalAssembly } from '../parts/thermalAssembly'
 import { createEnergyFlowMaterial } from '../thermalShader'
 import {
   addWireframeOverlay,
+  createInstancedGeometryMesh,
   createPartBinding,
   registerPartGroup,
+  type InstanceTransform,
 } from './geometryUtils'
 import { makePartMat } from './materials'
 import {
@@ -273,12 +275,13 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   vcuGroup.add(new THREE.Mesh(vcuBoxGeom, vcuMat))
   addWireframeOverlay(vcuGroup, vcuBoxGeom, 0x38bdf8, 0.65, 20)
   const vcuFinGeom = new THREE.BoxGeometry(0.16, 0.012, 0.014)
+  const vcuFinTransforms: InstanceTransform[] = []
   for (let f = -3; f <= 3; f++) {
-    const fin = new THREE.Mesh(vcuFinGeom, vcuMat)
-    fin.position.set(0, 0.032, f * 0.026)
-    fin.userData.skipPick = true
-    vcuGroup.add(fin)
+    vcuFinTransforms.push({ position: [0, 0.032, f * 0.026] })
   }
+  const vcuFinsInst = createInstancedGeometryMesh(vcuFinGeom, vcuMat, vcuFinTransforms)
+  vcuFinsInst.userData.skipPick = true
+  vcuGroup.add(vcuFinsInst)
   const vcuPlugGeom = new THREE.BoxGeometry(0.035, 0.03, 0.06)
   for (const zOff of [-0.06, 0.06]) {
     const plug = new THREE.Mesh(vcuPlugGeom, vcuPlugMat)
@@ -383,11 +386,12 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   skidGroup.add(new THREE.Mesh(skidPlateGeom, skidMat))
   addWireframeOverlay(skidGroup, skidPlateGeom, 0x475569, 0.62, 20)
   const skidRibGeom = new THREE.BoxGeometry(2.04, 0.008, 0.036)
-  for (const zOff of [-0.48, -0.24, 0.0, 0.24, 0.48]) {
-    const rib = new THREE.Mesh(skidRibGeom, skidRibMat)
-    rib.position.set(0, -0.01, zOff)
-    skidGroup.add(rib)
-  }
+  const skidRibTransforms: InstanceTransform[] = [-0.48, -0.24, 0.0, 0.24, 0.48].map((zOff) => ({
+    position: [0, -0.01, zOff],
+  }))
+  const skidRibsInst = createInstancedGeometryMesh(skidRibGeom, skidRibMat, skidRibTransforms)
+  skidRibsInst.userData.skipPick = true
+  skidGroup.add(skidRibsInst)
   const frontLipGeom = new THREE.BoxGeometry(0.14, 0.014, 1.22)
   const frontLip = new THREE.Mesh(frontLipGeom, skidMat)
   frontLip.position.set(1.11, 0.022, 0)

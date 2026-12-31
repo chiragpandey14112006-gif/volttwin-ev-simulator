@@ -3,11 +3,13 @@ import { createCoolantFlowMaterial, createThermalModuleMaterial } from '../therm
 import {
   addWireframeOverlay,
   appendSubLocalExplode,
+  createInstancedGeometryMesh,
   createInstancedHexFasteners,
   createPartBinding,
   registerPartGroup,
   tagMeshPart,
   tagSubAssembly,
+  type InstanceTransform,
 } from '../vehicle/geometryUtils'
 import { makeGlazingPartMat, makePartMat } from '../vehicle/materials'
 import { NUM_BATTERY_MODULES, type PartVisualBinding } from '../vehicle/types'
@@ -119,12 +121,12 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
   trayGroup.add(spineMesh)
 
   const baffleGeom = new THREE.BoxGeometry(0.014, 0.102, 1.18)
-  for (const bx of [-0.46, 0.0, 0.46]) {
-    const baffle = new THREE.Mesh(baffleGeom, trayFloorMat)
-    baffle.position.set(bx, 0.262, 0)
-    baffle.userData.skipPick = true
-    trayGroup.add(baffle)
-  }
+  const baffleTransforms: InstanceTransform[] = [-0.46, 0.0, 0.46].map((bx) => ({
+    position: [bx, 0.262, 0],
+  }))
+  const bafflesInst = createInstancedGeometryMesh(baffleGeom, trayFloorMat, baffleTransforms)
+  bafflesInst.userData.skipPick = true
+  trayGroup.add(bafflesInst)
 
   // Outboard CNC mounting flange tabs + instanced M10 shear washers/bolts
   const mountEarGeom = new THREE.BoxGeometry(0.075, 0.014, 0.068)
@@ -164,6 +166,7 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
   const pitchX = 0.23
   const rowZ = [-0.31, 0.31]
   const cellCapPositions: Array<[number, number, number]> = []
+  const cellCoreTransforms: InstanceTransform[] = []
 
   for (let idx = 0; idx < NUM_BATTERY_MODULES; idx++) {
     const row = Math.floor(idx / 8)
@@ -189,13 +192,27 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
     moduleMaterials.push(modMat)
     moduleHighlightEdges.push(highlight)
 
-    // Collect cell vent/terminal cap coordinates along top of each module (2x3 array per module)
+    // Collect 2x3 cell pillar & terminal coordinates per module (96 total instanced cells)
     for (const cxOff of [-0.055, 0.0, 0.055]) {
       for (const czOff of [-0.15, 0.15]) {
-        cellCapPositions.push([modX + cxOff, 0.325, modZ + czOff])
+        cellCapPositions.push([modX + cxOff, 0.326, modZ + czOff])
+        cellCoreTransforms.push({ position: [modX + cxOff, 0.274, modZ + czOff] })
       }
     }
   }
+
+  const cellCoreGeom = new THREE.CylinderGeometry(0.022, 0.022, 0.098, 12)
+  const cellCansInst = createInstancedGeometryMesh(cellCoreGeom, trayFloorMat, cellCoreTransforms)
+  cellCansInst.userData.skipPick = true
+  tagSubAssembly(cellCansInst, {
+    partId: 'battery_pack',
+    partName: 'HV Skateboard Battery Pack',
+    category: 'energy_charging',
+    subsystem: BATTERY_SUBSYSTEM,
+    subComponentName: 'Prismatic / Cylindrical Cell Module Array',
+    explodeVector: new THREE.Vector3(0, 0.08, 0),
+  })
+  modulesSubGroup.add(cellCansInst)
 
   const cellCapsInst = createInstancedHexFasteners(cellCapPositions, fastenerMat, 0.012, 0.008)
   cellCapsInst.userData.skipPick = true
@@ -215,20 +232,21 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
 
   const linkGeom = new THREE.BoxGeometry(0.11, 0.008, 0.032)
   const clipGeom = new THREE.BoxGeometry(0.034, 0.014, 0.04)
+  const strapTransforms: InstanceTransform[] = []
+  const clipTransforms: InstanceTransform[] = []
   for (const rowSign of [-1, 1] as const) {
     const busZ = rowSign * 0.21
     for (let c = 0; c < 7; c++) {
       const linkX = startX + c * pitchX + pitchX * 0.5
-      const strap = new THREE.Mesh(linkGeom, copperMat)
-      strap.position.set(linkX, 0.332, busZ)
-      busbarArrayGroup.add(strap)
-
-      const clip = new THREE.Mesh(clipGeom, hvOrangeMat)
-      clip.position.set(linkX, 0.332, busZ)
-      clip.userData.skipPick = true
-      busbarArrayGroup.add(clip)
+      strapTransforms.push({ position: [linkX, 0.332, busZ] })
+      clipTransforms.push({ position: [linkX, 0.332, busZ] })
     }
   }
+  const strapsInst = createInstancedGeometryMesh(linkGeom, copperMat, strapTransforms)
+  busbarArrayGroup.add(strapsInst)
+  const clipsInst = createInstancedGeometryMesh(clipGeom, hvOrangeMat, clipTransforms)
+  clipsInst.userData.skipPick = true
+  busbarArrayGroup.add(clipsInst)
 
   // Rear U-turn cross-bank copper busbar jumper + front BDU collector bars
   const rearTurnCurve = new THREE.CatmullRomCurve3([
@@ -318,12 +336,12 @@ export function buildBatteryAssembly(root: THREE.Group): BatteryAssemblyBuildRes
   topCoverGroup.add(coverPane)
 
   const coverRibGeom = new THREE.BoxGeometry(1.86, 0.01, 0.022)
-  for (const ribZ of [-0.31, 0.0, 0.31]) {
-    const rib = new THREE.Mesh(coverRibGeom, coverFrameMat)
-    rib.position.set(0, 0.354, ribZ)
-    rib.userData.skipPick = true
-    topCoverGroup.add(rib)
-  }
+  const coverRibTransforms: InstanceTransform[] = [-0.31, 0.0, 0.31].map((ribZ) => ({
+    position: [0, 0.354, ribZ],
+  }))
+  const coverRibsInst = createInstancedGeometryMesh(coverRibGeom, coverFrameMat, coverRibTransforms)
+  coverRibsInst.userData.skipPick = true
+  topCoverGroup.add(coverRibsInst)
 
   const coverBoltPositions: Array<[number, number, number]> = []
   for (let i = 0; i < 11; i++) {

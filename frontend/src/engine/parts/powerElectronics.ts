@@ -3,10 +3,12 @@ import { createEnergyFlowMaterial } from '../thermalShader'
 import {
   addWireframeOverlay,
   appendSubLocalExplode,
+  createInstancedGeometryMesh,
   createInstancedHexFasteners,
   createPartBinding,
   registerPartGroup,
   tagSubAssembly,
+  type InstanceTransform,
 } from '../vehicle/geometryUtils'
 import { makeGlazingPartMat, makePartMat } from '../vehicle/materials'
 import type { PartVisualBinding } from '../vehicle/types'
@@ -36,6 +38,24 @@ function makePerPartMetals() {
   }
 }
 
+interface SharedHvConnectorGeoms {
+  flange: THREE.BoxGeometry
+  cornerBolt: THREE.CylinderGeometry
+  barrel: THREE.CylinderGeometry
+  lockRing: THREE.TorusGeometry
+  boot: THREE.CylinderGeometry
+}
+
+function createSharedHvConnectorGeoms(): SharedHvConnectorGeoms {
+  return {
+    flange: new THREE.BoxGeometry(0.056, 0.01, 0.056),
+    cornerBolt: new THREE.CylinderGeometry(0.0045, 0.0045, 0.014, 6),
+    barrel: new THREE.CylinderGeometry(0.019, 0.021, 0.036, 14),
+    lockRing: new THREE.TorusGeometry(0.02, 0.004, 8, 16),
+    boot: new THREE.CylinderGeometry(0.014, 0.018, 0.024, 12),
+  }
+}
+
 function addFlangedHvConnector(
   parent: THREE.Object3D,
   position: THREE.Vector3,
@@ -43,38 +63,37 @@ function addFlangedHvConnector(
   collarMat: THREE.Material,
   flangeMat: THREE.Material,
   bootMat: THREE.Material,
+  geoms: SharedHvConnectorGeoms,
 ): void {
   const connGroup = new THREE.Group()
   connGroup.position.copy(position)
   const axis = tangentDir.clone().normalize()
   connGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis)
 
-  // Machined 4-bolt flange mounting plate
-  const flange = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.01, 0.056), flangeMat)
+  // Machined 4-bolt flange mounting plate + instanced hex bolts
+  const flange = new THREE.Mesh(geoms.flange, flangeMat)
   connGroup.add(flange)
-  const cornerBoltGeom = new THREE.CylinderGeometry(0.0045, 0.0045, 0.014, 6)
-  for (const [bx, bz] of [
-    [-0.02, -0.02],
-    [-0.02, 0.02],
-    [0.02, -0.02],
-    [0.02, 0.02],
-  ] as const) {
-    const bolt = new THREE.Mesh(cornerBoltGeom, flangeMat)
-    bolt.position.set(bx, 0.003, bz)
-    connGroup.add(bolt)
-  }
+
+  const boltsInst = createInstancedGeometryMesh(geoms.cornerBolt, flangeMat, [
+    { position: [-0.02, 0.003, -0.02] },
+    { position: [-0.02, 0.003, 0.02] },
+    { position: [0.02, 0.003, -0.02] },
+    { position: [0.02, 0.003, 0.02] },
+  ])
+  boltsInst.userData.skipPick = true
+  connGroup.add(boltsInst)
 
   // Keyed orange industrial interlock barrel + strain-relief boot
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.021, 0.036, 14), collarMat)
+  const barrel = new THREE.Mesh(geoms.barrel, collarMat)
   barrel.position.y = 0.022
   connGroup.add(barrel)
 
-  const lockRing = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.004, 8, 16), flangeMat)
+  const lockRing = new THREE.Mesh(geoms.lockRing, flangeMat)
   lockRing.rotation.x = Math.PI / 2
   lockRing.position.y = 0.026
   connGroup.add(lockRing)
 
-  const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.024, 12), bootMat)
+  const boot = new THREE.Mesh(geoms.boot, bootMat)
   boot.position.y = 0.048
   connGroup.add(boot)
 
@@ -102,12 +121,17 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
   addWireframeOverlay(invBaseTub, invBaseGeom, 0x94a3b8, 0.55, 20)
 
   const underFinGeom = new THREE.BoxGeometry(0.34, 0.022, 0.01)
+  const underFinTransforms: InstanceTransform[] = []
   for (let f = -7; f <= 7; f++) {
-    const fin = new THREE.Mesh(underFinGeom, invPalette.aluFinMat)
-    fin.position.set(0, -0.064, f * 0.024)
-    fin.userData.skipPick = true
-    inverterGroup.add(fin)
+    underFinTransforms.push({ position: [0, -0.064, f * 0.024] })
   }
+  const underFinsInst = createInstancedGeometryMesh(
+    underFinGeom,
+    invPalette.aluFinMat,
+    underFinTransforms,
+  )
+  underFinsInst.userData.skipPick = true
+  inverterGroup.add(underFinsInst)
 
   // Twin side coolant barb ports
   const barbGeom = new THREE.CylinderGeometry(0.013, 0.013, 0.048, 12)
@@ -194,12 +218,17 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
   invCoverGroup.add(invCoverWindow)
 
   const invTopFinGeom = new THREE.BoxGeometry(0.33, 0.014, 0.012)
+  const invTopFinTransforms: InstanceTransform[] = []
   for (let f = -5; f <= 5; f++) {
-    const fin = new THREE.Mesh(invTopFinGeom, invPalette.aluFinMat)
-    fin.position.set(0, 0.088, f * 0.03)
-    fin.userData.skipPick = true
-    invCoverGroup.add(fin)
+    invTopFinTransforms.push({ position: [0, 0.088, f * 0.03] })
   }
+  const invTopFinsInst = createInstancedGeometryMesh(
+    invTopFinGeom,
+    invPalette.aluFinMat,
+    invTopFinTransforms,
+  )
+  invTopFinsInst.userData.skipPick = true
+  invCoverGroup.add(invTopFinsInst)
 
   const invBoltPositions: Array<[number, number, number]> = []
   for (const bx of [-0.162, -0.055, 0.055, 0.162]) {
@@ -321,12 +350,17 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
   obcCover.position.set(0, 0.062, 0)
   obcCoverGroup.add(obcCover)
   const obcFinGeom = new THREE.BoxGeometry(0.28, 0.01, 0.012)
+  const obcFinTransforms: InstanceTransform[] = []
   for (let f = -3; f <= 3; f++) {
-    const fin = new THREE.Mesh(obcFinGeom, obcPalette.aluFinMat)
-    fin.position.set(0, 0.074, f * 0.032)
-    fin.userData.skipPick = true
-    obcCoverGroup.add(fin)
+    obcFinTransforms.push({ position: [0, 0.074, f * 0.032] })
   }
+  const obcFinsInst = createInstancedGeometryMesh(
+    obcFinGeom,
+    obcPalette.aluFinMat,
+    obcFinTransforms,
+  )
+  obcFinsInst.userData.skipPick = true
+  obcCoverGroup.add(obcFinsInst)
   obcGroup.add(obcCoverGroup)
 
   const obcBinding = createPartBinding(
@@ -390,12 +424,17 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
   addWireframeOverlay(dcdcGroup, dcdcGeom, 0x64748b, 0.6, 20)
 
   const dcdcFinGeom = new THREE.BoxGeometry(0.22, 0.012, 0.011)
+  const dcdcFinTransforms: InstanceTransform[] = []
   for (let f = -3; f <= 3; f++) {
-    const fin = new THREE.Mesh(dcdcFinGeom, dcdcFinMat)
-    fin.position.set(0, 0.048, f * 0.022)
-    fin.userData.skipPick = true
-    dcdcGroup.add(fin)
+    dcdcFinTransforms.push({ position: [0, 0.048, f * 0.022] })
   }
+  const dcdcFinsInst = createInstancedGeometryMesh(
+    dcdcFinGeom,
+    dcdcFinMat,
+    dcdcFinTransforms,
+  )
+  dcdcFinsInst.userData.skipPick = true
+  dcdcGroup.add(dcdcFinsInst)
 
   const stud12v = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.032, 12), dcdcPalette.copperBusMat)
   stud12v.position.set(0.075, 0.04, 0.075)
@@ -518,6 +557,7 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
   root.add(busbarGroup)
 
   const cablePalette = makePerPartMetals()
+  const sharedConnGeoms = createSharedHvConnectorGeoms()
   const energyFlowMaterials: THREE.ShaderMaterial[] = []
 
   const cableRoutes: Array<{ subName: string; radius: number; points: THREE.Vector3[] }> = [
@@ -618,6 +658,7 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
       cablePalette.hvOrangeMat,
       cablePalette.aluFinMat,
       cablePalette.connectorBootMat,
+      sharedConnGeoms,
     )
     addFlangedHvConnector(
       cableSub,
@@ -626,6 +667,7 @@ export function buildPowerElectronicsAssembly(root: THREE.Group): PowerElectroni
       cablePalette.hvOrangeMat,
       cablePalette.aluFinMat,
       cablePalette.connectorBootMat,
+      sharedConnGeoms,
     )
 
     const flowGeom = new THREE.TubeGeometry(curve, 36, route.radius * 1.38, 10, false)

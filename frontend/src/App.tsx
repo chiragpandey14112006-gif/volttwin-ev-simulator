@@ -6,6 +6,7 @@ import { CenterViewport } from './components/CenterViewport'
 import { CollapsibleSideDrawer } from './components/CollapsibleSideDrawer'
 import { LabMissionsModal } from './components/LabMissionsModal'
 import { useAutoDemo } from './hooks/useAutoDemo'
+import { useShowcaseReel } from './hooks/useShowcaseReel'
 import {
   ChargingLeftControlPanel,
   ChargingRightTelemetryPanel,
@@ -1199,6 +1200,45 @@ export function App() {
     setCharging: commands.setCharging,
   })
 
+  const showcase = useShowcaseReel({
+    viewportRef,
+    setActiveTab,
+    setPlaying,
+    setMode,
+    setSpeedMult: handleSpeedMultChange,
+    setRoute: handleRouteChange,
+    setRegen: handleRegenChange,
+    setExplodedFactor,
+    setDisplayMode: handleDisplayModeChange,
+    setThermalOverlayEnabled,
+    setRoadMotionEnabled,
+    setBenchPartId,
+    setBenchInternalExplodePct,
+    setIsolatedPartId,
+    play: commands.play,
+    setDriveInput: commands.setDriveInput,
+    applyEnvPreset: commands.applyEnvPreset,
+    toggleFault: commands.toggleFault,
+    repairAllParts: commands.repairAllParts,
+    setCharging: commands.setCharging,
+  })
+
+  const handleToggleShowcase = useCallback(() => {
+    if (autoDemo.active) {
+      autoDemo.stopAutoDemo()
+    }
+    setAssistantOpen(false)
+    setMissionsModalOpen(false)
+    showcase.toggleShowcaseReel()
+  }, [autoDemo, showcase])
+
+  const handleToggleAutoDemo = useCallback(() => {
+    if (showcase.active) {
+      showcase.stopShowcaseReel()
+    }
+    autoDemo.toggleAutoDemo()
+  }, [autoDemo, showcase])
+
   const liveParts: readonly DesignPartTelemetry[] =
     latestFrame?.all_parts && latestFrame.all_parts.length > 0
       ? latestFrame.all_parts
@@ -1219,6 +1259,7 @@ export function App() {
   return (
     <HintsProvider>
       <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--cae-bg-chassis)] text-[var(--cae-text-primary)]">
+        {!showcase.active && (
         <div className="shrink-0">
           <TopCommandBar
             activeTab={activeTab}
@@ -1235,6 +1276,7 @@ export function App() {
             csvRecordedCount={csvState.recordedCount}
             csvReplaying={csvState.replaying}
             autoDemoActive={autoDemo.active}
+            showcaseActive={showcase.active}
             assistantOpen={assistantOpen}
             onSelectTab={handleSelectTab}
             onTogglePlay={handleTogglePlay}
@@ -1245,7 +1287,8 @@ export function App() {
             onStartCsvRec={commands.startCsvRecording}
             onSaveCsv={commands.stopAndDownloadCsv}
             onUploadCsvFile={handleUploadCsvReplay}
-            onToggleAutoDemo={autoDemo.toggleAutoDemo}
+            onToggleAutoDemo={handleToggleAutoDemo}
+            onToggleShowcase={handleToggleShowcase}
             onToggleAssistant={() => setAssistantOpen((prev) => !prev)}
           />
           <ActiveSessionStrip
@@ -1260,9 +1303,10 @@ export function App() {
             onNavigateTab={handleSelectTab}
           />
         </div>
+        )}
 
         <main className="flex-1 min-h-0 flex w-full overflow-hidden">
-          {benchPartId === null && (
+          {!showcase.active && benchPartId === null && (
             <CollapsibleSideDrawer
               side="left"
               open={leftDrawerOpen}
@@ -1449,7 +1493,7 @@ export function App() {
           )}
 
           <CenterViewport
-            hidden={benchPartId === null && (activeTab === 'economics' || activeTab === 'compare')}
+            hidden={!showcase.active && benchPartId === null && (activeTab === 'economics' || activeTab === 'compare')}
             viewportRef={viewportRef}
             frame={latestFrame}
             mode={mode}
@@ -1474,8 +1518,23 @@ export function App() {
             onClosePartBench={handleClosePartBench}
             onBenchSceneInfoChange={setBenchSceneInfo}
             onOpenInFaultLab={handleOpenInFaultLab}
+            showcaseActive={showcase.active}
+            onExitShowcase={showcase.stopShowcaseReel}
             kioskCaption={
-              autoDemo.active ? (
+              showcase.active ? (
+                <AutoDemoCaptionBar
+                  step={showcase.chapter}
+                  progressPct={showcase.progressPct}
+                  exitHint="ESC OR EXIT REEL"
+                  telemetryBadge={
+                    latestFrame
+                      ? `${latestFrame.speed_kmh.toFixed(0)} KM/H · ${(
+                          latestFrame.motor_power_kw - latestFrame.regen_power_kw
+                        ).toFixed(0)} kW · ${latestFrame.soc_pct.toFixed(0)}% SOC`
+                      : undefined
+                  }
+                />
+              ) : autoDemo.active ? (
                 <AutoDemoCaptionBar
                   step={autoDemo.currentStep}
                   progressPct={autoDemo.progressPct}
@@ -1512,7 +1571,7 @@ export function App() {
             }
           />
 
-          {(benchPartId !== null || (activeTab !== 'economics' && activeTab !== 'compare')) && (
+          {!showcase.active && (benchPartId !== null || (activeTab !== 'economics' && activeTab !== 'compare')) && (
             <CollapsibleSideDrawer
               side="right"
               open={rightDrawerOpen}

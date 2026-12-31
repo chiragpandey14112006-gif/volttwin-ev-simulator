@@ -30,6 +30,12 @@ import {
   type OpeningSequenceEvaluation,
 } from './openingSequence'
 import {
+  type ShowcaseCueId,
+  ShowcaseReelController,
+  type ShowcaseReelEvaluation,
+  type ShowcaseReelUIState,
+} from './showcaseReel'
+import {
   applyProportionTransformToRig,
   ARCHETYPE_DEFAULT_ARCHITECTURES,
   ARCHETYPE_DEFAULT_PROPORTIONS,
@@ -95,6 +101,9 @@ export interface OpeningSequenceUIState {
 }
 
 export type OpeningSequenceCallback = (state: OpeningSequenceUIState) => void
+export type ShowcaseStateCallback = (state: ShowcaseReelUIState) => void
+export type ShowcaseCueCallback = (cue: ShowcaseCueId) => void
+export type { ShowcaseCueId, ShowcaseReelUIState }
 export type BenchChangeCallback = (info: PartBenchSceneInfo | null) => void
 export type BenchOpenRequestCallback = (partId: DesignPartId) => void
 export type OpeningCalloutMoveCallback = (coords: {
@@ -503,6 +512,12 @@ export class ViewportEngine {
   private lastSeqEmitKey = ''
   private lastSeqCalloutMoveKey = ''
 
+  private showcaseReel = new ShowcaseReelController()
+  private showcaseStateCallbacks = new Set<ShowcaseStateCallback>()
+  private showcaseCueCallbacks = new Set<ShowcaseCueCallback>()
+  private lastShowcaseEmitKey = ''
+  private showcaseHadSectionCut = false
+
   private selectedModuleId: number | null = null
   private selectedPartId: DesignPartId | null = 'battery_pack'
   private calloutPinnedPartId: DesignPartId | null = null
@@ -583,6 +598,24 @@ export class ViewportEngine {
   private readonly onDblClickBound = (e: MouseEvent) => this.handleDblClick(e)
   private readonly onContextMenuBound = (e: MouseEvent) => this.handleContextMenu(e)
   private readonly onVisibilityChangeBound = () => this.handleVisibilityChange()
+  private readonly onContextLostBound = (e: Event) => {
+    e.preventDefault()
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId)
+      this.rafId = null
+    }
+  }
+  private readonly onContextRestoredBound = () => {
+    if (!this.renderer) return
+    this.studioEnvTarget?.dispose()
+    this.studioEnvTarget = createStudioSoftboxEnvironment(this.renderer)
+    this.scene.environment = this.studioEnvTarget.texture
+    this.visualsDirty = true
+    if (!this.isPageHidden && this.rafId === null) {
+      this.lastFrameMs = performance.now()
+      this.rafId = requestAnimationFrame(this.tickBound)
+    }
+  }
   private readonly tickBound = (nowMs: number) => this.handleAnimationFrame(nowMs)
 
   constructor() {
@@ -1058,7 +1091,11 @@ export class ViewportEngine {
     renderer.domElement.addEventListener('pointerleave', this.onPointerLeaveBound)
     renderer.domElement.addEventListener('dblclick', this.onDblClickBound)
     renderer.domElement.addEventListener('contextmenu', this.onContextMenuBound)
+    renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound)
+    renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound)
     document.addEventListener('visibilitychange', this.onVisibilityChangeBound)
+
+    renderer.compile(this.scene, this.activeCamera)
 
     this.resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0]
@@ -1087,7 +1124,7 @@ export class ViewportEngine {
       return
     }
     this.rafId = requestAnimationFrame(this.tickBound)
-    const dt = Math.min(Math.max((nowMs - this.lastFrameMs) / 1000, 0.001), 0.1)
+    const dt = Math.min(Math.max((nowMs - this.lastFrameMs) / 1000, 0.001), 0.05)
     this.lastFrameMs = nowMs
     this.renderFrame(dt)
   }
@@ -1485,7 +1522,9 @@ export class ViewportEngine {
 
   private applyShellOpacity(opacityOverride?: number): void {
     const factor = this.isolatedPartId !== null ? 0.14 : 1.0
-    const effectiveXRay = opacityOverride ?? this.xRayOpacity
+    const effectiveXRay =
+      opacityOverride ??
+      (this.showcaseReel.isActive() ? this.showcaseReel.getCurrentShellOpacity() : this.xRayOpacity)
     const solidStudioShell = effectiveXRay >= 0.92 && factor === 1.0
     for (const shellGroup of this.rig.shellGroups) {
       shellGroup.visible = this.shellVisible
@@ -1576,7 +1615,93 @@ export class ViewportEngine {
   }
 
   replayOpeningSequence(): void {
+    if (this.showcaseReel.isActive()) return
     this.startOpeningSequenceInternal(true)
+  }
+
+  isShowcaseMode(): boolean {
+    return this.showcaseReel.isActive()
+  }
+
+  onShowcaseStateChange(cb: ShowcaseStateCallback): () => void {
+    this.showcaseStateCallbacks.add(cb)
+    return () => {
+      this.showcaseStateCallbacks.delete(cb)
+    }
+  }
+
+  onShowcaseCue(cb: ShowcaseCueCallback): () => void {
+    this.showcaseCueCallbacks.add(cb)
+    return () => {
+      this.showcaseCueCallbacks.delete(cb)
+    }
+  }
+
+  setShowcaseMode(enabled: boolean): void {
+    if (enabled === this.showcaseReel.isActive()) return
+    if (enabled) {
+      if (this.openingSequence.isActive()) {
+        this.cancelOpeningSequence(false)
+      }
+      if (this.projectionMode !== 'perspective') {
+        this.setProjectionMode('perspective')
+      }
+      this.cameraLerpActive = false
+      this.autoOrbitEnabled = false
+      this.isolatedPartId = null
+      this.hoveredPartId = null
+      this.hoveredModuleId = null
+      this.hoveredAnchor = null
+      this.calloutPinnedPartId = null
+      this.pinnedAnchor = null
+      this.contextAnchor = null
+      this.calloutHoverLocked = false
+      this.showcaseHadSectionCut = false
+      this.lastShowcaseEmitKey = ''
+      if (this.lastCalloutEmitKey !== 'null') {
+        this.lastCalloutEmitKey = 'null'
+        for (const cb of this.calloutCallbacks) cb(null)
+      }
+      const cues = this.showcaseReel.start()
+      const initEval = this.showcaseReel.advance(0.0).evalRes
+      this.emitShowcaseState(initEval, true)
+      for (const cue of cues) {
+        for (const cb of this.showcaseCueCallbacks) cb(cue)
+      }
+    } else {
+      this.showcaseReel.stop()
+      this.showcaseHadSectionCut = false
+      if (this.benchPartId !== null) {
+        this.setPartBench(null)
+      }
+      this.bench.setInternalExplodeFactor(0.0)
+      this.targetExplodeFactor = 0.0
+      this.displayedExplodeFactor = 0.0
+      this.xRayOpacity = 0.18
+      this.setSectionCut({ enabled: false, position: 0.5, flipped: false })
+      this.applyShellOpacity()
+      this.setCameraView('iso')
+      this.visualsDirty = true
+      this.refreshPartVisuals()
+      const stopEval = this.showcaseReel.advance(0.0).evalRes
+      this.emitShowcaseState(stopEval, true)
+    }
+  }
+
+  private emitShowcaseState(evalRes: ShowcaseReelEvaluation, force = false): void {
+    if (this.showcaseStateCallbacks.size === 0) return
+    const pBucket = Math.round(evalRes.chapterProgressPct * 0.5)
+    const emitKey = `${evalRes.active}:${evalRes.chapter.stepIndex}:${pBucket}`
+    if (!force && emitKey === this.lastShowcaseEmitKey) return
+    this.lastShowcaseEmitKey = emitKey
+    const state: ShowcaseReelUIState = {
+      active: evalRes.active,
+      chapter: evalRes.chapter,
+      progressPct: evalRes.chapterProgressPct,
+    }
+    for (const cb of this.showcaseStateCallbacks) {
+      cb(state)
+    }
   }
 
   private startOpeningSequenceInternal(resetUserSelection: boolean): void {
@@ -3400,7 +3525,42 @@ export class ViewportEngine {
     if (this.benchPartId !== null) {
       this.rainLines.visible = false
       this.windLines.visible = false
-      if (this.cameraLerpActive) {
+      const showcaseRes = this.showcaseReel.isActive() ? this.showcaseReel.advance(dt) : null
+      if (showcaseRes) {
+        for (const cue of showcaseRes.triggeredCues) {
+          for (const cb of this.showcaseCueCallbacks) cb(cue)
+        }
+        const scEval = showcaseRes.evalRes
+        if (scEval.active) {
+          this.cameraLerpActive = false
+          this.autoOrbitEnabled = false
+          if (scEval.sectionCut.enabled || this.showcaseHadSectionCut) {
+            this.sectionCutState = { ...scEval.sectionCut }
+            this.showcaseHadSectionCut = scEval.sectionCut.enabled
+          }
+          if (scEval.isBenchBeat) {
+            this.bench.setInternalExplodeFactor(scEval.internalExplodeFactor)
+            const aspect = this.width / Math.max(1, this.height)
+            const pose = this.bench.getFramingPose('iso', aspect, this.perspectiveCamera.fov)
+            const baseDist = pose.position.distanceTo(pose.target)
+            const dist = Math.max(baseDist * scEval.benchDistanceScale, 0.25)
+            const horizDist = dist * Math.cos(scEval.benchElevation)
+            const prevDamp = this.controls.enableDamping
+            this.controls.enableDamping = false
+            this.activeCamera.position.set(
+              pose.target.x + Math.cos(scEval.benchAzimuthRad) * horizDist,
+              pose.target.y + Math.sin(scEval.benchElevation) * dist,
+              pose.target.z + Math.sin(scEval.benchAzimuthRad) * horizDist,
+            )
+            this.controls.target.copy(pose.target)
+            this.controls.update()
+            this.controls.enableDamping = prevDamp
+          }
+          this.emitShowcaseState(scEval)
+        }
+      }
+
+      if (this.cameraLerpActive && !showcaseRes?.evalRes.active) {
         const camAlpha = 1.0 - Math.exp(-9.5 * dt)
         this.activeCamera.position.lerp(this.cameraTargetPos, camAlpha)
         this.controls.target.lerp(this.controlsTargetGoal, camAlpha)
@@ -3428,9 +3588,13 @@ export class ViewportEngine {
         }
       }
 
+    if (showcaseRes?.evalRes.active) {
+      this.controls.autoRotate = false
+    } else {
       this.controls.autoRotateSpeed = 0.9
       this.controls.autoRotate = this.autoOrbitEnabled && !this.cameraLerpActive
       this.controls.update()
+    }
       this.bench.update(this.activeCamera, this.controls.target, {
         dt,
         simTimeS: this.simClockS,
@@ -3546,6 +3710,23 @@ export class ViewportEngine {
 
     const morphed = this.stepProportionsMorph(dt)
 
+    const showcaseTick = this.showcaseReel.isActive() ? this.showcaseReel.advance(dt) : null
+    if (showcaseTick) {
+      for (const cue of showcaseTick.triggeredCues) {
+        for (const cb of this.showcaseCueCallbacks) cb(cue)
+      }
+      if (showcaseTick.evalRes.active) {
+        const scEval = showcaseTick.evalRes
+        this.cameraLerpActive = false
+        this.autoOrbitEnabled = false
+        this.targetExplodeFactor = scEval.explodeFactor
+        if (scEval.sectionCut.enabled || this.showcaseHadSectionCut) {
+          this.sectionCutState = { ...scEval.sectionCut }
+          this.showcaseHadSectionCut = scEval.sectionCut.enabled
+        }
+      }
+    }
+
     const seqWasActive = this.openingSequence.isActive()
     const seqEval = seqWasActive ? this.openingSequence.advance(dt, this.xRayOpacity) : null
 
@@ -3618,6 +3799,10 @@ export class ViewportEngine {
         this.controls.update()
         this.controls.enableDamping = prevDamp
         this.emitSequenceState(seqEval, true)
+      }
+
+      if (showcaseTick?.evalRes.active) {
+        this.applyShellOpacity(showcaseTick.evalRes.shellOpacity)
       }
 
       const insertingPart =
@@ -3817,7 +4002,24 @@ export class ViewportEngine {
 
     this.updateEnvironmentEffects(dt)
 
-    if (!seqEval?.active) {
+    if (showcaseTick?.evalRes.active) {
+      const scEval = showcaseTick.evalRes
+      const aspect = this.width / Math.max(1, this.height)
+      const portraitScale =
+        aspect < 1.15 ? Math.min(1.15 / Math.max(aspect, 0.52), 1.48) : 1.0
+      const rad = scEval.vehicleRadius * portraitScale
+      const prevDamp = this.controls.enableDamping
+      this.controls.enableDamping = false
+      this.activeCamera.position.set(
+        Math.cos(scEval.vehicleAzimuthRad) * rad,
+        scEval.vehicleHeightY * (aspect < 1.0 ? 1.1 : 1.0),
+        Math.sin(scEval.vehicleAzimuthRad) * rad,
+      )
+      this.controls.target.copy(scEval.vehicleTarget)
+      this.controls.update()
+      this.controls.enableDamping = prevDamp
+      this.emitShowcaseState(scEval)
+    } else if (!seqEval?.active) {
       if (this.cameraLerpActive) {
         const camAlpha = 1.0 - Math.exp(-8.5 * dt)
         this.activeCamera.position.lerp(this.cameraTargetPos, camAlpha)
@@ -3899,9 +4101,12 @@ export class ViewportEngine {
       dom.removeEventListener('pointerleave', this.onPointerLeaveBound)
       dom.removeEventListener('dblclick', this.onDblClickBound)
       dom.removeEventListener('contextmenu', this.onContextMenuBound)
+      dom.removeEventListener('webglcontextlost', this.onContextLostBound)
+      dom.removeEventListener('webglcontextrestored', this.onContextRestoredBound)
       dom.remove()
     }
 
+    this.showcaseReel.stop()
     this.bench.dispose()
     this.controls?.dispose()
     this.controls = null
@@ -3959,5 +4164,7 @@ export class ViewportEngine {
     this.benchOpenRequestCallbacks.clear()
     this.contextMenuCallbacks.clear()
     this.sectionCoordCallbacks.clear()
+    this.showcaseStateCallbacks.clear()
+    this.showcaseCueCallbacks.clear()
   }
 }

@@ -1434,6 +1434,11 @@ export class PartInspectionBench {
     this.group.visible = false
 
     this.turntableGroup.clear()
+    this.partHolderGroup.traverse((obj) => {
+      if (obj instanceof THREE.InstancedMesh) {
+        obj.dispose()
+      }
+    })
     this.partHolderGroup.clear()
     this.partHolderGroup.position.set(0, 0, 0)
     this.cadOverlayGroup.clear()

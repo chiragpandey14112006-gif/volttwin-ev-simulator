@@ -183,6 +183,8 @@ interface CenterViewportProps {
   onClosePartBench?: () => void
   onBenchSceneInfoChange?: (info: PartBenchSceneInfo | null) => void
   onOpenInFaultLab?: (partId: DesignPartId) => void
+  showcaseActive?: boolean
+  onExitShowcase?: () => void
   designOverlay?: React.ReactNode
   kioskCaption?: React.ReactNode
   hidden?: boolean
@@ -457,6 +459,8 @@ export function CenterViewport({
   onClosePartBench,
   onBenchSceneInfoChange,
   onOpenInFaultLab,
+  showcaseActive = false,
+  onExitShowcase,
   designOverlay,
   kioskCaption,
   hidden = false,
@@ -549,8 +553,9 @@ export function CenterViewport({
   }, [benchPartId, onClosePartBench])
 
   useEffect(() => {
+    if (showcaseActive) return
     viewportRef.current?.setPartBench(benchPartId)
-  }, [benchPartId, viewportRef])
+  }, [benchPartId, showcaseActive, viewportRef])
 
   const handleBenchSceneInfo = useCallback(
     (info: PartBenchSceneInfo | null) => {
@@ -567,29 +572,45 @@ export function CenterViewport({
   }, [onDriveInput])
 
   useEffect(() => {
+    if (showcaseActive) return
     viewportRef.current?.setExplodedFactor(explodedFactor)
-  }, [explodedFactor, viewportRef])
+  }, [explodedFactor, showcaseActive, viewportRef])
 
   useEffect(() => {
+    if (showcaseActive) return
     viewportRef.current?.setDisplayMode(displayMode)
-  }, [displayMode, viewportRef])
+  }, [displayMode, showcaseActive, viewportRef])
 
   useEffect(() => {
+    if (showcaseActive) return
     viewportRef.current?.setThermalOverlay(thermalOverlayEnabled)
-  }, [thermalOverlayEnabled, viewportRef])
+  }, [thermalOverlayEnabled, showcaseActive, viewportRef])
 
   useEffect(() => {
+    if (showcaseActive) return
     viewportRef.current?.setInternalExplodeFactor(benchInternalExplodePct / 100)
-  }, [benchInternalExplodePct, viewportRef])
+  }, [benchInternalExplodePct, showcaseActive, viewportRef])
 
   useEffect(() => {
+    if (showcaseActive) return
     viewportRef.current?.setSectionCut({
       enabled: sectionCutEnabled,
       axis: sectionAxis,
       position: sectionPos,
       flipped: sectionFlipped,
     })
-  }, [sectionCutEnabled, sectionAxis, sectionPos, sectionFlipped, viewportRef])
+  }, [sectionCutEnabled, sectionAxis, sectionPos, sectionFlipped, showcaseActive, viewportRef])
+
+  useEffect(() => {
+    const vp = viewportRef.current
+    if (!vp) return
+    return vp.onShowcaseStateChange((st) => {
+      if (st.active) {
+        setSectionCutEnabled(false)
+        setContextMenu(null)
+      }
+    })
+  }, [viewportRef])
 
   useEffect(() => {
     viewportRef.current?.setRoadMotion(roadMotionEnabled)
@@ -843,6 +864,24 @@ export function CenterViewport({
         seqCalloutElRef={seqCalloutElRef}
       />
 
+      {showcaseActive ? (
+        <div className="absolute top-3 left-3 z-20 flex items-center gap-2 border border-[var(--cae-accent-amber)] bg-[var(--cae-bg-surface)] px-2.5 py-1">
+          <span className="h-1.5 w-1.5 bg-[var(--cae-accent-amber)] shrink-0" />
+          <span className="cae-status text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--cae-accent-amber)]">
+            VoltTwin // SHOWCASE REEL
+          </span>
+          {onExitShowcase && (
+            <button
+              type="button"
+              data-showcase-reel-toggle="true"
+              onClick={onExitShowcase}
+              className="ml-1 border border-[var(--cae-border-strong)] bg-[var(--cae-bg-chassis)] px-2 py-0.5 cae-status text-[9.5px] uppercase tracking-wider text-[var(--cae-text-primary)] hover:border-[var(--cae-accent-cyan)] hover:text-[var(--cae-accent-cyan)]"
+            >
+              Exit Reel · ESC
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-156px)] flex flex-col gap-1.5 items-start">
         <div className="max-w-full border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-1.5 py-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <div className="flex items-center gap-0.5 shrink-0">
@@ -1225,6 +1264,7 @@ export function CenterViewport({
           </div>
         )}
       </div>
+      )}
 
       <div className="pointer-events-none absolute top-3 right-3 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-1 flex items-baseline gap-2.5">
         <div className="flex items-baseline gap-1">
@@ -1242,9 +1282,19 @@ export function CenterViewport({
             {(frame?.grade_pct ?? 0).toFixed(1)}%
           </span>
         </div>
+        {showcaseActive && frame && (
+          <>
+            <span className="text-[var(--cae-border-strong)]">|</span>
+            <div className="flex items-baseline gap-1">
+              <span className="text-xs font-semibold cae-telemetry text-[var(--cae-accent-amber)]">
+                {Math.max(...frame.modules.map((m) => m.temp_c)).toFixed(1)}°C
+              </span>
+            </div>
+          </>
+        )}
       </div>
 
-      {seqState?.active && seqState.stage !== null && (
+      {!showcaseActive && seqState?.active && seqState.stage !== null && (
         <div
           ref={seqCalloutElRef}
           className="pointer-events-none absolute top-0 left-0 z-10 border border-[var(--cae-accent-cyan)] border-l-2 bg-[var(--cae-bg-surface)] px-2.5 py-1.5 flex flex-col gap-0.5 transition-opacity duration-75"
@@ -1274,7 +1324,7 @@ export function CenterViewport({
         </div>
       )}
 
-      {calloutMeta !== null && !seqState?.active && benchPartId === null && (
+      {!showcaseActive && calloutMeta !== null && !seqState?.active && benchPartId === null && (
         <>
           <svg
             ref={(el) => {
@@ -1429,7 +1479,7 @@ export function CenterViewport({
         </>
       )}
 
-      {!hidden && contextMenu !== null && (
+      {!showcaseActive && !hidden && contextMenu !== null && (
         <div
           ref={contextMenuRef}
           onContextMenu={(e) => e.preventDefault()}
@@ -1571,7 +1621,7 @@ export function CenterViewport({
         </div>
       )}
 
-      {selectedModule !== undefined && mode !== 'manual' && benchPartId === null && (
+      {!showcaseActive && selectedModule !== undefined && mode !== 'manual' && benchPartId === null && (
         <div
           className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 w-56 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] p-3 flex flex-col gap-2`}
         >
@@ -1617,7 +1667,7 @@ export function CenterViewport({
         </div>
       )}
 
-      {mode === 'manual' && benchPartId === null && (
+      {!showcaseActive && mode === 'manual' && benchPartId === null && (
         <div
           className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-2 flex flex-col gap-1.5 max-w-[calc(100%-24px)]`}
         >
@@ -1663,7 +1713,7 @@ export function CenterViewport({
         </div>
       )}
 
-      {benchPartId === null && designOverlay}
+      {!showcaseActive && benchPartId === null && designOverlay}
 
       {kioskCaption !== undefined && (
         <div className="pointer-events-none absolute bottom-3 left-3 right-[108px] z-20 flex justify-center">

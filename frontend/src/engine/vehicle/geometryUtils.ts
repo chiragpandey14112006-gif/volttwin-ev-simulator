@@ -133,6 +133,41 @@ export function tagSubAssembly(
   })
 }
 
+export interface InstanceTransform {
+  position: readonly [number, number, number]
+  rotation?: readonly [number, number, number]
+  scale?: readonly [number, number, number]
+}
+
+export function createInstancedGeometryMesh(
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  transforms: ReadonlyArray<InstanceTransform>,
+): THREE.InstancedMesh {
+  const inst = new THREE.InstancedMesh(geometry, material, transforms.length)
+  const dummy = new THREE.Object3D()
+  for (let i = 0; i < transforms.length; i++) {
+    const t = transforms[i]
+    dummy.position.set(t.position[0], t.position[1], t.position[2])
+    if (t.rotation) {
+      dummy.rotation.set(t.rotation[0], t.rotation[1], t.rotation[2])
+    } else {
+      dummy.rotation.set(0, 0, 0)
+    }
+    if (t.scale) {
+      dummy.scale.set(t.scale[0], t.scale[1], t.scale[2])
+    } else {
+      dummy.scale.set(1, 1, 1)
+    }
+    dummy.updateMatrix()
+    inst.setMatrixAt(i, dummy.matrix)
+  }
+  inst.instanceMatrix.needsUpdate = true
+  inst.computeBoundingBox()
+  inst.computeBoundingSphere()
+  return inst
+}
+
 export function createInstancedHexFasteners(
   positions: ReadonlyArray<readonly [number, number, number]>,
   material: THREE.Material,
@@ -150,6 +185,7 @@ export function createInstancedHexFasteners(
     inst.setMatrixAt(idx, dummy.matrix)
   })
   inst.instanceMatrix.needsUpdate = true
+  inst.computeBoundingBox()
   inst.computeBoundingSphere()
   return inst
 }

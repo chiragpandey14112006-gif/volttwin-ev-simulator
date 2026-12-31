@@ -12,9 +12,16 @@ export interface AutoDemoStepMeta {
 interface AutoDemoCaptionBarProps {
   step: AutoDemoStepMeta
   progressPct: number
+  exitHint?: string
+  telemetryBadge?: string
 }
 
-export function AutoDemoCaptionBar({ step, progressPct }: AutoDemoCaptionBarProps) {
+export function AutoDemoCaptionBar({
+  step,
+  progressPct,
+  exitHint = 'CLICK OR PRESS ANY KEY TO EXIT',
+  telemetryBadge,
+}: AutoDemoCaptionBarProps) {
   const clampedPct = Math.min(Math.max(progressPct, 0), 100)
 
   return (
@@ -36,11 +43,16 @@ export function AutoDemoCaptionBar({ step, progressPct }: AutoDemoCaptionBarProp
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {telemetryBadge && (
+            <span className="border border-[#E59A2B]/60 bg-[#171C24] px-1.5 py-px text-[9px] font-mono uppercase text-[#E59A2B] tabular-nums">
+              {telemetryBadge}
+            </span>
+          )}
           <span className="border border-[#222933] bg-[#171C24] px-1.5 py-px text-[9px] font-mono uppercase text-[#8B949E]">
             {step.phaseTag}
           </span>
           <span className="text-[9px] font-mono uppercase tracking-wider text-[#8B949E]">
-            CLICK OR PRESS ANY KEY TO EXIT
+            {exitHint}
           </span>
         </div>
       </div>

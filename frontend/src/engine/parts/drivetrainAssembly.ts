@@ -2,11 +2,13 @@ import * as THREE from 'three'
 import {
   addWireframeOverlay,
   appendSubLocalExplode,
+  createInstancedGeometryMesh,
   createInstancedHexFasteners,
   createPartBinding,
   createPleatedBootGeometry,
   registerPartGroup,
   tagSubAssembly,
+  type InstanceTransform,
 } from '../vehicle/geometryUtils'
 import { makeGlazingPartMat, makePartMat } from '../vehicle/materials'
 import {
@@ -171,15 +173,16 @@ function buildSingleAxleEdu(params: {
   addWireframeOverlay(frontBell, endBellGeom, 0x94a3b8, 0.48, 22)
   eduGroup.add(frontBellSub)
 
-  // External circumferential aluminum cooling ribs
+  // External circumferential aluminum cooling ribs (instanced)
   const ribGeom = new THREE.CylinderGeometry(0.16, 0.16, 0.012, 26)
   ribGeom.rotateX(Math.PI / 2)
+  const ribTransforms: InstanceTransform[] = []
   for (let i = -3; i <= 3; i++) {
-    const rib = new THREE.Mesh(ribGeom, motorHousingMat)
-    rib.position.set(mCenterX, mCenterY, i * 0.035)
-    rib.userData.skipPick = true
-    housingSubGroup.add(rib)
+    ribTransforms.push({ position: [mCenterX, mCenterY, i * 0.035] })
   }
+  const ribsInst = createInstancedGeometryMesh(ribGeom, motorHousingMat, ribTransforms)
+  ribsInst.userData.skipPick = true
+  housingSubGroup.add(ribsInst)
 
   // Removable top split inspection cover shell exposing internal hairpin windings
   const motorTopShellSub = new THREE.Group()
@@ -250,13 +253,17 @@ function buildSingleAxleEdu(params: {
 
   // Embedded V-pole magnet indicator strips so high-speed spin is visually unmistakable
   const magStripGeom = new THREE.BoxGeometry(0.012, 0.012, 0.214)
+  const magTransforms: InstanceTransform[] = []
   for (let p = 0; p < 6; p++) {
     const theta = (p / 6) * Math.PI * 2
-    const mag = new THREE.Mesh(magStripGeom, magnetPoleMat)
-    mag.position.set(Math.cos(theta) * 0.073, Math.sin(theta) * 0.073, 0)
-    mag.rotation.z = theta
-    rotorSpinGroup.add(mag)
+    magTransforms.push({
+      position: [Math.cos(theta) * 0.073, Math.sin(theta) * 0.073, 0],
+      rotation: [0, 0, theta],
+    })
   }
+  const magsInst = createInstancedGeometryMesh(magStripGeom, magnetPoleMat, magTransforms)
+  magsInst.userData.skipPick = true
+  rotorSpinGroup.add(magsInst)
 
   const rotorShaftGeom = new THREE.CylinderGeometry(0.022, 0.022, 0.44, 14)
   rotorShaftGeom.rotateX(Math.PI / 2)
@@ -390,12 +397,13 @@ function buildSingleAxleEdu(params: {
   addWireframeOverlay(gbDrum, gbDrumGeom, 0x94a3b8, 0.58, 20)
 
   const gbRibGeom = new THREE.BoxGeometry(0.24, 0.012, 0.135)
+  const gbRibTransforms: InstanceTransform[] = []
   for (let r = -2; r <= 2; r++) {
-    const rib = new THREE.Mesh(gbRibGeom, gbCaseMat)
-    rib.position.set(mCenterX * 0.5, 0.015 + r * 0.044, -0.225)
-    rib.userData.skipPick = true
-    gbShellSubGroup.add(rib)
+    gbRibTransforms.push({ position: [mCenterX * 0.5, 0.015 + r * 0.044, -0.225] })
   }
+  const gbRibsInst = createInstancedGeometryMesh(gbRibGeom, gbCaseMat, gbRibTransforms)
+  gbRibsInst.userData.skipPick = true
+  gbShellSubGroup.add(gbRibsInst)
   const gbBoltPts: Array<[number, number, number]> = []
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2
@@ -463,13 +471,19 @@ function buildSingleAxleEdu(params: {
     sideShaftRotor.add(shaftBar)
 
     // Machined spline collar & balance rib so high-speed CV axle spin is visibly crisp
-    for (const sAng of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
-      const tab = new THREE.Mesh(shaftSplineTabGeom, gbGearSteelMat)
-      tab.position.set(Math.cos(sAng) * 0.012, Math.sin(sAng) * 0.012, side * 0.31)
-      tab.rotation.z = sAng
-      tab.userData.skipPick = true
-      sideShaftRotor.add(tab)
-    }
+    const splineTabTransforms: InstanceTransform[] = [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3].map(
+      (sAng) => ({
+        position: [Math.cos(sAng) * 0.012, Math.sin(sAng) * 0.012, side * 0.31],
+        rotation: [0, 0, sAng],
+      }),
+    )
+    const splineTabsInst = createInstancedGeometryMesh(
+      shaftSplineTabGeom,
+      gbGearSteelMat,
+      splineTabTransforms,
+    )
+    splineTabsInst.userData.skipPick = true
+    sideShaftRotor.add(splineTabsInst)
 
     const innerBoot = new THREE.Mesh(bootGeom, gbBootRubberMat)
     innerBoot.position.z = side * 0.1

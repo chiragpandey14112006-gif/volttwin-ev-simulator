@@ -270,7 +270,14 @@ export function swapRigShellArchetype(
   const mats = new Set<THREE.Material>()
   for (const grp of rig.shellGroups) {
     grp.traverse((obj) => {
-      if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+      if (obj instanceof THREE.InstancedMesh) {
+        obj.dispose()
+      }
+      if (
+        obj instanceof THREE.Mesh ||
+        obj instanceof THREE.LineSegments ||
+        obj instanceof THREE.Line
+      ) {
         geoms.add(obj.geometry)
         if (Array.isArray(obj.material)) {
           for (const m of obj.material) mats.add(m)

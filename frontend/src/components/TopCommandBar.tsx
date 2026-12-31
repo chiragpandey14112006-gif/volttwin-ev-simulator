@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import {
+  Clapperboard,
   Download,
   HelpCircle,
   MessageSquare,
@@ -35,6 +36,7 @@ interface WorkbenchHeaderProps {
   csvRecordedCount?: number
   csvReplaying?: boolean
   autoDemoActive?: boolean
+  showcaseActive?: boolean
   assistantOpen?: boolean
   onSelectTab: (tab: WorkbenchTab) => void
   onTogglePlay: () => void
@@ -46,6 +48,7 @@ interface WorkbenchHeaderProps {
   onSaveCsv?: () => void
   onUploadCsvFile?: (filename: string, csvText: string) => void
   onToggleAutoDemo?: () => void
+  onToggleShowcase?: () => void
   onToggleAssistant?: () => void
 }
 
@@ -96,6 +99,7 @@ export function TopCommandBar({
   csvRecordedCount = 0,
   csvReplaying = false,
   autoDemoActive = false,
+  showcaseActive = false,
   assistantOpen = false,
   onSelectTab,
   onTogglePlay,
@@ -107,6 +111,7 @@ export function TopCommandBar({
   onSaveCsv,
   onUploadCsvFile,
   onToggleAutoDemo,
+  onToggleShowcase,
   onToggleAssistant,
 }: WorkbenchHeaderProps) {
   const { hintsEnabled, toggleHints } = useHints()
@@ -269,6 +274,28 @@ export function TopCommandBar({
         </div>
 
         <div className="flex items-center gap-1 pl-2 border-l border-[var(--cae-border-hairline)]">
+          {onToggleShowcase && (
+            <div className="relative group">
+              <button
+                type="button"
+                data-showcase-reel-toggle="true"
+                aria-pressed={showcaseActive}
+                title="Showcase Reel Mode (60 FPS Cinema Script)"
+                data-active={showcaseActive ? 'true' : 'false'}
+                data-tone="amber"
+                onClick={onToggleShowcase}
+                className="cae-detent h-[28px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider"
+              >
+                <Clapperboard className="h-3 w-3 shrink-0 text-[var(--cae-accent-amber)]" />
+                <span>Reel</span>
+              </button>
+              <HeaderHoverHint
+                alignRight
+                text="Hides UI chrome for a 60 FPS cinematic tour of body morph, X-ray, explode, benches, and thermals."
+              />
+            </div>
+          )}
+
           {onToggleAutoDemo && (
             <div className="relative group">
               <button

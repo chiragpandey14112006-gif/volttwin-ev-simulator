@@ -148,8 +148,8 @@ export function PartsLeftTreePanel({
   const alertCount = parts.filter((p) => p.status !== 'NOMINAL' || p.dtc_codes.length > 0).length
 
   return (
-    <div className="p-3 space-y-2.5">
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+    <div className="p-3.5 space-y-3">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           icon={Layers}
           title="ASSEMBLY VIEW"
@@ -245,9 +245,9 @@ export function PartsLeftTreePanel({
         className="cae-panel divide-y divide-[var(--cae-border-hairline)]"
         onMouseLeave={() => onHoverPart?.(null)}
       >
-        <div className="px-2.5 py-1.5 flex items-center justify-between text-[9px] cae-status uppercase tracking-wider text-[var(--cae-text-secondary)]">
-          <span>COMPONENT</span>
-          <span>TEMP · SOH</span>
+        <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[9px] cae-status uppercase tracking-wider text-[var(--cae-text-secondary)]">
+          <span className="truncate">COMPONENT</span>
+          <span className="shrink-0">TEMP · SOH</span>
         </div>
 
         {SUBSYSTEM_ORDER.map((group) => {
@@ -460,8 +460,8 @@ export function PartsRightInspectorPanel({
 
   if (part === undefined) {
     return (
-      <div className="p-3">
-        <section className="cae-panel p-3 text-[10px] cae-status text-[var(--cae-text-secondary)]">
+      <div className="p-3.5">
+        <section className="cae-panel p-3.5 text-[10px] cae-status text-[var(--cae-text-secondary)]">
           SELECT ANY 3D COMPONENT TO INSPECT TELEMETRY &amp; RUN DIAGNOSTICS.
         </section>
       </div>
@@ -526,21 +526,21 @@ export function PartsRightInspectorPanel({
   }
 
   return (
-    <div className="p-3 space-y-2.5">
-      <section className="cae-panel p-2.5 flex flex-col gap-2.5">
+    <div className="p-3.5 space-y-3">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           title="PART HEALTH INSPECTOR"
           right={<CaeStatusBadge label={part.status} tone={statusToCaeTone(part.status)} />}
         />
 
-        <div className="flex flex-col gap-1">
-          <span className="text-[9px] cae-status uppercase text-[var(--cae-text-muted)]">
+        <div className="flex flex-col gap-1 min-w-0">
+          <span className="text-[9px] cae-status uppercase text-[var(--cae-text-muted)] truncate">
             {part.subsystem}
           </span>
           <span className="text-xs cae-status font-semibold text-[var(--cae-text-primary)] leading-tight">
             {part.name}
           </span>
-          <div className="mt-0.5 flex items-center justify-between gap-1.5 flex-wrap">
+          <div className="mt-0.5 flex items-center justify-between gap-1.5 flex-wrap min-w-0">
             <span className="border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-elevated)] px-1.5 py-0.5 text-[9px] cae-telemetry text-[var(--cae-accent-cyan)] truncate max-w-full">
               {specLabel}
             </span>
@@ -550,7 +550,7 @@ export function PartsRightInspectorPanel({
                 data-active="false"
                 data-tone="cyan"
                 onClick={() => onInspect3D(part.part_id)}
-                className="cae-detent h-6 px-2 gap-1 text-[9px] cae-status uppercase text-[var(--cae-accent-cyan)]"
+                className="cae-detent h-6 px-2 gap-1 text-[9px] cae-status uppercase text-[var(--cae-accent-cyan)] shrink-0"
                 title="Open component on standalone CAD macro bench"
               >
                 <Maximize2 className="h-2.5 w-2.5 shrink-0" />
@@ -654,7 +654,7 @@ export function PartsRightInspectorPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader
           icon={AlertTriangle}
           title="ACTIVE PART DTCS"
@@ -685,12 +685,12 @@ export function PartsRightInspectorPanel({
         )}
       </section>
 
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <CaeSectionHeader icon={Cpu} title="SENSOR BUS TELEMETRY" />
 
         <div className="border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-y divide-[var(--cae-border-subtle)] text-[10px] cae-telemetry">
           {metricEntries.map(([key, val]) => (
-            <div key={key} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+            <div key={key} className="px-2.5 py-1.5 flex items-center justify-between gap-2 min-w-0">
               <span className="text-[9px] uppercase text-[var(--cae-text-secondary)] truncate">
                 {key.replaceAll('_', ' ')}
               </span>
@@ -702,7 +702,7 @@ export function PartsRightInspectorPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 flex flex-col gap-2">
+      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"

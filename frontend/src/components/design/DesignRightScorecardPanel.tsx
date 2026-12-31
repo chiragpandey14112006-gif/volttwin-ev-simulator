@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import type { DesignPartId, WorkbenchTab } from '../../types/telemetry'
 import { ComplexControlCard, ToggleHint } from '../ToggleHint'
+import { computeEstimatedRangeKm } from './cogPhysics'
 import type {
   DesignV2PartItem,
   DesignV2TestBenchResult,
@@ -51,24 +52,13 @@ function computeLiveScorecardEstimates({
   const curbMassKg = bom?.total_curb_mass_kg ?? 1538
   const costLakhs = bom?.estimated_cost_inr_lakhs ?? 15.95
   const clearanceMm = specs?.ground_clearance_mm ?? 190
-  const packKwh = specs?.pack_capacity_kwh ?? 45
   const motorKw = specs?.motor_power_kw ?? 106
   const motorNm = specs?.motor_torque_nm ?? 215
-  const netEffPct = specs?.net_efficiency_delta_pct ?? 4.3
-  const dragCd = specs?.drag_coefficient ?? 0.31
 
   const tbById = new Map((testBenchResult?.benchmarks ?? []).map((b) => [b.benchmark_id, b]))
-  const tbRange = tbById.get('indian_mixed_range')?.measured_value
   const tbAccel = tbById.get('accel_0_100')?.measured_value
 
-  const estWhPerKm = Math.max(
-    98,
-    126 *
-      (0.45 + 0.55 * (curbMassKg / 1540)) *
-      (0.7 + 0.3 * (dragCd / 0.31)) *
-      Math.max(0.84, 1 - (netEffPct - 4.0) * 0.011),
-  )
-  const rangeKm = tbRange ?? Math.round((packKwh * 1000 * 0.94) / estWhPerKm)
+  const rangeKm = computeEstimatedRangeKm(validation, selectedParts, testBenchResult)
 
   const powerToWeight = motorKw / Math.max(curbMassKg / 1000, 0.8)
   const torqueBoost = Math.max(0.85, Math.min(1.12, motorNm / 195))

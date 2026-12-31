@@ -1,14 +1,31 @@
-import { Eye, EyeOff, RotateCcw } from 'lucide-react'
+import { Crosshair, Eye, EyeOff, RotateCcw, X } from 'lucide-react'
 import { useHints } from '../../hooks/hintsContext'
 import { ToggleHint } from '../ToggleHint'
+import type { SwapDeltaInfo, VehicleWeightBalance } from './cogPhysics'
+
+function formatSignedInt(val: number, unit: string): string {
+  if (val === 0) return `0 ${unit}`
+  return `${val > 0 ? '+' : ''}${val} ${unit}`
+}
+
+function formatSignedInrLakhs(val: number): string {
+  if (Math.abs(val) < 0.005) return '₹0.00 L'
+  const sign = val > 0 ? '+' : '-'
+  return `${sign}₹${Math.abs(val).toFixed(2)} L`
+}
 
 export function DesignViewportOverlay({
   prototypeLabel,
   installedCount,
   totalCount,
   showBodyShell,
+  showCoG,
+  weightBalance,
+  swapDelta,
   explodedFactor,
   onToggleBodyShell,
+  onToggleCoG,
+  onDismissSwapDelta,
   onExplodedFactorChange,
   onResetCamera,
 }: {
@@ -16,8 +33,13 @@ export function DesignViewportOverlay({
   installedCount: number
   totalCount: number
   showBodyShell: boolean
+  showCoG: boolean
+  weightBalance: VehicleWeightBalance | null
+  swapDelta: SwapDeltaInfo | null
   explodedFactor: number
   onToggleBodyShell: () => void
+  onToggleCoG: () => void
+  onDismissSwapDelta?: () => void
   onExplodedFactorChange: (factor: number) => void
   onResetCamera: () => void
 }) {
@@ -25,51 +47,171 @@ export function DesignViewportOverlay({
 
   return (
     <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 max-w-[calc(100%-24px)] flex flex-col items-center gap-1.5">
+      {swapDelta !== null && (
+        <div
+          className="cae-panel border-l-2 border-l-[var(--cae-accent-cyan)] px-2.5 py-1 flex items-center gap-2.5 max-w-full overflow-x-auto whitespace-nowrap"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase">
+            <span className="text-[var(--cae-accent-cyan)] font-semibold">SWAP</span>
+            <span className="text-[var(--cae-text-primary)] font-semibold truncate max-w-[170px]">
+              {swapDelta.title}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 text-[10px] cae-telemetry pl-2 border-l border-[var(--cae-border-hairline)]">
+            <span
+              style={{
+                color:
+                  swapDelta.massDeltaKg > 0
+                    ? 'var(--cae-accent-amber)'
+                    : swapDelta.massDeltaKg < 0
+                      ? '#10b981'
+                      : 'var(--cae-text-secondary)',
+              }}
+            >
+              {formatSignedInt(swapDelta.massDeltaKg, 'kg')}
+            </span>
+            <span className="text-[var(--cae-border-strong)]">·</span>
+            <span
+              style={{
+                color:
+                  swapDelta.rangeDeltaKm > 0
+                    ? '#10b981'
+                    : swapDelta.rangeDeltaKm < 0
+                      ? 'var(--cae-accent-amber)'
+                      : 'var(--cae-text-secondary)',
+              }}
+            >
+              {formatSignedInt(swapDelta.rangeDeltaKm, 'km range')}
+            </span>
+            <span className="text-[var(--cae-border-strong)]">·</span>
+            <span
+              style={{
+                color:
+                  swapDelta.costDeltaLakhs > 0
+                    ? 'var(--cae-accent-amber)'
+                    : swapDelta.costDeltaLakhs < 0
+                      ? '#10b981'
+                      : 'var(--cae-text-secondary)',
+              }}
+            >
+              {formatSignedInrLakhs(swapDelta.costDeltaLakhs)} INR
+            </span>
+          </div>
+
+          {onDismissSwapDelta && (
+            <button
+              type="button"
+              onClick={onDismissSwapDelta}
+              aria-label="Dismiss swap delta badge"
+              className="text-[var(--cae-text-muted)] hover:text-[var(--cae-text-primary)]"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {showCoG && weightBalance !== null && (
+        <div className="cae-panel px-2.5 py-1.5 flex items-center gap-3 max-w-full overflow-x-auto whitespace-nowrap">
+          <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase shrink-0">
+            <Crosshair className="h-3 w-3 text-[var(--cae-accent-amber)]" />
+            <span className="text-[var(--cae-text-secondary)]">AXLE BIAS</span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[10px] cae-telemetry font-semibold text-[var(--cae-accent-cyan)]">
+              F {weightBalance.frontPct.toFixed(1)}%
+            </span>
+
+            <div className="relative w-28 h-2 bg-[var(--cae-bg-recessed)] border border-[var(--cae-border-hairline)] flex overflow-hidden">
+              <div
+                className="h-full bg-[var(--cae-accent-cyan)] transition-[width] duration-200"
+                style={{ width: `${weightBalance.frontPct}%` }}
+              />
+              <div
+                className="h-full bg-[var(--cae-accent-amber)] transition-[width] duration-200"
+                style={{ width: `${weightBalance.rearPct}%` }}
+              />
+              <div
+                className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[1px] bg-[var(--cae-text-primary)]"
+                title="50/50 balanced target"
+              />
+            </div>
+
+            <span className="text-[10px] cae-telemetry font-semibold text-[var(--cae-accent-amber)]">
+              R {weightBalance.rearPct.toFixed(1)}%
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 pl-2 border-l border-[var(--cae-border-hairline)] text-[9px] cae-telemetry text-[var(--cae-text-secondary)] shrink-0">
+            <span>
+              CoG H:{' '}
+              <strong className="text-[var(--cae-text-primary)]">
+                {weightBalance.cogHeightMm} mm
+              </strong>
+            </span>
+            <span>·</span>
+            <span>{weightBalance.totalMassKg} kg</span>
+          </div>
+        </div>
+      )}
+
       {(hintsEnabled || !showBodyShell) && (
         <div className="pointer-events-none flex flex-col gap-1 max-w-full">
           <ToggleHint
             active={!showBodyShell}
             labelPrefix={showBodyShell ? 'Body Shell' : 'X-Ray Shell Off'}
             hint="Toggles translucent outer body shell to reveal internal EV hardware."
-            className="border border-[#222933] border-l-2 border-l-[#38BDF8] bg-[#12161C]"
           />
           {hintsEnabled && (
             <ToggleHint
               active
-              labelPrefix="Explode / Reset"
-              hint="Separates all 24 CAD assemblies outward or resets isometric camera angle."
-              className="border border-[#222933] border-l-2 border-l-[#334155] bg-[#12161C]"
+              labelPrefix="CoG / Explode"
+              hint="Visualizes dynamic 3D Center-of-Gravity marker, axle mass split, or exploded assemblies."
             />
           )}
         </div>
       )}
 
-      <div className="max-w-full border border-[#222933] bg-[#12161C] px-2.5 py-1.5 flex items-center gap-2.5 overflow-x-auto whitespace-nowrap">
-        <div className="flex items-center gap-2 pr-2 border-r border-[#222933] shrink-0">
-          <span className="h-2 w-2 bg-[#38BDF8]" />
-          <span className="text-[10px] font-mono font-semibold text-[#E6EDF3]">
+      <div className="max-w-full cae-panel px-2 py-1 flex items-center gap-1.5 overflow-x-auto whitespace-nowrap">
+        <div className="flex items-center gap-1.5 pr-2 border-r border-[var(--cae-border-hairline)] shrink-0">
+          <span className="h-1.5 w-1.5 bg-[var(--cae-accent-cyan)]" />
+          <span className="text-[10px] cae-status font-semibold text-[var(--cae-text-primary)]">
             {prototypeLabel}
           </span>
-          <span className="text-[10px] font-mono tabular-nums text-[#8B949E]">
-            {installedCount}/{totalCount} Parts
+          <span className="text-[9px] cae-telemetry text-[var(--cae-text-secondary)]">
+            {installedCount}/{totalCount}
           </span>
         </div>
 
         <button
           type="button"
+          data-active={showBodyShell ? 'true' : 'false'}
+          data-tone="cyan"
           onClick={onToggleBodyShell}
-          className={`flex items-center gap-1.5 px-2 py-1 border text-[10px] font-mono uppercase tracking-wide transition-colors shrink-0 ${
-            showBodyShell
-              ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-              : 'border-[#222933] bg-[#0B0E11] text-[#8B949E] hover:text-[#E6EDF3]'
-          }`}
+          className="cae-detent h-6 px-2 gap-1 text-[9px] cae-status uppercase tracking-wide shrink-0"
         >
           {showBodyShell ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-          <span>Show Body Shell</span>
+          <span>Shell</span>
         </button>
 
-        <label className="flex items-center gap-1.5 pl-2 border-l border-[#222933] text-[10px] font-mono uppercase text-[#8B949E] shrink-0">
-          <span>Explode 24 Parts</span>
+        <button
+          type="button"
+          data-active={showCoG ? 'true' : 'false'}
+          data-tone="amber"
+          onClick={onToggleCoG}
+          title="Toggle live 3D Center-of-Gravity datum sphere & Front/Rear weight balance bar"
+          className="cae-detent h-6 px-2 gap-1 text-[9px] cae-status uppercase tracking-wide shrink-0"
+        >
+          <Crosshair className="h-3 w-3" />
+          <span>CoG &amp; F/R</span>
+        </button>
+
+        <label className="flex items-center gap-1.5 pl-2 border-l border-[var(--cae-border-hairline)] text-[9px] cae-status uppercase text-[var(--cae-text-secondary)] shrink-0">
+          <span>Explode</span>
           <input
             type="range"
             aria-label="Explode 24 Parts"
@@ -78,17 +220,19 @@ export function DesignViewportOverlay({
             step={0.05}
             value={explodedFactor}
             onChange={(e) => onExplodedFactorChange(Number(e.target.value))}
-            className="w-16 accent-[#38BDF8]"
+            className="cae-slider w-14"
           />
         </label>
 
         <button
           type="button"
+          data-active="false"
+          data-tone="cyan"
           onClick={onResetCamera}
-          className="flex items-center gap-1.5 px-2 py-1 border border-[#222933] bg-[#0B0E11] text-[10px] font-mono uppercase tracking-wide text-[#8B949E] hover:text-[#E6EDF3] hover:border-[#38BDF8] transition-colors shrink-0"
+          className="cae-detent h-6 px-2 gap-1 text-[9px] cae-status uppercase tracking-wide shrink-0"
         >
           <RotateCcw className="h-3 w-3" />
-          <span>Reset Camera</span>
+          <span>Reset</span>
         </button>
       </div>
     </div>

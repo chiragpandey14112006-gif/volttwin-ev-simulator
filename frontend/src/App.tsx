@@ -1442,6 +1442,7 @@ export function App() {
                   onRemovePart={(partId) => {
                     void designStudio.removePartOption(partId)
                   }}
+                  onInspectPartOnBench={handleOpenPartBench}
                 />
               )}
             </CollapsibleSideDrawer>
@@ -1497,8 +1498,13 @@ export function App() {
                   }
                   totalCount={designStudio.validation?.bom.total_parts_count ?? 24}
                   showBodyShell={designStudio.showBodyShell}
+                  showCoG={designStudio.showCoG}
+                  weightBalance={designStudio.weightBalance}
+                  swapDelta={designStudio.swapDelta}
                   explodedFactor={explodedFactor}
                   onToggleBodyShell={designStudio.toggleBodyShell}
+                  onToggleCoG={designStudio.toggleCoG}
+                  onDismissSwapDelta={designStudio.dismissSwapDelta}
                   onExplodedFactorChange={setExplodedFactor}
                   onResetCamera={designStudio.resetCamera}
                 />

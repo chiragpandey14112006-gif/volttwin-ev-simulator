@@ -533,11 +533,22 @@ export class ViewportEngine {
   private proportionsDirty = false
 
   private designAutoFocus = false
+  private designSpecOverrides: Partial<Record<DesignPartId, string>> | null = null
   private swapHighlightPartId: DesignPartId | null = null
   private swapHighlightRemainingS = 0.0
+  private swapInsertWasActive = false
+  private shellInsertRemainingS = 0.0
+  private shellInsertWasActive = false
   private faultPulsePartId: DesignPartId | null = null
   private faultPulseRemainingS = 0.0
   private focusedCategory: DesignCategoryId | null = null
+
+  private cogMarkerGroup = new THREE.Group()
+  private cogPlumbLine: THREE.Line | null = null
+  private cogGroundRing: THREE.Mesh | null = null
+  private cogTargetPos = new THREE.Vector3(0, 0.49, 0)
+  private cogCurrentPos = new THREE.Vector3(0, 0.49, 0)
+  private cogVisible = false
   private shellVisible = true
   private partVisibilityOverrides = new Map<DesignPartId, boolean>()
   private drivetrainLayoutOverride: DrivetrainLayout | null = null
@@ -632,9 +643,132 @@ export class ViewportEngine {
     this.bench.setClippingPlanes([this.sectionClipPlane])
     this.cachedPartIds = Object.keys(this.rig.parts) as DesignPartId[]
     this.rebuildSpinningObjectSet()
+    this.setupCoGMarker()
     this.scene.add(this.rig.root)
     this.visualsDirty = true
     this.refreshPartVisuals()
+  }
+
+  private setupCoGMarker(): void {
+    const coreGeom = new THREE.SphereGeometry(0.056, 18, 12)
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xe59a2b,
+      depthTest: false,
+      transparent: true,
+      opacity: 0.96,
+    })
+    const coreMesh = new THREE.Mesh(coreGeom, coreMat)
+    coreMesh.renderOrder = 27
+    this.cogMarkerGroup.add(coreMesh)
+
+    const bandGeom = new THREE.TorusGeometry(0.092, 0.0055, 8, 36)
+    const bandCyanMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      depthTest: false,
+      transparent: true,
+      opacity: 0.9,
+    })
+    const ringXY = new THREE.Mesh(bandGeom, bandCyanMat)
+    ringXY.renderOrder = 26
+    this.cogMarkerGroup.add(ringXY)
+
+    const ringXZ = new THREE.Mesh(bandGeom.clone(), bandCyanMat)
+    ringXZ.rotation.x = Math.PI * 0.5
+    ringXZ.renderOrder = 26
+    this.cogMarkerGroup.add(ringXZ)
+
+    const ringYZ = new THREE.Mesh(
+      bandGeom.clone(),
+      new THREE.MeshBasicMaterial({
+        color: 0xe59a2b,
+        depthTest: false,
+        transparent: true,
+        opacity: 0.85,
+      }),
+    )
+    ringYZ.rotation.y = Math.PI * 0.5
+    ringYZ.renderOrder = 26
+    this.cogMarkerGroup.add(ringYZ)
+
+    const axisSpecs: Array<[number, number, number, number]> = [
+      [0.22, 0, 0, 0xef4444],
+      [0, 0.22, 0, 0x10b981],
+      [0, 0, 0.22, 0x38bdf8],
+    ]
+    for (const [ax, ay, az, hex] of axisSpecs) {
+      const axisGeom = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-ax, -ay, -az),
+        new THREE.Vector3(ax, ay, az),
+      ])
+      const axisLine = new THREE.Line(
+        axisGeom,
+        new THREE.LineBasicMaterial({
+          color: hex,
+          depthTest: false,
+          transparent: true,
+          opacity: 0.9,
+        }),
+      )
+      axisLine.renderOrder = 27
+      this.cogMarkerGroup.add(axisLine)
+    }
+
+    const plumbGeom = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0.005, 0),
+      new THREE.Vector3(0, 0.49, 0),
+    ])
+    this.cogPlumbLine = new THREE.Line(
+      plumbGeom,
+      new THREE.LineBasicMaterial({
+        color: 0xe59a2b,
+        depthTest: false,
+        transparent: true,
+        opacity: 0.65,
+      }),
+    )
+    this.cogPlumbLine.renderOrder = 25
+
+    const floorRingGeom = new THREE.RingGeometry(0.085, 0.12, 28)
+    floorRingGeom.rotateX(-Math.PI * 0.5)
+    this.cogGroundRing = new THREE.Mesh(
+      floorRingGeom,
+      new THREE.MeshBasicMaterial({
+        color: 0xe59a2b,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        transparent: true,
+        opacity: 0.72,
+      }),
+    )
+    this.cogGroundRing.renderOrder = 25
+
+    this.cogMarkerGroup.visible = false
+    this.cogPlumbLine.visible = false
+    this.cogGroundRing.visible = false
+    this.rig.root.add(this.cogMarkerGroup)
+    this.rig.root.add(this.cogPlumbLine)
+    this.rig.root.add(this.cogGroundRing)
+  }
+
+  private applyInsertOffset(
+    entry: { assembledPosition: THREE.Vector3; explodedPosition: THREE.Vector3 },
+    insertFactor: number,
+    fallbackY: number,
+  ): void {
+    const dx = entry.explodedPosition.x - entry.assembledPosition.x
+    const dy = entry.explodedPosition.y - entry.assembledPosition.y
+    const dz = entry.explodedPosition.z - entry.assembledPosition.z
+    if (dx * dx + dy * dy + dz * dz > 1e-4) {
+      this.tmpLerpVec.x += dx * insertFactor
+      this.tmpLerpVec.y += dy * insertFactor
+      this.tmpLerpVec.z += dz * insertFactor
+    } else {
+      this.tmpLerpVec.y += fallbackY * insertFactor
+    }
+  }
+
+  private getEffectivePartSpec(partId: DesignPartId): string | undefined {
+    return this.designSpecOverrides?.[partId] ?? this.partSpecs[partId]
   }
 
   private rebuildSpinningObjectSet(): void {
@@ -1071,15 +1205,18 @@ export class ViewportEngine {
   private syncSpecVisuals(): void {
     const hooks = this.rig.specHooks
 
-    const brakeSpec = this.partSpecs.brake_system ?? 'cast_iron'
-    if (brakeSpec === 'carbon_ceramic') {
+    const brakeSpec = this.getEffectivePartSpec('brake_system') ?? 'cast_iron'
+    if (brakeSpec === 'carbon_ceramic' || brakeSpec === 'brakes_all_disc') {
       hooks.brakeRotorMat.userData.baseColorHex = 0x1f242d
       hooks.brakeRotorMat.color.setHex(0x1f242d)
       hooks.brakeRotorMat.metalness = 0.35
       hooks.brakeRotorMat.roughness = 0.72
       hooks.brakeRotorMat.userData.baseRoughness = 0.72
-      hooks.brakeCaliperMat.userData.baseColorHex = 0xb45309
-      hooks.brakeCaliperMat.color.setHex(0xb45309)
+      hooks.brakeCaliperMat.userData.baseColorHex =
+        brakeSpec === 'carbon_ceramic' ? 0xb45309 : 0xd97706
+      hooks.brakeCaliperMat.color.setHex(
+        brakeSpec === 'carbon_ceramic' ? 0xb45309 : 0xd97706,
+      )
     } else {
       hooks.brakeRotorMat.userData.baseColorHex = 0x64748b
       hooks.brakeRotorMat.color.setHex(0x64748b)
@@ -1090,7 +1227,7 @@ export class ViewportEngine {
       hooks.brakeCaliperMat.color.setHex(0x334155)
     }
 
-    const coolSpec = this.partSpecs.cooling_loop ?? 'dual_loop_liquid'
+    const coolSpec = this.getEffectivePartSpec('cooling_loop') ?? 'dual_loop_liquid'
     const showLiquid = coolSpec !== 'air_cooled'
     const coolingVisible =
       (this.isolatedPartId === null || this.isolatedPartId === 'cooling_loop') &&
@@ -1100,30 +1237,50 @@ export class ViewportEngine {
       obj.visible = showLiquid && coolingVisible
     }
     for (const obj of hooks.rearCoolingLoopObjects) {
-      obj.visible = showLiquid && coolingVisible && layout !== 'fwd'
+      obj.visible =
+        showLiquid &&
+        coolingVisible &&
+        (layout !== 'fwd' || coolSpec === 'cooling_dual_active')
     }
-    hooks.coolingBodyMat.userData.baseColorHex = showLiquid ? 0x1f3644 : 0x475569
-    hooks.coolingBodyMat.color.setHex(showLiquid ? 0x1f3644 : 0x475569)
+    hooks.coolingBodyMat.userData.baseColorHex =
+      coolSpec === 'cooling_dual_active'
+        ? 0x1e4054
+        : showLiquid
+          ? 0x1f3644
+          : 0x475569
+    hooks.coolingBodyMat.color.setHex(hooks.coolingBodyMat.userData.baseColorHex as number)
 
     this.syncDrivetrainLayout()
 
-    const invSpec = this.partSpecs.traction_inverter ?? 'igbt_standard'
-    const invHex = invSpec === 'sic_performance' ? 0x475569 : 0x2d3748
+    const invSpec = this.getEffectivePartSpec('traction_inverter') ?? 'igbt_standard'
+    const invHex =
+      invSpec === 'sic_performance' || invSpec === 'inverter_sic' ? 0x475569 : 0x2d3748
     hooks.inverterBodyMat.userData.baseColorHex = invHex
     hooks.inverterBodyMat.color.setHex(invHex)
 
-    const packSpec = this.partSpecs.battery_pack ?? 'lfp_prism'
-    const packHex = packSpec === 'nmc_high_density' ? 0x312e81 : 0x262e3a
+    const packSpec = this.getEffectivePartSpec('battery_pack') ?? 'lfp_prism'
+    const packHex =
+      packSpec === 'nmc_high_density' || packSpec === 'nmc_55'
+        ? 0x312e81
+        : packSpec === 'lfp_61'
+          ? 0x1e293b
+          : 0x262e3a
     hooks.batteryRailMat.userData.baseColorHex = packHex
     hooks.batteryRailMat.color.setHex(packHex)
 
-    const suspSpec = this.partSpecs.suspension_struts ?? 'twin_tube_std'
-    const suspHex = suspSpec === 'adaptive_monotube' ? 0x38bdf8 : 0x64748b
+    const suspSpec = this.getEffectivePartSpec('suspension_struts') ?? 'twin_tube_std'
+    const suspHex =
+      suspSpec === 'adaptive_monotube' || suspSpec === 'susp_multilink_indian'
+        ? 0x38bdf8
+        : 0x64748b
     hooks.strutSpringMat.userData.baseColorHex = suspHex
     hooks.strutSpringMat.color.setHex(suspHex)
 
-    const tireSpec = this.partSpecs.tyres_hubs ?? 'eco_low_crr'
-    const alloyHex = tireSpec === 'all_terrain_grip' ? 0x948364 : 0x7c8798
+    const tireSpec = this.getEffectivePartSpec('tyres_hubs') ?? 'eco_low_crr'
+    const alloyHex =
+      tireSpec === 'all_terrain_grip' || tireSpec === 'tyres_17_all_season_itpms'
+        ? 0x948364
+        : 0x7c8798
     hooks.alloyMat.userData.baseColorHex = alloyHex
     hooks.alloyMat.color.setHex(alloyHex)
   }
@@ -1142,7 +1299,7 @@ export class ViewportEngine {
     if (this.drivetrainLayoutOverride !== null) {
       return this.drivetrainLayoutOverride
     }
-    const motorSpec = this.partSpecs.pmsm_motor ?? 'pmsm_ipm_std'
+    const motorSpec = this.getEffectivePartSpec('pmsm_motor') ?? 'pmsm_ipm_std'
     const arch = this.rig.archetype
     if (
       arch === 'coupe_suv' ||
@@ -1361,13 +1518,25 @@ export class ViewportEngine {
     for (const edge of this.rig.shellEdges) {
       edge.visible = this.shellVisible
       if (edge.material instanceof THREE.LineBasicMaterial) {
-        if (this.isolatedPartId !== null) {
-          edge.material.opacity = 0.15
-        } else if (opacityOverride !== undefined) {
-          const ghostFactor = Math.min(Math.max((0.96 - opacityOverride) / (0.96 - 0.14), 0.0), 1.0)
-          edge.material.opacity = 0.08 + ghostFactor * 0.58
+        if (this.shellInsertRemainingS > 0.0) {
+          const shellEnv = Math.sin(
+            (1.0 - this.shellInsertRemainingS / SWAP_HIGHLIGHT_DURATION_S) * Math.PI,
+          )
+          edge.material.color.setHex(0x38bdf8)
+          edge.material.opacity = Math.min(1.0, 0.45 + 0.55 * shellEnv)
         } else {
-          edge.material.opacity = 0.45
+          edge.material.color.setHex(0x8c96a6)
+          if (this.isolatedPartId !== null) {
+            edge.material.opacity = 0.15
+          } else if (opacityOverride !== undefined) {
+            const ghostFactor = Math.min(
+              Math.max((0.96 - opacityOverride) / (0.96 - 0.14), 0.0),
+              1.0,
+            )
+            edge.material.opacity = 0.08 + ghostFactor * 0.58
+          } else {
+            edge.material.opacity = 0.45
+          }
         }
       }
     }
@@ -1716,6 +1885,7 @@ export class ViewportEngine {
     }
 
     if (partId !== null) {
+      this.syncSpecVisuals()
       if (this.benchPartId === null && this.controls) {
         this.savedVehicleCameraPose = {
           position: this.activeCamera.position.clone(),
@@ -1906,14 +2076,101 @@ export class ViewportEngine {
     this.designAutoFocus = enabled
   }
 
-  highlightPartSwap(partId: string, autoFocus?: boolean): void {
+  setDesignSpecOverrides(specs: Partial<Record<DesignPartId, string>> | null): void {
+    this.designSpecOverrides = specs ? { ...specs } : null
+    this.visualsDirty = true
+    this.refreshPartVisuals()
+  }
+
+  setCoGMarker(
+    state: { visible: boolean; xM: number; yM: number; zM: number } | null,
+  ): void {
+    const nextVisible = Boolean(state?.visible)
+    if (state) {
+      this.cogTargetPos.set(state.xM, state.yM, state.zM)
+      if (!this.cogVisible && nextVisible) {
+        this.cogCurrentPos.copy(this.cogTargetPos)
+      }
+    }
+    this.cogVisible = nextVisible
+    if (!nextVisible) {
+      this.cogMarkerGroup.visible = false
+      if (this.cogPlumbLine) this.cogPlumbLine.visible = false
+      if (this.cogGroundRing) this.cogGroundRing.visible = false
+    }
+  }
+
+  private glanceCameraAtPart(partId: DesignPartId): void {
+    if (!this.controls || this.benchPartId !== null) return
+    if (this.openingSequence.isActive()) {
+      this.cancelOpeningSequence(false)
+    }
+    const focusPoint = this.computePartWorldAnchor(partId, new THREE.Vector3(), false, null)
+    this.controlsTargetGoal.copy(focusPoint)
+
+    const sideSign = this.activeCamera.position.z >= -0.05 ? 1.0 : -1.0
+    let offsetVec: THREE.Vector3
+    if (
+      partId === 'tyres_hubs' ||
+      partId === 'brake_system' ||
+      partId === 'suspension_struts' ||
+      partId === 'eps_steering_rack'
+    ) {
+      offsetVec = new THREE.Vector3(1.18, 0.58, 2.05 * sideSign)
+    } else if (
+      partId === 'battery_pack' ||
+      partId === 'battery_thermal_plate' ||
+      partId === 'underbody_skid_plate' ||
+      partId === 'hv_busbar_harness'
+    ) {
+      offsetVec = new THREE.Vector3(2.25, 1.38, 2.18 * sideSign)
+    } else if (
+      partId === 'pmsm_motor' ||
+      partId === 'reduction_gearbox' ||
+      partId === 'traction_inverter' ||
+      partId === 'obc_charger' ||
+      partId === 'ccs2_charge_port' ||
+      partId === 'dcdc_converter' ||
+      partId === 'aux_12v_battery' ||
+      partId === 'radiator_fan_module' ||
+      partId === 'hv_pdu_junction' ||
+      partId === 'cooling_loop' ||
+      partId === 'hvac_heat_pump'
+    ) {
+      offsetVec = new THREE.Vector3(1.92, 1.05, 1.85 * sideSign)
+    } else {
+      offsetVec = new THREE.Vector3(2.45, 1.48, 2.35 * sideSign)
+    }
+
+    const dist = Math.max(offsetVec.length(), this.controls.minDistance)
+    this.cameraTargetPos.copy(focusPoint).add(offsetVec)
+    this.orthoTargetHalfHeight =
+      Math.tan(THREE.MathUtils.degToRad(this.perspectiveCamera.fov * 0.5)) * dist
+    this.cameraLerpActive = true
+  }
+
+  animateArchetypeSwap(): void {
+    if (this.benchPartId !== null) return
+    if (this.openingSequence.isActive()) {
+      this.cancelOpeningSequence(false)
+    }
+    this.shellInsertRemainingS = SWAP_HIGHLIGHT_DURATION_S
+    this.shellInsertWasActive = true
+    this.applyShellOpacity()
+    this.setCameraView('iso')
+  }
+
+  highlightPartSwap(partId: string, autoFocus = true): void {
     if (!(partId in this.rig.parts)) return
     const typedId = partId as DesignPartId
     this.swapHighlightPartId = typedId
     this.swapHighlightRemainingS = SWAP_HIGHLIGHT_DURATION_S
+    this.swapInsertWasActive = true
     this.selectedPartId = typedId
-    if (autoFocus ?? this.designAutoFocus) {
-      this.focusCameraOnPart(typedId)
+    this.calloutPinnedPartId = typedId
+    this.pinnedAnchor = null
+    if (autoFocus || this.designAutoFocus) {
+      this.glanceCameraAtPart(typedId)
     }
     this.visualsDirty = true
     this.refreshPartVisuals()
@@ -3266,6 +3523,11 @@ export class ViewportEngine {
       }
     }
 
+    if (this.shellInsertRemainingS > 0.0) {
+      this.shellInsertRemainingS = Math.max(0.0, this.shellInsertRemainingS - dt)
+      this.applyShellOpacity()
+    }
+
     if (this.faultPulseRemainingS > 0.0) {
       this.faultPulseRemainingS = Math.max(0.0, this.faultPulseRemainingS - dt)
       if (this.faultPulseRemainingS === 0.0) {
@@ -3358,6 +3620,10 @@ export class ViewportEngine {
         this.emitSequenceState(seqEval, true)
       }
 
+      const insertingPart =
+        this.swapHighlightPartId !== null && this.swapHighlightRemainingS > 0.0
+      const insertingShell = this.shellInsertRemainingS > 0.0
+
       if (this.hasResidualSequenceExplode) {
         const settleAlpha = 1.0 - Math.exp(-9.5 * dt)
         let stillSettling = false
@@ -3401,20 +3667,71 @@ export class ViewportEngine {
         }
       } else if (
         morphed ||
+        insertingPart ||
+        insertingShell ||
+        this.swapInsertWasActive ||
+        this.shellInsertWasActive ||
         Math.abs(this.displayedExplodeFactor - prevExplode) > 0.0002 ||
         Math.abs(this.targetExplodeFactor - this.displayedExplodeFactor) > 0.0005
       ) {
         const f = this.displayedExplodeFactor
+        const shellT = insertingShell
+          ? Math.min(
+              Math.max(1.0 - this.shellInsertRemainingS / SWAP_HIGHLIGHT_DURATION_S, 0.0),
+              1.0,
+            )
+          : 1.0
+        const shellInsertFactor = Math.pow(1.0 - shellT, 3.0) * 0.42
+        const partT = insertingPart
+          ? Math.min(
+              Math.max(1.0 - this.swapHighlightRemainingS / SWAP_HIGHLIGHT_DURATION_S, 0.0),
+              1.0,
+            )
+          : 1.0
+        const partInsertFactor = Math.pow(1.0 - partT, 3.0) * 0.58
+
         for (const entry of this.rig.shellMovableEntries) {
           this.tmpLerpVec.lerpVectors(entry.assembledPosition, entry.explodedPosition, f)
+          if (insertingShell) {
+            this.applyInsertOffset(entry, shellInsertFactor, 0.28)
+          }
           entry.obj.position.copy(this.tmpLerpVec)
         }
         for (let i = 0; i < this.cachedPartIds.length; i++) {
-          for (const entry of this.rig.parts[this.cachedPartIds[i]].movableEntries) {
+          const pid = this.cachedPartIds[i]
+          const isSwapInserting = insertingPart && this.swapHighlightPartId === pid
+          for (const entry of this.rig.parts[pid].movableEntries) {
             this.tmpLerpVec.lerpVectors(entry.assembledPosition, entry.explodedPosition, f)
+            if (isSwapInserting) {
+              this.applyInsertOffset(entry, partInsertFactor, 0.22)
+            }
             entry.obj.position.copy(this.tmpLerpVec)
           }
         }
+        if (!insertingPart) this.swapInsertWasActive = false
+        if (!insertingShell) this.shellInsertWasActive = false
+      }
+    }
+
+    const showCogNow = this.cogVisible && this.benchPartId === null && !(seqEval && seqEval.active)
+    this.cogMarkerGroup.visible = showCogNow
+    if (this.cogPlumbLine) this.cogPlumbLine.visible = showCogNow
+    if (this.cogGroundRing) this.cogGroundRing.visible = showCogNow
+    if (showCogNow) {
+      const cogAlpha = 1.0 - Math.exp(-10.0 * dt)
+      this.cogCurrentPos.lerp(this.cogTargetPos, cogAlpha)
+      this.cogMarkerGroup.position.copy(this.cogCurrentPos)
+      this.cogMarkerGroup.rotation.y += 0.85 * dt
+      if (this.cogGroundRing) {
+        this.cogGroundRing.position.set(this.cogCurrentPos.x, 0.006, this.cogCurrentPos.z)
+      }
+      if (this.cogPlumbLine) {
+        const posAttr = this.cogPlumbLine.geometry.getAttribute(
+          'position',
+        ) as THREE.BufferAttribute
+        posAttr.setXYZ(0, this.cogCurrentPos.x, 0.006, this.cogCurrentPos.z)
+        posAttr.setXYZ(1, this.cogCurrentPos.x, this.cogCurrentPos.y, this.cogCurrentPos.z)
+        posAttr.needsUpdate = true
       }
     }
 

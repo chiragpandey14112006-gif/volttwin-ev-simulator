@@ -5,6 +5,7 @@ import {
   Eraser,
   Eye,
   Layers,
+  Maximize2,
   Search,
   Sparkles,
   Trash2,
@@ -61,6 +62,7 @@ export function DesignLeftBuilderPanel({
   onSelectPart,
   onSwapOption,
   onRemovePart,
+  onInspectPartOnBench,
 }: {
   categories: readonly DesignV2CategoryMeta[]
   parts: readonly DesignV2PartItem[]
@@ -86,6 +88,7 @@ export function DesignLeftBuilderPanel({
   onSelectPart: (partId: DesignPartId) => void
   onSwapOption: (partId: DesignPartId, specId: string) => void
   onRemovePart: (partId: DesignPartId) => void
+  onInspectPartOnBench?: (partId: DesignPartId) => void
 }) {
   const { hintsEnabled } = useHints()
   const [searchQuery, setSearchQuery] = useState<string>('')
@@ -102,6 +105,8 @@ export function DesignLeftBuilderPanel({
   const normalizedQuery = searchQuery.trim().toLowerCase()
   const allExpanded =
     categories.length > 0 && categories.every((c) => expandedCategories.has(c.category_id))
+  const selectedPartMeta =
+    selectedPartId !== null ? parts.find((p) => p.part_id === selectedPartId) : undefined
 
   const partCardRefs = useRef<Partial<Record<DesignPartId, HTMLDivElement | null>>>({})
 
@@ -290,6 +295,25 @@ export function DesignLeftBuilderPanel({
         </div>
 
         <div className="flex flex-col gap-1.5">
+          {selectedPartMeta !== undefined && onInspectPartOnBench && (
+            <button
+              type="button"
+              data-active="false"
+              data-tone="cyan"
+              onClick={() => onInspectPartOnBench(selectedPartMeta.part_id)}
+              className="cae-detent w-full h-7 px-2 justify-between gap-1.5 text-[9px] cae-status uppercase tracking-wider text-[var(--cae-accent-cyan)]"
+              title={`Inspect ${selectedPartMeta.name} alone on the macro 3D bench`}
+            >
+              <span className="flex items-center gap-1.5 min-w-0 truncate">
+                <Maximize2 className="h-3 w-3 shrink-0" />
+                <span className="truncate">Inspect Selected Part on Bench</span>
+              </span>
+              <span className="text-[8px] cae-telemetry text-[var(--cae-text-secondary)] shrink-0 max-w-[72px] truncate">
+                {selectedPartMeta.name}
+              </span>
+            </button>
+          )}
+
           <div className="relative flex items-center">
             <label htmlFor="design-parts-search" className="sr-only">
               Search 24 EV design parts
@@ -441,6 +465,19 @@ export function DesignLeftBuilderPanel({
 
                           {isPartOpen && (
                             <div className="border-t border-[#222933] p-2.5 flex flex-col gap-2 bg-[#0B0E11]">
+                              {onInspectPartOnBench && (
+                                <button
+                                  type="button"
+                                  data-active="false"
+                                  data-tone="cyan"
+                                  onClick={() => onInspectPartOnBench(part.part_id)}
+                                  className="cae-detent w-full h-7 px-2 gap-1.5 text-[9px] cae-status font-semibold uppercase tracking-wider text-[var(--cae-accent-cyan)]"
+                                >
+                                  <Maximize2 className="h-3 w-3 shrink-0" />
+                                  <span>Inspect Selected Part on Bench</span>
+                                </button>
+                              )}
+
                               {simpleMode && (
                                 <p className="text-[11px] leading-snug text-[#8B949E]">
                                   <span className="text-[#E6EDF3] font-medium">

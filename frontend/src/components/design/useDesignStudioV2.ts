@@ -6,6 +6,12 @@ import type {
   DesignPartId,
   VehicleProportions,
 } from '../../types/telemetry'
+import {
+  calculateDesignVehicleCoG,
+  computeEstimatedRangeKm,
+  type SwapDeltaInfo,
+  type VehicleWeightBalance,
+} from './cogPhysics'
 import type {
   DesignV2ApplyResponse,
   DesignV2CatalogResponse,
@@ -54,6 +60,9 @@ export interface UseDesignStudioV2Result {
   selectedPartId: DesignPartId | null
   simpleMode: boolean
   showBodyShell: boolean
+  showCoG: boolean
+  weightBalance: VehicleWeightBalance | null
+  swapDelta: SwapDeltaInfo | null
   validation: DesignV2ValidationResult | null
   testBenchResult: DesignV2TestBenchResult | null
   showTestModal: boolean
@@ -88,6 +97,8 @@ export interface UseDesignStudioV2Result {
   runAutomatedTest: () => Promise<void>
   closeTestModal: () => void
   toggleBodyShell: () => void
+  toggleCoG: () => void
+  dismissSwapDelta: () => void
   resetCamera: () => void
   exportBuildJson: () => void
   saveToGarage: (name: string, notes?: string) => Promise<boolean>
@@ -127,6 +138,8 @@ export function useDesignStudioV2({
   const [selectedPartId, setSelectedPartId] = useState<DesignPartId | null>('battery_pack')
   const [simpleMode, setSimpleMode] = useState<boolean>(true)
   const [showBodyShell, setShowBodyShell] = useState<boolean>(true)
+  const [showCoG, setShowCoG] = useState<boolean>(true)
+  const [swapDelta, setSwapDelta] = useState<SwapDeltaInfo | null>(null)
 
   const [validation, setValidation] = useState<DesignV2ValidationResult | null>(null)
   const [testBenchResult, setTestBenchResult] = useState<DesignV2TestBenchResult | null>(null)
@@ -147,10 +160,15 @@ export function useDesignStudioV2({
   const activePrototypeIdRef = useRef(activePrototypeId)
   const bodyStyleRef = useRef(bodyStyle)
   const prototypesRef = useRef(prototypes)
+  const partsRef = useRef(parts)
+  const validationRef = useRef(validation)
+  const testBenchResultRef = useRef(testBenchResult)
   const liveProportionsRef = useRef<VehicleProportions | null>(null)
   const wasInDesignRef = useRef<boolean>(false)
   const validateAbortRef = useRef<AbortController | null>(null)
   const validateSeqRef = useRef<number>(0)
+  const swapDeltaSeqRef = useRef<number>(0)
+  const swapDeltaTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     selectedPartsRef.current = selectedParts
@@ -169,9 +187,60 @@ export function useDesignStudioV2({
   }, [prototypes])
 
   useEffect(() => {
+    partsRef.current = parts
+  }, [parts])
+
+  useEffect(() => {
+    validationRef.current = validation
+  }, [validation])
+
+  useEffect(() => {
+    testBenchResultRef.current = testBenchResult
+  }, [testBenchResult])
+
+  useEffect(() => {
     return () => {
       validateAbortRef.current?.abort()
+      if (swapDeltaTimerRef.current !== null) {
+        window.clearTimeout(swapDeltaTimerRef.current)
+      }
     }
+  }, [])
+
+  const pushSwapDelta = useCallback(
+    (
+      title: string,
+      subtitle: string,
+      massDeltaKg: number,
+      rangeDeltaKm: number,
+      costDeltaLakhs: number,
+    ): number => {
+      const id = ++swapDeltaSeqRef.current
+      if (swapDeltaTimerRef.current !== null) {
+        window.clearTimeout(swapDeltaTimerRef.current)
+      }
+      setSwapDelta({
+        id,
+        title,
+        subtitle,
+        massDeltaKg: Math.round(massDeltaKg),
+        rangeDeltaKm: Math.round(rangeDeltaKm),
+        costDeltaLakhs: Number(costDeltaLakhs.toFixed(2)),
+      })
+      swapDeltaTimerRef.current = window.setTimeout(() => {
+        setSwapDelta((cur) => (cur?.id === id ? null : cur))
+      }, 5500)
+      return id
+    },
+    [],
+  )
+
+  const dismissSwapDelta = useCallback(() => {
+    if (swapDeltaTimerRef.current !== null) {
+      window.clearTimeout(swapDeltaTimerRef.current)
+      swapDeltaTimerRef.current = null
+    }
+    setSwapDelta(null)
   }, [])
 
   const toApiProtoId = (protoId: string): string | null =>
@@ -273,6 +342,17 @@ export function useDesignStudioV2({
     return () => controller.abort()
   }, [apiBase])
 
+  const weightBalance = useMemo<VehicleWeightBalance | null>(() => {
+    if (parts.length === 0) return null
+    return calculateDesignVehicleCoG({
+      parts,
+      selectedParts,
+      proportions: validation?.proportions,
+      bodyStyle,
+      curbMassFallbackKg: validation?.bom.total_curb_mass_kg,
+    })
+  }, [bodyStyle, parts, selectedParts, validation?.bom.total_curb_mass_kg, validation?.proportions])
+
   useEffect(() => {
     const vp = viewportRef.current
     if (!vp) return
@@ -283,9 +363,20 @@ export function useDesignStudioV2({
       }
       vp.setCategoryFocus(focusedCategory)
       vp.setPartVisibility('body_shell', showBodyShell)
+      vp.setDesignSpecOverrides(selectedParts)
       for (const part of parts) {
         vp.setPartVisibility(part.part_id, selectedParts[part.part_id] !== undefined)
       }
+      vp.setCoGMarker(
+        showCoG && weightBalance !== null
+          ? {
+              visible: true,
+              xM: weightBalance.cogXM,
+              yM: weightBalance.cogYM,
+              zM: weightBalance.cogZM,
+            }
+          : { visible: false, xM: 0, yM: 0.49, zM: 0 },
+      )
     } else {
       if (wasInDesignRef.current) {
         wasInDesignRef.current = false
@@ -293,6 +384,8 @@ export function useDesignStudioV2({
       }
       vp.setCategoryFocus(null)
       vp.setPartVisibility('body_shell', true)
+      vp.setDesignSpecOverrides(null)
+      vp.setCoGMarker(null)
       for (const part of parts) {
         vp.setPartVisibility(part.part_id, true)
       }
@@ -303,8 +396,10 @@ export function useDesignStudioV2({
     parts,
     selectedParts,
     showBodyShell,
+    showCoG,
     validation?.proportions,
     viewportRef,
+    weightBalance,
   ])
 
   useEffect(() => {
@@ -374,6 +469,15 @@ export function useDesignStudioV2({
         await runValidate(selectedPartsRef.current, 'custom', bodyStyleRef.current)
         return
       }
+      const prevVal = validationRef.current
+      const prevPartsSnap = { ...selectedPartsRef.current }
+      const prevMass = prevVal?.bom.total_curb_mass_kg ?? 1538
+      const prevCost = prevVal?.bom.estimated_cost_inr_lakhs ?? 15.95
+      const prevRange = computeEstimatedRangeKm(
+        prevVal,
+        prevPartsSnap,
+        testBenchResultRef.current,
+      )
       try {
         const res = await fetch(`${apiBase}/api/design/v2/prototypes/${prototypeId}/load`, {
           method: 'POST',
@@ -397,68 +501,161 @@ export function useDesignStudioV2({
           label,
           claimedRangeKm: data.validation.vehicle_specs.claimed_range_km,
         })
+        viewportRef.current?.setDesignSpecOverrides(data.selected_parts)
         viewportRef.current?.setVehicleProportions(data.proportions)
-        viewportRef.current?.highlightPartSwap('battery_pack', false)
+        viewportRef.current?.animateArchetypeSwap()
+        const nextRange = computeEstimatedRangeKm(data.validation, data.selected_parts, null)
+        pushSwapDelta(
+          label,
+          `${data.proportions.body_archetype?.replaceAll('_', ' ') ?? data.proportions.body_style}`,
+          data.bom.total_curb_mass_kg - prevMass,
+          nextRange - prevRange,
+          data.bom.estimated_cost_inr_lakhs - prevCost,
+        )
       } catch {
         setErrorMsg('Unable to connect to prototype loader endpoint')
       }
     },
-    [apiBase, onSyncLiveSimulator, runValidate, viewportRef],
+    [apiBase, onSyncLiveSimulator, pushSwapDelta, runValidate, viewportRef],
   )
 
   const startCustomFromScratch = useCallback(async () => {
     setAppliedStatusMsg(null)
     setErrorMsg(null)
     setTestBenchResult(null)
+    dismissSwapDelta()
     setActivePrototypeId('custom')
     setExpandedCategories(new Set<DesignCategoryId>(ALL_CATEGORIES))
     setFocusedCategory(null)
     setSelectedParts({})
     viewportRef.current?.setCategoryFocus(null)
+    viewportRef.current?.setDesignSpecOverrides({})
     viewportRef.current?.selectPart(null)
+    viewportRef.current?.animateArchetypeSwap()
     await runValidate({}, 'custom', bodyStyleRef.current)
-  }, [runValidate, viewportRef])
+  }, [dismissSwapDelta, runValidate, viewportRef])
 
   const setCustomBodyStyle = useCallback(
     async (nextStyle: BodyStyle) => {
       setAppliedStatusMsg(null)
       setTestBenchResult(null)
+      const prevVal = validationRef.current
+      const prevPartsSnap = { ...selectedPartsRef.current }
+      const prevMass = prevVal?.bom.total_curb_mass_kg ?? 1538
+      const prevCost = prevVal?.bom.estimated_cost_inr_lakhs ?? 15.95
+      const prevRange = computeEstimatedRangeKm(prevVal, prevPartsSnap, testBenchResultRef.current)
+
       setBodyStyle(nextStyle)
       setActivePrototypeId('custom')
-      await runValidate(selectedPartsRef.current, 'custom', nextStyle)
+      const nextVal = await runValidate(prevPartsSnap, 'custom', nextStyle)
+      if (nextVal !== null) {
+        if (nextVal.proportions) {
+          viewportRef.current?.setVehicleProportions(nextVal.proportions)
+        }
+        viewportRef.current?.animateArchetypeSwap()
+        const nextRange = computeEstimatedRangeKm(nextVal, prevPartsSnap, null)
+        pushSwapDelta(
+          `Body Style :: ${nextStyle.replaceAll('_', ' ').toUpperCase()}`,
+          'Chassis Architecture',
+          nextVal.bom.total_curb_mass_kg - prevMass,
+          nextRange - prevRange,
+          nextVal.bom.estimated_cost_inr_lakhs - prevCost,
+        )
+      }
     },
-    [runValidate],
+    [pushSwapDelta, runValidate, viewportRef],
   )
 
   const swapPartOption = useCallback(
     async (partId: DesignPartId, specId: string) => {
       setAppliedStatusMsg(null)
       setTestBenchResult(null)
+      const prevPartsSnap = { ...selectedPartsRef.current }
+      const oldSpecId = prevPartsSnap[partId]
+      const prevVal = validationRef.current
+      const prevMass = prevVal?.bom.total_curb_mass_kg ?? 1538
+      const prevCost = prevVal?.bom.estimated_cost_inr_lakhs ?? 15.95
+      const prevRange = computeEstimatedRangeKm(prevVal, prevPartsSnap, testBenchResultRef.current)
+
+      const partMeta = partsRef.current.find((p) => p.part_id === partId)
+      const oldOpt = partMeta?.options.find((o) => o.spec_id === oldSpecId)
+      const newOpt = partMeta?.options.find((o) => o.spec_id === specId)
+
       const nextParts: Partial<Record<DesignPartId, string>> = {
-        ...selectedPartsRef.current,
+        ...prevPartsSnap,
         [partId]: specId,
       }
       setSelectedParts(nextParts)
       setSelectedPartId(partId)
+      viewportRef.current?.setDesignSpecOverrides(nextParts)
       viewportRef.current?.setPartVisibility(partId, true)
-      viewportRef.current?.highlightPartSwap(partId, false)
-      await runValidate(nextParts, activePrototypeIdRef.current, bodyStyleRef.current)
+      viewportRef.current?.highlightPartSwap(partId, true)
+
+      const optMassDelta = newOpt ? Math.round(newOpt.mass_kg - (oldOpt?.mass_kg ?? 0)) : 0
+      const optCostDelta = newOpt
+        ? Number((newOpt.cost_inr_lakhs - (oldOpt?.cost_inr_lakhs ?? 0)).toFixed(2))
+        : 0
+      const optEffDelta = newOpt
+        ? newOpt.efficiency_delta_pct - (oldOpt?.efficiency_delta_pct ?? 0)
+        : 0
+      const optimisticRangeDelta = Math.round(optEffDelta * 3.8 - optMassDelta * 0.14)
+      pushSwapDelta(
+        newOpt?.label ?? specId,
+        partMeta?.name ?? partId,
+        optMassDelta,
+        optimisticRangeDelta,
+        optCostDelta,
+      )
+
+      const nextVal = await runValidate(nextParts, activePrototypeIdRef.current, bodyStyleRef.current)
+      if (nextVal !== null && prevVal !== null) {
+        const nextRange = computeEstimatedRangeKm(nextVal, nextParts, null)
+        pushSwapDelta(
+          newOpt?.label ?? specId,
+          partMeta?.name ?? partId,
+          nextVal.bom.total_curb_mass_kg - prevMass,
+          nextRange - prevRange,
+          nextVal.bom.estimated_cost_inr_lakhs - prevCost,
+        )
+      }
     },
-    [runValidate, viewportRef],
+    [pushSwapDelta, runValidate, viewportRef],
   )
 
   const removePartOption = useCallback(
     async (partId: DesignPartId) => {
       setAppliedStatusMsg(null)
       setTestBenchResult(null)
-      const nextParts: Partial<Record<DesignPartId, string>> = { ...selectedPartsRef.current }
+      const prevPartsSnap = { ...selectedPartsRef.current }
+      const oldSpecId = prevPartsSnap[partId]
+      const prevVal = validationRef.current
+      const prevMass = prevVal?.bom.total_curb_mass_kg ?? 1538
+      const prevCost = prevVal?.bom.estimated_cost_inr_lakhs ?? 15.95
+      const prevRange = computeEstimatedRangeKm(prevVal, prevPartsSnap, testBenchResultRef.current)
+
+      const partMeta = partsRef.current.find((p) => p.part_id === partId)
+      const oldOpt = partMeta?.options.find((o) => o.spec_id === oldSpecId)
+
+      const nextParts: Partial<Record<DesignPartId, string>> = { ...prevPartsSnap }
       delete nextParts[partId]
       setSelectedParts(nextParts)
       setActivePrototypeId('custom')
+      viewportRef.current?.setDesignSpecOverrides(nextParts)
       viewportRef.current?.setPartVisibility(partId, false)
-      await runValidate(nextParts, 'custom', bodyStyleRef.current)
+
+      const nextVal = await runValidate(nextParts, 'custom', bodyStyleRef.current)
+      if (nextVal !== null && prevVal !== null) {
+        const nextRange = computeEstimatedRangeKm(nextVal, nextParts, null)
+        pushSwapDelta(
+          `Removed ${partMeta?.name ?? partId}`,
+          oldOpt?.label ?? 'Slot Empty',
+          nextVal.bom.total_curb_mass_kg - prevMass,
+          nextRange - prevRange,
+          nextVal.bom.estimated_cost_inr_lakhs - prevCost,
+        )
+      }
     },
-    [runValidate, viewportRef],
+    [pushSwapDelta, runValidate, viewportRef],
   )
 
   const autoFixMismatch = useCallback(async () => {
@@ -466,17 +663,34 @@ export function useDesignStudioV2({
     if (!patch || Object.keys(patch).length === 0) return
     setAppliedStatusMsg(null)
     setTestBenchResult(null)
+    const prevPartsSnap = { ...selectedPartsRef.current }
+    const prevVal = validationRef.current
+    const prevMass = prevVal?.bom.total_curb_mass_kg ?? 1538
+    const prevCost = prevVal?.bom.estimated_cost_inr_lakhs ?? 15.95
+    const prevRange = computeEstimatedRangeKm(prevVal, prevPartsSnap, testBenchResultRef.current)
+
     const nextParts: Partial<Record<DesignPartId, string>> = {
-      ...selectedPartsRef.current,
+      ...prevPartsSnap,
       ...patch,
     }
     setSelectedParts(nextParts)
+    viewportRef.current?.setDesignSpecOverrides(nextParts)
     const firstFixed = Object.keys(patch)[0]
     if (firstFixed) {
-      viewportRef.current?.highlightPartSwap(firstFixed, false)
+      viewportRef.current?.highlightPartSwap(firstFixed, true)
     }
-    await runValidate(nextParts, activePrototypeIdRef.current, bodyStyleRef.current)
-  }, [runValidate, validation?.auto_fix_patch, viewportRef])
+    const nextVal = await runValidate(nextParts, activePrototypeIdRef.current, bodyStyleRef.current)
+    if (nextVal !== null && prevVal !== null) {
+      const nextRange = computeEstimatedRangeKm(nextVal, nextParts, null)
+      pushSwapDelta(
+        `Auto-Fixed ${Object.keys(patch).length} Slot(s)`,
+        'Compatibility Guard',
+        nextVal.bom.total_curb_mass_kg - prevMass,
+        nextRange - prevRange,
+        nextVal.bom.estimated_cost_inr_lakhs - prevCost,
+      )
+    }
+  }, [pushSwapDelta, runValidate, validation?.auto_fix_patch, viewportRef])
 
   const applyAndDrive = useCallback(async () => {
     setApplying(true)
@@ -629,6 +843,10 @@ export function useDesignStudioV2({
       return next
     })
   }, [viewportRef])
+
+  const toggleCoG = useCallback(() => {
+    setShowCoG((prev) => !prev)
+  }, [])
 
   const resetCamera = useCallback(() => {
     const vp = viewportRef.current
@@ -851,6 +1069,9 @@ export function useDesignStudioV2({
       selectedPartId,
       simpleMode,
       showBodyShell,
+      showCoG,
+      weightBalance,
+      swapDelta,
       validation,
       testBenchResult,
       showTestModal,
@@ -881,6 +1102,8 @@ export function useDesignStudioV2({
       runAutomatedTest,
       closeTestModal,
       toggleBodyShell,
+      toggleCoG,
+      dismissSwapDelta,
       resetCamera,
       exportBuildJson,
       saveToGarage,
@@ -902,6 +1125,9 @@ export function useDesignStudioV2({
       selectedPartId,
       simpleMode,
       showBodyShell,
+      showCoG,
+      weightBalance,
+      swapDelta,
       validation,
       testBenchResult,
       showTestModal,
@@ -931,6 +1157,8 @@ export function useDesignStudioV2({
       runAutomatedTest,
       closeTestModal,
       toggleBodyShell,
+      toggleCoG,
+      dismissSwapDelta,
       resetCamera,
       exportBuildJson,
       saveToGarage,

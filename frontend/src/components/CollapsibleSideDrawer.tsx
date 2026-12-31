@@ -12,8 +12,8 @@ interface CollapsibleSideDrawerProps {
 }
 
 const DEFAULT_OPEN_WIDTH: Record<'left' | 'right', string> = {
-  left: 'clamp(204px, 16vw, 260px)',
-  right: 'clamp(220px, 18.5vw, 308px)',
+  left: 'var(--rail-left-w, 260px)',
+  right: 'var(--rail-right-w, 300px)',
 }
 
 const BADGE_COLOR: Record<'cyan' | 'amber' | 'crimson', string> = {

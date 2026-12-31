@@ -24,6 +24,7 @@ import {
   BASE_SHELL_WIDTH_M,
   BASE_TRACK_WIDTH_MM,
   buildVehicleDigitalTwin,
+  type DrivetrainLayout,
   NUM_BATTERY_MODULES,
   type ProportionTransform,
   resolveArchetypeForBodyStyle,
@@ -404,6 +405,7 @@ export class ViewportEngine {
   private focusedCategory: DesignCategoryId | null = null
   private shellVisible = true
   private partVisibilityOverrides = new Map<DesignPartId, boolean>()
+  private drivetrainLayoutOverride: DrivetrainLayout | null = null
 
   private moduleSelectCallbacks = new Set<ModuleSelectCallback>()
   private partSelectCallbacks = new Set<PartSelectCallback>()
@@ -832,10 +834,16 @@ export class ViewportEngine {
     const coolingVisible =
       (this.isolatedPartId === null || this.isolatedPartId === 'cooling_loop') &&
       this.partVisibilityOverrides.get('cooling_loop') !== false
+    const layout = this.resolveDesiredDrivetrainLayout()
     for (const obj of hooks.coolingLiquidObjects) {
       obj.visible = showLiquid && coolingVisible
     }
+    for (const obj of hooks.rearCoolingLoopObjects) {
+      obj.visible = showLiquid && coolingVisible && layout !== 'fwd'
+    }
     hooks.coolingBodyMat.color.setHex(showLiquid ? 0x1f3644 : 0x475569)
+
+    this.syncDrivetrainLayout()
 
     const invSpec = this.partSpecs.traction_inverter ?? 'igbt_standard'
     hooks.inverterBodyMat.color.setHex(invSpec === 'sic_performance' ? 0x475569 : 0x2d3748)
@@ -848,6 +856,58 @@ export class ViewportEngine {
 
     const tireSpec = this.partSpecs.tyres_hubs ?? 'eco_low_crr'
     hooks.alloyMat.color.setHex(tireSpec === 'all_terrain_grip' ? 0x948364 : 0x7c8798)
+  }
+
+  getDrivetrainLayout(): DrivetrainLayout {
+    return this.rig.specHooks.drivetrainLayout
+  }
+
+  setDrivetrainLayout(layout: DrivetrainLayout | null): void {
+    this.drivetrainLayoutOverride = layout
+    this.visualsDirty = true
+    this.refreshPartVisuals()
+  }
+
+  private resolveDesiredDrivetrainLayout(): DrivetrainLayout {
+    if (this.drivetrainLayoutOverride !== null) {
+      return this.drivetrainLayoutOverride
+    }
+    const motorSpec = this.partSpecs.pmsm_motor ?? 'pmsm_ipm_std'
+    const arch = this.rig.archetype
+    if (
+      arch === 'coupe_suv' ||
+      arch === 'pickup_utility' ||
+      motorSpec === 'pmsm_hairpin_oil' ||
+      motorSpec === 'pmsm_128kw'
+    ) {
+      return 'awd'
+    }
+    if (arch === 'fastback_sedan') {
+      return 'rwd'
+    }
+    return 'fwd'
+  }
+
+  private syncDrivetrainLayout(): void {
+    const hooks = this.rig.specHooks
+    const layout = this.resolveDesiredDrivetrainLayout()
+    hooks.drivetrainLayout = layout
+
+    const primaryAxleX = layout === 'rwd' ? -BASE_AXLE_HALF_X : BASE_AXLE_HALF_X
+    this.rig.parts.pmsm_motor.anchorLocal.set(primaryAxleX, WHEEL_RADIUS_M, 0)
+    this.rig.parts.reduction_gearbox.anchorLocal.set(primaryAxleX, WHEEL_RADIUS_M, -0.18)
+
+    const motorVisible =
+      (this.isolatedPartId === null || this.isolatedPartId === 'pmsm_motor') &&
+      this.partVisibilityOverrides.get('pmsm_motor') !== false
+    const gearboxVisible =
+      (this.isolatedPartId === null || this.isolatedPartId === 'reduction_gearbox') &&
+      this.partVisibilityOverrides.get('reduction_gearbox') !== false
+
+    hooks.frontEduGroup.visible = motorVisible && layout !== 'rwd'
+    hooks.rearEduGroup.visible = motorVisible && layout !== 'fwd'
+    hooks.frontGearboxGroup.visible = gearboxVisible && layout !== 'rwd'
+    hooks.rearGearboxGroup.visible = gearboxVisible && layout !== 'fwd'
   }
 
   private updateCameraProjections(): void {
@@ -1184,7 +1244,9 @@ export class ViewportEngine {
     useTargetExplode = false,
   ): THREE.Vector3 {
     const binding = this.rig.parts[partId]
-    const entry = binding.movableEntries[0]
+    const entry =
+      binding.movableEntries.find((e) => e.anchorMode !== 'sub_local' && e.obj.visible) ??
+      binding.movableEntries[0]
     if (!entry) {
       return out.copy(binding.anchorLocal)
     }
@@ -1501,6 +1563,8 @@ export class ViewportEngine {
 
     if (!inHealthMode) {
       this.syncSpecVisuals()
+    } else {
+      this.syncDrivetrainLayout()
     }
     this.visualsDirty = false
   }
@@ -1895,6 +1959,12 @@ export class ViewportEngine {
     const wheelOmega = this.displayedSpeedMps / WHEEL_RADIUS_M
     for (const wheel of this.rig.wheelSpinGroups) {
       wheel.rotation.z -= wheelOmega * dt
+    }
+
+    const eduSpins = this.rig.specHooks.eduSpinBindings
+    for (let i = 0; i < eduSpins.length; i++) {
+      const spinItem = eduSpins[i]
+      spinItem.obj.rotation.z -= wheelOmega * spinItem.ratio * dt
     }
 
     const dutyNorm = Math.min(Math.max(this.targetPumpDutyPct / 100.0, 0.0), 1.0)

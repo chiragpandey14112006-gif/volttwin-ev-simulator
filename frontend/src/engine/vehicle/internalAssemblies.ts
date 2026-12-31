@@ -1,16 +1,14 @@
 import * as THREE from 'three'
 import type { DesignPartId } from '../../types/telemetry'
 import { buildBatteryAssembly } from '../parts/batteryAssembly'
+import { buildDrivetrainAssembly } from '../parts/drivetrainAssembly'
 import { buildPowerElectronicsAssembly } from '../parts/powerElectronics'
-import {
-  createCoolantFlowMaterial,
-  createEnergyFlowMaterial,
-} from '../thermalShader'
+import { buildThermalAssembly } from '../parts/thermalAssembly'
+import { createEnergyFlowMaterial } from '../thermalShader'
 import {
   addWireframeOverlay,
   createPartBinding,
   registerPartGroup,
-  tagMeshPart,
 } from './geometryUtils'
 import { makePartMat } from './materials'
 import { buildWheelSpokesForStyle } from './wheels'
@@ -33,10 +31,11 @@ export interface InternalAssembliesResult {
 
 export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssembliesResult {
   // =========================================================================
-  // MODULAR HIGH-DETAIL BATTERY PACK & POWER ELECTRONICS ASSEMBLIES
+  // MODULAR HIGH-DETAIL BATTERY, POWER ELECTRONICS, EDU & THERMAL ASSEMBLIES
   // =========================================================================
   const batteryBuild = buildBatteryAssembly(root)
   const peBuild = buildPowerElectronicsAssembly(root)
+  const eduBuild = buildDrivetrainAssembly(root)
 
   const {
     batteryBinding,
@@ -50,6 +49,8 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     coldPlateFlowMaterials,
   } = batteryBuild
 
+  const thermalBuild = buildThermalAssembly(root, coldPlateFlowMaterials)
+
   const {
     invBinding,
     obcBinding,
@@ -60,120 +61,26 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     energyFlowMaterials,
   } = peBuild
 
-  // 7. PMSM Stator & Differential (Front eAxle core)
-  const motorHousingMat = makePartMat(0x3a4454, 0.88, 0.28, 0x38bdf8, 1.45)
-  const motorCopperMat = makePartMat(0xb85816, 0.93, 0.21, 0xf59e0b, 1.55)
-  const motorGearboxMat = makePartMat(0x1e2530, 0.78, 0.36, 0x000000, 1.2)
-  const motorAxleMat = makePartMat(0x7c8798, 0.92, 0.21, 0x000000, 1.5)
+  const {
+    motorBinding,
+    gearboxBinding,
+    frontEduGroup,
+    rearEduGroup,
+    frontGearboxGroup,
+    rearGearboxGroup,
+    eduSpinBindings,
+  } = eduBuild
 
-  const frontMotorGroup = new THREE.Group()
-  frontMotorGroup.position.set(1.29, WHEEL_RADIUS_M, 0)
-  const statorGeom = new THREE.CylinderGeometry(0.145, 0.145, 0.30, 24)
-  statorGeom.rotateX(Math.PI / 2)
-  frontMotorGroup.add(new THREE.Mesh(statorGeom, motorHousingMat))
-  addWireframeOverlay(frontMotorGroup, statorGeom, 0x64748b, 0.55, 20)
-  const windingGeom = new THREE.CylinderGeometry(0.132, 0.132, 0.35, 24)
-  windingGeom.rotateX(Math.PI / 2)
-  frontMotorGroup.add(new THREE.Mesh(windingGeom, motorCopperMat))
-  const mFinGeom = new THREE.CylinderGeometry(0.162, 0.162, 0.014, 24)
-  mFinGeom.rotateX(Math.PI / 2)
-  for (let i = -3; i <= 3; i++) {
-    const fin = new THREE.Mesh(mFinGeom, motorGearboxMat)
-    fin.position.z = i * 0.04
-    frontMotorGroup.add(fin)
-  }
-  const diffGeom = new THREE.BoxGeometry(0.24, 0.22, 0.22)
-  const diffMesh = new THREE.Mesh(diffGeom, motorGearboxMat)
-  diffMesh.position.set(-0.08, -0.02, 0.22)
-  frontMotorGroup.add(diffMesh)
-  addWireframeOverlay(diffMesh, diffGeom, 0x475569, 0.5, 20)
-  const axleGeom = new THREE.CylinderGeometry(0.024, 0.024, 1.54, 12)
-  axleGeom.rotateX(Math.PI / 2)
-  frontMotorGroup.add(new THREE.Mesh(axleGeom, motorAxleMat))
-  root.add(frontMotorGroup)
-
-  const motorBinding = createPartBinding(
-    'pmsm_motor',
-    'PMSM Stator & Gearbox',
-    'powertrain_drive',
-    true,
-    frontMotorGroup.position.clone(),
-  )
-  motorBinding.solidMaterials.push(motorHousingMat, motorCopperMat, motorGearboxMat, motorAxleMat)
-  registerPartGroup(motorBinding, frontMotorGroup, new THREE.Vector3(0.20, -0.05, 0.0), 'front_axle')
-
-  // 8. Thermal Cooling Loop (Radiator + pump + animated coolant tubing)
-  const coolingGroup = new THREE.Group()
-  root.add(coolingGroup)
-  const coolingBodyMat = makePartMat(0x1f3644, 0.65, 0.38, 0x38bdf8)
-  const radGeom = new THREE.BoxGeometry(0.055, 0.38, 0.74)
-  const radMesh = new THREE.Mesh(radGeom, coolingBodyMat)
-  radMesh.position.set(1.78, 0.48, 0)
-  coolingGroup.add(radMesh)
-  addWireframeOverlay(radMesh, radGeom, 0x38bdf8, 0.72, 20)
-
-  const coolingLiquidObjects: THREE.Object3D[] = []
-  const coolantFlowMaterials: THREE.ShaderMaterial[] = [...coldPlateFlowMaterials]
-
-  const pumpGeom = new THREE.CylinderGeometry(0.065, 0.065, 0.16, 16)
-  pumpGeom.rotateZ(Math.PI / 2)
-  const pumpMesh = new THREE.Mesh(pumpGeom, coolingBodyMat)
-  pumpMesh.position.set(1.52, 0.36, 0.24)
-  coolingGroup.add(pumpMesh)
-  coolingLiquidObjects.push(pumpMesh)
-
-  const pipeCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(1.76, 0.44, 0.24),
-    new THREE.Vector3(1.52, 0.36, 0.24),
-    new THREE.Vector3(1.24, 0.32, 0.26),
-    new THREE.Vector3(0.98, 0.23, 0.26),
-  ])
-  const pipeMesh = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve, 28, 0.013, 10, false), coolingBodyMat)
-  coolingGroup.add(pipeMesh)
-  coolingLiquidObjects.push(pipeMesh)
-
-  const coolantFlowMat = createCoolantFlowMaterial()
-  const coolantFlowMesh = new THREE.Mesh(
-    new THREE.TubeGeometry(pipeCurve, 32, 0.019, 10, false),
-    coolantFlowMat,
-  )
-  tagMeshPart(coolantFlowMesh, 'cooling_loop', 'Thermal Cooling Loop & Chiller', 'thermal_cabin')
-  coolingGroup.add(coolantFlowMesh)
-  coolingLiquidObjects.push(coolantFlowMesh)
-  coolantFlowMaterials.push(coolantFlowMat)
-
-  const coolingBinding = createPartBinding(
-    'cooling_loop',
-    'Thermal Cooling Loop & Chiller',
-    'thermal_cabin',
-    true,
-    new THREE.Vector3(1.72, 0.48, 0.08),
-  )
-  coolingBinding.solidMaterials.push(coolingBodyMat)
-  registerPartGroup(coolingBinding, coolingGroup, new THREE.Vector3(0.36, 0.14, 0.0), 'front_overhang')
-
-  // 9. Cabin HVAC Heat Pump (Firewall-mounted compressor assembly)
-  const hvacGroup = new THREE.Group()
-  hvacGroup.position.set(1.00, 0.68, -0.32)
-  root.add(hvacGroup)
-  const hvacMat = makePartMat(0x283546, 0.70, 0.38, 0x38bdf8)
-  const hvacBoxGeom = new THREE.BoxGeometry(0.24, 0.16, 0.22)
-  hvacGroup.add(new THREE.Mesh(hvacBoxGeom, hvacMat))
-  addWireframeOverlay(hvacGroup, hvacBoxGeom, 0x64748b, 0.55, 20)
-  const compGeom = new THREE.CylinderGeometry(0.055, 0.055, 0.16, 16)
-  compGeom.rotateZ(Math.PI / 2)
-  const compMesh = new THREE.Mesh(compGeom, hvacMat)
-  compMesh.position.set(-0.02, -0.09, 0.04)
-  hvacGroup.add(compMesh)
-  const hvacBinding = createPartBinding(
-    'hvac_heat_pump',
-    'Cabin HVAC Heat Pump',
-    'thermal_cabin',
-    true,
-    hvacGroup.position.clone(),
-  )
-  hvacBinding.solidMaterials.push(hvacMat)
-  registerPartGroup(hvacBinding, hvacGroup, new THREE.Vector3(0.06, 0.32, -0.36), 'bulkhead')
+  const {
+    coolingBinding,
+    hvacBinding,
+    fanBinding,
+    coolingLiquidObjects,
+    rearCoolingLoopObjects,
+    coolingBodyMat,
+    coolantFlowMaterials,
+    radiatorFanRotors,
+  } = thermalBuild
 
   // 10. Regen + Hydraulic Brakes, 11. Suspension Struts + Control Arms, 12. Tyres & Hubs
   const brakeRotorMat = makePartMat(0x64748b, 0.91, 0.23, 0xef4444, 1.5)
@@ -470,41 +377,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   ccs2Binding.solidMaterials.push(ccs2HousingMat, ccs2PinMat)
   registerPartGroup(ccs2Binding, ccs2Group, new THREE.Vector3(0.32, 0.18, 0.18), 'front_overhang')
 
-  // 14. Single-Speed Reduction Gearbox & Differential (Mated directly to PMSM -Z face)
-  const gearboxGroup = new THREE.Group()
-  gearboxGroup.position.set(1.25, WHEEL_RADIUS_M, -0.26)
-  root.add(gearboxGroup)
-  const gearboxMat = makePartMat(0x2a3442, 0.80, 0.34, 0x38bdf8)
-  const gearboxRibMat = makePartMat(0x475569, 0.85, 0.28)
-
-  const gbPrimaryGeom = new THREE.CylinderGeometry(0.135, 0.142, 0.15, 22)
-  gbPrimaryGeom.rotateX(Math.PI / 2)
-  gearboxGroup.add(new THREE.Mesh(gbPrimaryGeom, gearboxMat))
-  addWireframeOverlay(gearboxGroup, gbPrimaryGeom, 0x94a3b8, 0.62, 20)
-
-  const gbDiffBulbGeom = new THREE.CylinderGeometry(0.105, 0.105, 0.12, 20)
-  gbDiffBulbGeom.rotateX(Math.PI / 2)
-  const gbDiffBulb = new THREE.Mesh(gbDiffBulbGeom, gearboxMat)
-  gbDiffBulb.position.set(-0.07, -0.025, -0.02)
-  gearboxGroup.add(gbDiffBulb)
-  addWireframeOverlay(gbDiffBulb, gbDiffBulbGeom, 0x64748b, 0.52, 20)
-
-  const gbRibGeom = new THREE.BoxGeometry(0.24, 0.012, 0.14)
-  for (let r = -2; r <= 2; r++) {
-    const rib = new THREE.Mesh(gbRibGeom, gearboxRibMat)
-    rib.position.set(0, r * 0.045, 0)
-    rib.userData.skipPick = true
-    gearboxGroup.add(rib)
-  }
-  const gearboxBinding = createPartBinding(
-    'reduction_gearbox',
-    'Single-Speed Reduction Gearbox',
-    'powertrain_drive',
-    false,
-    gearboxGroup.position.clone(),
-  )
-  gearboxBinding.solidMaterials.push(gearboxMat, gearboxRibMat)
-  registerPartGroup(gearboxBinding, gearboxGroup, new THREE.Vector3(-0.12, -0.08, -0.26), 'front_axle')
+  // 14. Reduction gearbox & differential handled cleanly in buildDrivetrainAssembly
 
   // 15. Vehicle Control Unit (Shielded central aluminum ECU behind dashboard bulkhead)
   const vcuGroup = new THREE.Group()
@@ -573,53 +446,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   aux12vBinding.solidMaterials.push(auxCaseMat, auxPosMat, auxNegMat)
   registerPartGroup(aux12vBinding, aux12vGroup, new THREE.Vector3(0.14, 0.30, -0.26), 'front_overhang')
 
-  // 18. Front Condenser & Dual-Shroud Cooling Fan Module (Directly behind radiator core)
-  const fanGroup = new THREE.Group()
-  fanGroup.position.set(1.70, 0.48, 0.0)
-  root.add(fanGroup)
-  const fanShroudMat = makePartMat(0x1b222c, 0.62, 0.42)
-  const fanBladeMat = makePartMat(0x38bdf8, 0.55, 0.34, 0x38bdf8)
-  const radiatorFanRotors: THREE.Group[] = []
-
-  const shroudFrameGeom = new THREE.BoxGeometry(0.025, 0.36, 0.72)
-  fanGroup.add(new THREE.Mesh(shroudFrameGeom, fanShroudMat))
-  addWireframeOverlay(fanGroup, shroudFrameGeom, 0x475569, 0.5, 20)
-
-  const shroudRingGeom = new THREE.TorusGeometry(0.145, 0.012, 10, 26)
-  shroudRingGeom.rotateY(Math.PI / 2)
-  const fanHubGeom = new THREE.CylinderGeometry(0.034, 0.034, 0.028, 16)
-  fanHubGeom.rotateZ(Math.PI / 2)
-  const bladeGeom = new THREE.BoxGeometry(0.008, 0.115, 0.026)
-
-  for (const zCenter of [-0.18, 0.18]) {
-    const ring = new THREE.Mesh(shroudRingGeom, fanShroudMat)
-    ring.position.set(-0.012, 0, zCenter)
-    fanGroup.add(ring)
-
-    const rotor = new THREE.Group()
-    rotor.position.set(-0.016, 0, zCenter)
-    rotor.add(new THREE.Mesh(fanHubGeom, fanShroudMat))
-    for (let b = 0; b < 6; b++) {
-      const ang = (b * Math.PI * 2) / 6
-      const blade = new THREE.Mesh(bladeGeom, fanBladeMat)
-      blade.position.set(0, Math.cos(ang) * 0.075, Math.sin(ang) * 0.075)
-      blade.rotation.x = ang
-      blade.rotation.y = 0.35
-      blade.userData.skipPick = true
-      rotor.add(blade)
-    }
-    fanGroup.add(rotor)
-    radiatorFanRotors.push(rotor)
-  }
-  const fanBinding = createPartBinding(
-    'radiator_fan_module',
-    'Front Condenser & Cooling Fan',
-    'thermal_cabin',
-    false,
-    fanGroup.position.clone(),
-  )
-  fanBinding.solidMaterials.push(fanShroudMat, fanBladeMat)
-  registerPartGroup(fanBinding, fanGroup, new THREE.Vector3(0.24, 0.14, 0.0), 'front_overhang')
+  // 18. Front Condenser & Cooling Fan assembly handled cleanly in buildThermalAssembly
 
   // 19. Under-Cell Cold Plate & TIM Interface handled cleanly in buildBatteryAssembly
 
@@ -894,6 +721,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
       brakeRotorMat,
       brakeCaliperMat,
       coolingLiquidObjects,
+      rearCoolingLoopObjects,
       coolingBodyMat,
       coolantFlowMaterials,
       radiatorFanRotors,
@@ -908,6 +736,12 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
       chargingFlowMaterials,
       stationStatusLedMat,
       ccs2InternalFlowMesh,
+      drivetrainLayout: 'fwd',
+      frontEduGroup,
+      rearEduGroup,
+      frontGearboxGroup,
+      rearGearboxGroup,
+      eduSpinBindings,
     },
   }
 }

@@ -309,12 +309,20 @@ export interface PartVisualBinding {
   movableEntries: PartMovableEntry[]
 }
 
+export type DrivetrainLayout = 'fwd' | 'rwd' | 'awd'
+
+export interface EduSpinBinding {
+  obj: THREE.Object3D
+  ratio: number
+}
+
 export interface SpecVisualHooks {
   bmsLedMat: THREE.MeshStandardMaterial
   ccs2LedMat: THREE.MeshStandardMaterial
   brakeRotorMat: THREE.MeshStandardMaterial
   brakeCaliperMat: THREE.MeshStandardMaterial
   coolingLiquidObjects: THREE.Object3D[]
+  rearCoolingLoopObjects: THREE.Object3D[]
   coolingBodyMat: THREE.MeshStandardMaterial
   coolantFlowMaterials: THREE.ShaderMaterial[]
   radiatorFanRotors: THREE.Group[]
@@ -329,6 +337,12 @@ export interface SpecVisualHooks {
   chargingFlowMaterials: THREE.ShaderMaterial[]
   stationStatusLedMat: THREE.MeshStandardMaterial
   ccs2InternalFlowMesh: THREE.Mesh
+  drivetrainLayout: DrivetrainLayout
+  frontEduGroup: THREE.Group
+  rearEduGroup: THREE.Group
+  frontGearboxGroup: THREE.Group
+  rearGearboxGroup: THREE.Group
+  eduSpinBindings: EduSpinBinding[]
 }
 
 export interface ShellBuildResult {

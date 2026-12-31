@@ -7,6 +7,7 @@ import pytest
 
 from app.api.main import app
 from app.api.schemas import (
+    AllPartsHealthListResponse,
     DesignCatalogResponse,
     EnvironmentPresetsResponse,
     EnvironmentResponse,
@@ -15,7 +16,9 @@ from app.api.schemas import (
     PartsHealthListResponse,
     VehicleHealthResponse,
 )
-from app.physics.simulator import EVSimulator, SimulationConfig
+from app.design.parts_catalog import DESIGN_PARTS_CATALOG, get_catalog_payload
+from app.physics.environment import EnvironmentConfig
+from app.physics.simulator import EVSimulator, FaultFlags, SimulationConfig
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "shared" / "telemetry_contract.json"
 
@@ -194,3 +197,203 @@ def test_phase2_rest_endpoints_pydantic_schemas_and_ws_commands() -> None:
             repaired_frames = [ws.receive_json() for _ in range(6)]
             validator.validate(repaired_frames[-1])
             assert not any("P0A94" in alert for alert in repaired_frames[-1]["active_dtc_alerts"])
+
+
+def test_parts_catalog_mechanical_metadata_and_sub_components() -> None:
+    expected_subsystems = {
+        "Battery & HV Pack",
+        "Electric Drive Unit (EDU)",
+        "Power Electronics",
+        "Thermal Management",
+        "Chassis/Suspension/Brakes",
+        "Body/Aero/ADAS",
+    }
+
+    assert len(DESIGN_PARTS_CATALOG) == 24
+    seen_subsystems: dict[str, int] = {}
+    for part in DESIGN_PARTS_CATALOG:
+        seen_subsystems[part.subsystem] = seen_subsystems.get(part.subsystem, 0) + 1
+        assert part.dimensions_mm.length_mm > 0.0
+        assert part.dimensions_mm.width_mm > 0.0
+        assert part.dimensions_mm.height_mm > 0.0
+        assert len(part.material_spec.strip()) > 10
+        assert len(part.mount_zone.strip()) > 5
+        assert len(part.inspection_notes.strip()) > 10
+        assert part.operating_temp_c.min_c < part.operating_temp_c.nominal_c < part.operating_temp_c.max_c
+        assert len(part.sub_components) >= 4
+        sub_ids = [sub.sub_id for sub in part.sub_components]
+        assert len(sub_ids) == len(set(sub_ids))
+        for sub in part.sub_components:
+            assert sub.name.strip()
+            assert sub.material.strip()
+            assert sub.role.strip()
+            assert sub.inspection_check.strip()
+
+    assert set(seen_subsystems.keys()) == expected_subsystems
+    assert all(count == 4 for count in seen_subsystems.values())
+
+    with TestClient(app) as client:
+        res = client.get("/api/design/v2/catalog")
+        assert res.status_code == 200
+        payload = res.json()
+        assert payload["total_categories"] == 6
+        assert payload["total_parts"] == 24
+        for item in payload["parts"]:
+            assert item["subsystem"] in expected_subsystems
+            dims = item["dimensions_mm"]
+            assert dims["length_mm"] > 0 and dims["width_mm"] > 0 and dims["height_mm"] > 0
+            assert len(item["sub_components"]) >= 4
+            assert item["material_spec"]
+            assert item["mount_zone"]
+            assert item["inspection_notes"]
+
+    direct_payload = get_catalog_payload()
+    assert len(direct_payload["parts"]) == 24
+
+
+def test_extended_mechanical_parts_wear_thermal_stress_and_spec_deltas() -> None:
+    baseline_ext_specs = {
+        "ccs2_charge_port": "ccs2_50kw",
+        "reduction_gearbox": "gearbox_std_helical",
+        "vcu_controller": "vcu_standard_modes",
+        "hv_pdu_junction": "pdu_std_pyro",
+        "aux_12v_battery": "aux_12v_agm",
+        "radiator_fan_module": "fan_single_speed",
+        "battery_thermal_plate": "plate_std_alu",
+        "abs_esp_module": "esp_standard",
+        "body_safety_cage": "cage_high_tensile",
+        "underbody_skid_plate": "skid_steel_splash",
+        "eps_steering_rack": "eps_city_light",
+        "adas_tcu_suite": "safety_6airbags_tcu",
+    }
+    upgraded_ext_specs = {
+        "ccs2_charge_port": "ccs2_100kw",
+        "reduction_gearbox": "gearbox_precision_low_noise",
+        "vcu_controller": "vcu_custom_regen_tv",
+        "hv_pdu_junction": "pdu_dual_relay_smart",
+        "aux_12v_battery": "aux_12v_lfp",
+        "radiator_fan_module": "fan_variable_brushless",
+        "battery_thermal_plate": "plate_dual_channel",
+        "abs_esp_module": "esp_ibooster_regen",
+        "body_safety_cage": "cage_uhts_5star_bncap",
+        "underbody_skid_plate": "skid_composite_impact",
+        "eps_steering_rack": "eps_dual_pinion",
+        "adas_tcu_suite": "safety_l2_adas_tcu",
+    }
+    harsh_env = EnvironmentConfig(
+        ambient_temp_c=44.0,
+        road_surface="gravel_rough",
+        precipitation_mmh=6.0,
+        solar_load_wm2=850.0,
+    )
+
+    def _run_mechanical_cycle(ext_specs: dict[str, str]) -> tuple[EVSimulator, dict[str, dict[str, object]]]:
+        sim = EVSimulator(
+            SimulationConfig(
+                profile_id="compact_suv_45",
+                mode="manual",
+                environment=harsh_env,
+                design_part_specs=ext_specs,
+            )
+        )
+        sim.set_manual_inputs(throttle=0.85, brake=0.0, regen_level=2, grade_pct=7.5)
+        sim.step(300, serialize=False)
+        sim.set_manual_inputs(throttle=0.0, brake=0.55, regen_level=2, grade_pct=-6.0)
+        sim.step(100, serialize=False)
+        drive_rows = {
+            str(item["part_id"]): item
+            for item in sim.parts_health.serialize_all_parts(sim.battery.max_temp_c)
+        }
+        return sim, drive_rows
+
+    base_sim, base_drive = _run_mechanical_cycle(baseline_ext_specs)
+    upg_sim, upg_drive = _run_mechanical_cycle(upgraded_ext_specs)
+
+    assert len(base_drive) == 24
+    for pid in baseline_ext_specs:
+        row = base_drive[pid]
+        if pid != "ccs2_charge_port":
+            assert float(row["wear_rate"]) > 0.0, f"{pid} should accumulate positive driving wear_rate"
+        assert 2.0 <= float(row["stress_pct"]) <= 100.0
+        assert float(row["health_pct"]) <= 100.0
+        assert row["metrics"]
+
+    assert float(upg_drive["reduction_gearbox"]["efficiency_pct"]) > float(
+        base_drive["reduction_gearbox"]["efficiency_pct"]
+    )
+    assert float(upg_drive["reduction_gearbox"]["wear_rate"]) < float(
+        base_drive["reduction_gearbox"]["wear_rate"]
+    )
+    assert float(upg_drive["battery_thermal_plate"]["metrics"]["thermal_res_ckw"]) < float(  # type: ignore[index]
+        base_drive["battery_thermal_plate"]["metrics"]["thermal_res_ckw"]  # type: ignore[index]
+    )
+    assert float(upg_drive["underbody_skid_plate"]["metrics"]["impact_load_g"]) < float(  # type: ignore[index]
+        base_drive["underbody_skid_plate"]["metrics"]["impact_load_g"]  # type: ignore[index]
+    )
+    assert float(upg_drive["underbody_skid_plate"]["wear_rate"]) < float(
+        base_drive["underbody_skid_plate"]["wear_rate"]
+    )
+    assert float(upg_drive["eps_steering_rack"]["metrics"]["eps_load_a"]) < float(  # type: ignore[index]
+        base_drive["eps_steering_rack"]["metrics"]["eps_load_a"]  # type: ignore[index]
+    )
+    assert float(upg_drive["eps_steering_rack"]["temp_c"]) < float(base_drive["eps_steering_rack"]["temp_c"])
+    assert float(upg_drive["radiator_fan_module"]["metrics"]["airflow_cfm"]) > float(  # type: ignore[index]
+        base_drive["radiator_fan_module"]["metrics"]["airflow_cfm"]  # type: ignore[index]
+    )
+    assert float(upg_drive["body_safety_cage"]["metrics"]["chassis_stress_mpa"]) < float(  # type: ignore[index]
+        base_drive["body_safety_cage"]["metrics"]["chassis_stress_mpa"]  # type: ignore[index]
+    )
+    assert float(upg_drive["hv_pdu_junction"]["metrics"]["contact_drop_mv"]) < float(  # type: ignore[index]
+        base_drive["hv_pdu_junction"]["metrics"]["contact_drop_mv"]  # type: ignore[index]
+    )
+
+    # Check DC fast-charging inlet loading and repair reset across all 24 parts
+    base_sim.set_charging_config(charger_id="dc_ultrafast_120kw", soc_pct=25.0, reset_session=True)
+    base_sim.set_mode("charging")
+    base_sim.step(120, serialize=False)
+    charge_rows = {
+        str(item["part_id"]): item
+        for item in base_sim.parts_health.serialize_all_parts(base_sim.battery.max_temp_c)
+    }
+    ccs2_metrics = charge_rows["ccs2_charge_port"]["metrics"]
+    assert float(charge_rows["ccs2_charge_port"]["wear_rate"]) > 0.0
+    assert float(ccs2_metrics["port_current_a"]) > 50.0  # type: ignore[index]
+    assert float(ccs2_metrics["contact_loss_w"]) > 0.0  # type: ignore[index]
+
+    base_sim.repair_all_parts()
+    repaired_rows = base_sim.parts_health.serialize_all_parts(base_sim.battery.max_temp_c)
+    for row in repaired_rows:
+        assert row["health_pct"] == 100.0
+        assert row["wear_rate"] == 0.0
+        assert row["dtc_codes"] == []
+    assert base_sim.parts_health.collect_active_dtc_alerts(FaultFlags(), base_sim.battery.max_temp_c) == []
+
+    # Check extreme pin overtemp triggers extended DTC and /api/health/all validates cleanly
+    upg_sim.parts_health.step(
+        dt_s=0.5,
+        env=harsh_env,
+        battery=upg_sim.battery,
+        drive=upg_sim._last_drivetrain,
+        speed_mps=0.0,
+        faults=FaultFlags(),
+        pack_capacity_kwh=45.0,
+        nominal_voltage_v=358.4,
+        charging_grid_kw=95.0,
+        charging_supply_type="DC",
+        ccs2_pin_temp_c=84.5,
+    )
+    overtemp_rows = {
+        str(item["part_id"]): item
+        for item in upg_sim.parts_health.serialize_all_parts(upg_sim.battery.max_temp_c)
+    }
+    assert "P0CF3 Charge Inlet Pin Overtemp" in overtemp_rows["ccs2_charge_port"]["dtc_codes"]
+    assert "P0CF3 Charge Inlet Pin Overtemp" in upg_sim.parts_health.collect_active_dtc_alerts(
+        FaultFlags(), upg_sim.battery.max_temp_c
+    )
+
+    with TestClient(app) as client:
+        all_health_res = client.get("/api/health/all-parts")
+        assert all_health_res.status_code == 200
+        validated = AllPartsHealthListResponse.model_validate(all_health_res.json())
+        assert validated.total_parts == 24
+        assert len(validated.parts) == 24

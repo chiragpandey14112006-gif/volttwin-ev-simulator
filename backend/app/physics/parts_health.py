@@ -464,6 +464,46 @@ def _classify_status(health_pct: float, stress_pct: float, fault_active: bool) -
 
 
 @dataclass(frozen=True, slots=True)
+class _ExtendedPartThreshold:
+    """Engineering thermal limit, DTC code, and baseline efficiency for an extended 24-part module."""
+
+    max_safe_temp_c: float
+    dtc_code: str
+    default_eff_pct: float
+
+
+_EXT_PART_THRESHOLDS: dict[str, _ExtendedPartThreshold] = {
+    "ccs2_charge_port": _ExtendedPartThreshold(80.0, "P0CF3 Charge Inlet Pin Overtemp", 98.8),
+    "reduction_gearbox": _ExtendedPartThreshold(118.0, "P0711 Gearbox ATF Overheat / Gear Wear", 97.4),
+    "vcu_controller": _ExtendedPartThreshold(82.0, "U0100 VCU Thermal / Compute Overload", 99.5),
+    "hv_pdu_junction": _ExtendedPartThreshold(95.0, "P0AA6 HV PDU Contactor Thermal / Iso Risk", 99.3),
+    "aux_12v_battery": _ExtendedPartThreshold(58.0, "P0562 12V Aux Battery Undervoltage / Sulfation", 96.5),
+    "radiator_fan_module": _ExtendedPartThreshold(98.0, "P0480 Condenser Fan Overduty / Restriction", 89.5),
+    "battery_thermal_plate": _ExtendedPartThreshold(68.0, "P0A9A Cold Plate Thermal Resistance / Flow Fault", 96.0),
+    "abs_esp_module": _ExtendedPartThreshold(110.0, "C0035 ABS/ESP Hydraulic Valve & Slip Intervention", 98.2),
+    "body_safety_cage": _ExtendedPartThreshold(88.0, "C1095 BIW Structural Fatigue / Peak Torsional Load", 100.0),
+    "underbody_skid_plate": _ExtendedPartThreshold(95.0, "P0AC0 Underbody Shield High-G Belly Impact", 99.6),
+    "eps_steering_rack": _ExtendedPartThreshold(105.0, "C0545 EPS Rack Motor Thermal / Assist Overload", 94.5),
+    "adas_tcu_suite": _ExtendedPartThreshold(82.0, "U0401 ADAS Radar / Camera Thermal Derate", 95.8),
+}
+
+_LEGACY_TO_EXT_SUBSYSTEM: dict[PartId, tuple[str, ...]] = {
+    "battery_pack": ("ccs2_charge_port",),
+    "bms_controller": ("ccs2_charge_port",),
+    "obc_charger": ("ccs2_charge_port",),
+    "pmsm_motor": ("reduction_gearbox",),
+    "traction_inverter": ("reduction_gearbox", "hv_pdu_junction"),
+    "hv_busbar_harness": ("hv_pdu_junction",),
+    "dcdc_converter": ("aux_12v_battery", "vcu_controller"),
+    "cooling_loop": ("radiator_fan_module", "battery_thermal_plate"),
+    "hvac_heat_pump": ("radiator_fan_module",),
+    "brake_system": ("abs_esp_module",),
+    "tyres_hubs": ("abs_esp_module", "eps_steering_rack"),
+    "suspension_struts": ("eps_steering_rack", "body_safety_cage", "underbody_skid_plate", "adas_tcu_suite"),
+}
+
+
+@dataclass(frozen=True, slots=True)
 class SubsystemModifiers:
     """Physical performance modifiers derived from active part specs, faults, and environment."""
 
@@ -520,8 +560,26 @@ class PartsHealthManager:
         self._ext_stress_pct: dict[str, float] = {}
         self._ext_wear_rate: dict[str, float] = {}
         self._ext_eff_pct: dict[str, float] = {}
+        self._ext_dtc_codes: dict[str, list[str]] = {}
         self._ext_metrics: dict[str, dict[str, float]] = {}
         self._populate_initial_metrics(ambient_temp_c)
+
+    @staticmethod
+    def _initial_ext_metrics_map(t_amb: float) -> dict[str, dict[str, float]]:
+        return {
+            "ccs2_charge_port": {"pin_temp_c": round(t_amb, 2), "port_current_a": 0.0, "thermal_derate_pct": 0.0, "contact_loss_w": 0.0, "contact_res_mohm": 0.44},
+            "reduction_gearbox": {"oil_temp_c": round(t_amb, 2), "gear_mesh_torque_nm": 0.0, "ratio": 8.9, "gear_loss_kw": 0.0, "bearing_load_pct": 4.0},
+            "vcu_controller": {"cpu_load_pct": 31.0, "can_bus_load_pct": 24.0, "loop_rate_hz": 20.0, "soc_margin_c": round(82.0 - (t_amb + 6.0), 1)},
+            "hv_pdu_junction": {"contactor_temp_c": round(t_amb + 1.5, 2), "bus_current_a": 0.0, "insulation_mohm": 495.0, "contact_drop_mv": 0.0, "pdu_loss_w": 6.0},
+            "aux_12v_battery": {"aux_12v_soc_pct": 96.5, "terminal_v": 13.7, "ripple_mv": 18.0, "crank_reserve_pct": 96.5, "esr_mohm": 5.2},
+            "radiator_fan_module": {"fan_duty_pct": 25.0, "airflow_cfm": 380.0, "motor_power_w": 36.0, "condenser_dp_pa": 115.0},
+            "battery_thermal_plate": {"plate_temp_c": round(t_amb, 2), "heat_rejected_kw": 0.0, "thermal_res_ckw": 0.012, "cell_delta_c": 0.0},
+            "abs_esp_module": {"slip_intervention_pct": 0.0, "regen_blend_ratio": 1.0, "hydraulic_bar": 0.0, "hcu_valve_duty_pct": 0.0},
+            "body_safety_cage": {"chassis_stress_mpa": 18.5, "torsional_load_pct": 6.0, "peak_g": 1.0, "fatigue_index": 0.0},
+            "underbody_skid_plate": {"impact_load_g": 1.0, "shield_temp_c": round(t_amb, 2), "clearance_margin_pct": 96.0, "absorbed_energy_j": 0.0},
+            "eps_steering_rack": {"eps_load_a": 2.4, "steering_assist_pct": 35.0, "rack_temp_c": round(t_amb + 1.0, 2), "assist_torque_nm": 4.2},
+            "adas_tcu_suite": {"adas_power_w": 18.0, "radar_temp_c": round(t_amb + 4.0, 2), "packet_rate_hz": 20.0, "sensor_snr_db": 26.0},
+        }
 
     def _populate_initial_metrics(self, t_amb: float) -> None:
         self._eff_pct = {
@@ -569,40 +627,49 @@ class PartsHealthManager:
         self._ext_health_pct = {k: 100.0 for k in self._ext_temps_c}
         self._ext_stress_pct = {k: 4.0 for k in self._ext_temps_c}
         self._ext_wear_rate = {k: 0.0 for k in self._ext_temps_c}
-        self._ext_eff_pct = {
-            "ccs2_charge_port": 98.8,
-            "reduction_gearbox": 97.4,
-            "vcu_controller": 99.5,
-            "hv_pdu_junction": 99.3,
-            "aux_12v_battery": 96.5,
-            "radiator_fan_module": 86.0,
-            "battery_thermal_plate": 94.0,
-            "abs_esp_module": 98.2,
-            "body_safety_cage": 100.0,
-            "underbody_skid_plate": 100.0,
-            "eps_steering_rack": 94.5,
-            "adas_tcu_suite": 95.0,
-        }
-        self._ext_metrics = {
-            "ccs2_charge_port": {"pin_temp_c": round(t_amb, 2), "port_current_a": 0.0, "thermal_derate_pct": 0.0},
-            "reduction_gearbox": {"oil_temp_c": round(t_amb, 2), "gear_mesh_torque_nm": 0.0, "ratio": 8.9},
-            "vcu_controller": {"cpu_load_pct": 31.0, "can_bus_load_pct": 24.0, "loop_rate_hz": 20.0},
-            "hv_pdu_junction": {"contactor_temp_c": round(t_amb + 1.5, 2), "bus_current_a": 0.0, "insulation_mohm": 495.0},
-            "aux_12v_battery": {"aux_12v_soc_pct": 96.5, "terminal_v": 13.7, "ripple_mv": 18.0},
-            "radiator_fan_module": {"fan_duty_pct": 25.0, "airflow_cfm": 380.0, "motor_power_w": 36.0},
-            "battery_thermal_plate": {"plate_temp_c": round(t_amb, 2), "heat_rejected_kw": 0.0, "thermal_res_ckw": 0.018},
-            "abs_esp_module": {"slip_intervention_pct": 0.0, "regen_blend_ratio": 1.0, "hydraulic_bar": 0.0},
-            "body_safety_cage": {"chassis_stress_mpa": 18.5, "torsional_load_pct": 6.0, "peak_g": 1.0},
-            "underbody_skid_plate": {"impact_load_g": 1.0, "shield_temp_c": round(t_amb, 2), "clearance_margin_pct": 96.0},
-            "eps_steering_rack": {"eps_load_a": 2.4, "steering_assist_pct": 35.0, "rack_temp_c": round(t_amb + 1.0, 2)},
-            "adas_tcu_suite": {"adas_power_w": 18.0, "radar_temp_c": round(t_amb + 4.0, 2), "packet_rate_hz": 20.0},
-        }
+        self._ext_dtc_codes = {k: [] for k in self._ext_temps_c}
+        self._ext_eff_pct = {k: meta.default_eff_pct for k, meta in _EXT_PART_THRESHOLDS.items()}
+        self._ext_metrics = self._initial_ext_metrics_map(t_amb)
+        self._refresh_ext_spec_baselines()
+
+    def _refresh_ext_spec_baselines(self) -> None:
+        self._ext_eff_pct["ccs2_charge_port"] = 99.2 if self._ext_specs.get("ccs2_charge_port") == "ccs2_100kw" else (98.4 if self._ext_specs.get("ccs2_charge_port") == "ccs2_50kw" else 98.8)
+        self._ext_eff_pct["reduction_gearbox"] = 98.3 if ("precision" in self._ext_specs.get("reduction_gearbox", "") or "2spd" in self._ext_specs.get("reduction_gearbox", "")) else 97.4
+        self._ext_eff_pct["vcu_controller"] = 99.7 if self._ext_specs.get("vcu_controller") == "vcu_custom_regen_tv" else 99.5
+        self._ext_eff_pct["hv_pdu_junction"] = 99.6 if self._ext_specs.get("hv_pdu_junction") == "pdu_dual_relay_smart" else 99.3
+        self._ext_eff_pct["aux_12v_battery"] = 98.4 if self._ext_specs.get("aux_12v_battery") == "aux_12v_lfp" else 96.5
+        self._ext_eff_pct["radiator_fan_module"] = 89.5 if self._ext_specs.get("radiator_fan_module") == "fan_variable_brushless" else 78.0
+        self._ext_eff_pct["battery_thermal_plate"] = 96.0 if "dual" in self._ext_specs.get("battery_thermal_plate", "") else 91.5
+        self._ext_eff_pct["abs_esp_module"] = 98.8 if self._ext_specs.get("abs_esp_module") == "esp_ibooster_regen" else 97.6
+        self._ext_eff_pct["body_safety_cage"] = 100.0 if self._ext_specs.get("body_safety_cage") == "cage_uhts_5star_bncap" else 99.2
+        self._ext_eff_pct["underbody_skid_plate"] = 99.6 if self._ext_specs.get("underbody_skid_plate") == "skid_composite_impact" else 98.2
+        self._ext_eff_pct["eps_steering_rack"] = 96.4 if self._ext_specs.get("eps_steering_rack") == "eps_dual_pinion" else 94.2
+        self._ext_eff_pct["adas_tcu_suite"] = 95.8 if self._ext_specs.get("adas_tcu_suite") == "safety_l2_adas_tcu" else 96.0
+        if "battery_thermal_plate" in self._ext_metrics:
+            self._ext_metrics["battery_thermal_plate"]["thermal_res_ckw"] = 0.012 if "dual" in self._ext_specs.get("battery_thermal_plate", "") else 0.018
 
     def set_design_part_specs(self, specs: dict[str, str] | object) -> None:
         if isinstance(specs, dict):
             for pid, spec_id in specs.items():
                 if pid in self._ext_specs and isinstance(spec_id, str):
                     self._ext_specs[pid] = spec_id
+            self._refresh_ext_spec_baselines()
+
+    def _reset_extended_part(self, ext_id: str, ambient_temp_c: float) -> None:
+        offsets = {"vcu_controller": 6.0, "hv_pdu_junction": 1.5, "abs_esp_module": 2.0, "eps_steering_rack": 1.0, "adas_tcu_suite": 4.0}
+        self._ext_temps_c[ext_id] = round(ambient_temp_c + offsets.get(ext_id, 0.0), 2)
+        self._ext_health_pct[ext_id] = 100.0
+        self._ext_stress_pct[ext_id] = 4.0
+        self._ext_wear_rate[ext_id] = 0.0
+        self._ext_dtc_codes[ext_id] = []
+        fresh_metrics = self._initial_ext_metrics_map(ambient_temp_c)
+        if ext_id in fresh_metrics:
+            self._ext_metrics[ext_id] = fresh_metrics[ext_id]
+        if ext_id == "aux_12v_battery":
+            self._aux_12v_soc_pct = 96.5
+        elif ext_id == "reduction_gearbox":
+            self._gearbox_oil_c = ambient_temp_c
+        self._refresh_ext_spec_baselines()
 
     def swap_spec(self, part_id: PartId, spec_id: str) -> bool:
         if PartDesignCatalog.is_valid_spec(part_id, spec_id):
@@ -627,15 +694,14 @@ class PartsHealthManager:
             self._damper_fatigue = 0.0
         elif part_id == "tyres_hubs":
             self._tread_mm = 8.0
-        for ext_id in self._ext_temps_c:
-            self._ext_temps_c[ext_id] = ambient_temp_c
-            self._ext_stress_pct[ext_id] = 4.0
-        self._aux_12v_soc_pct = 96.5
-        self._gearbox_oil_c = ambient_temp_c
+        for ext_id in _LEGACY_TO_EXT_SUBSYSTEM.get(part_id, ()):
+            self._reset_extended_part(ext_id, ambient_temp_c)
 
     def repair_all(self, ambient_temp_c: float) -> None:
         for pid in PART_DEF_MAP:
             self.repair_part(pid, ambient_temp_c)
+        for ext_id in tuple(self._ext_temps_c):
+            self._reset_extended_part(ext_id, ambient_temp_c)
 
     def get_specs(self) -> dict[PartId, str]:
         return dict(self._specs)
@@ -1059,20 +1125,128 @@ class PartsHealthManager:
         # =====================================================================
         # EXTENDED 12 DESIGN STUDIO TELEMETRY SENSORS (24-PART 20 HZ STREAM)
         # =====================================================================
-        # 13. CCS2 DC / Type-2 AC Charge Port
+        self._step_extended_parts(
+            dt_s=dt_s,
+            env=env,
+            drive=drive,
+            speed_mps=speed_mps,
+            t_amb=t_amb,
+            solar_soak_c=solar_soak_c,
+            pack_v=pack_v,
+            pack_i_abs=pack_i_abs,
+            c_rate=c_rate,
+            max_pack_c=max_pack_c,
+            bus_wear=bus_wear,
+            tire_eff_mu=tire_eff_mu,
+            airflow_cool=airflow_cool,
+            hydraulic_blend_pct=hydraulic_blend_pct,
+            road_roughness=road_spec.roughness_index,
+            pump_fault=pump_fault,
+            dcdc_fault=dcdc_fault,
+            charging_grid_kw=charging_grid_kw,
+            charging_supply_type=charging_supply_type,
+            ccs2_pin_temp_c=ccs2_pin_temp_c,
+        )
+
+    def _record_ext_state(
+        self,
+        part_id: str,
+        *,
+        temp_c: float,
+        stress_pct: float,
+        wear_rate: float,
+        eff_pct: float,
+        dt_s: float,
+        metrics: dict[str, float],
+        health_cap_pct: float | None = None,
+    ) -> None:
+        """Persist thermal, wear, cumulative SoH decay, DTC evaluation, and metrics for an extended part."""
+        clamped_stress = min(100.0, max(2.0, stress_pct))
+        clamped_wear = max(0.0, wear_rate)
+        decayed_health = max(25.0, self._ext_health_pct.get(part_id, 100.0) - clamped_wear * dt_s)
+        if health_cap_pct is not None:
+            decayed_health = min(decayed_health, health_cap_pct)
+        self._ext_temps_c[part_id] = temp_c
+        self._ext_stress_pct[part_id] = clamped_stress
+        self._ext_wear_rate[part_id] = clamped_wear
+        self._ext_health_pct[part_id] = max(25.0, min(100.0, decayed_health))
+        self._ext_eff_pct[part_id] = round(max(40.0, min(100.0, eff_pct)), 2)
+        self._ext_metrics[part_id] = metrics
+
+        meta = _EXT_PART_THRESHOLDS[part_id]
+        status = _classify_status(self._ext_health_pct[part_id], clamped_stress, False)
+        if status == "CRITICAL" or temp_c >= meta.max_safe_temp_c:
+            self._ext_dtc_codes[part_id] = [meta.dtc_code]
+        else:
+            self._ext_dtc_codes[part_id] = []
+
+    def _step_extended_parts(
+        self,
+        *,
+        dt_s: float,
+        env: EnvironmentConfig,
+        drive: DrivetrainStepResult,
+        speed_mps: float,
+        t_amb: float,
+        solar_soak_c: float,
+        pack_v: float,
+        pack_i_abs: float,
+        c_rate: float,
+        max_pack_c: float,
+        bus_wear: float,
+        tire_eff_mu: float,
+        airflow_cool: float,
+        hydraulic_blend_pct: float,
+        road_roughness: float,
+        pump_fault: bool,
+        dcdc_fault: bool,
+        charging_grid_kw: float,
+        charging_supply_type: str,
+        ccs2_pin_temp_c: float | None,
+    ) -> None:
+        """Advance coupled thermal, mechanical load, wear, and DTC telemetry for the 12 extended EV parts."""
+        dry_heat_dust = max(0.0, (t_amb - 34.0) / 14.0) * max(0.0, 1.0 - env.precipitation_mmh / 4.0)
+
+        # 13. CCS2 DC / Type-2 AC Charge Inlet
+        ccs2_spec = self._ext_specs.get("ccs2_charge_port", "ccs2_65kw")
+        pin_r_ohm = 0.00028 if ccs2_spec == "ccs2_100kw" else (0.00058 if ccs2_spec == "ccs2_50kw" else 0.00044)
+        ccs2_wear_mult = 0.72 if ccs2_spec == "ccs2_100kw" else (1.22 if ccs2_spec == "ccs2_50kw" else 1.0)
+        pin_derate_thresh = 68.0 if ccs2_spec == "ccs2_100kw" else (60.0 if ccs2_spec == "ccs2_50kw" else 63.0)
+        ccs2_base_eff = 99.2 if ccs2_spec == "ccs2_100kw" else (98.4 if ccs2_spec == "ccs2_50kw" else 98.8)
         pin_c = float(ccs2_pin_temp_c) if ccs2_pin_temp_c is not None else self._temps_c["obc_charger"]
         port_i_a = (charging_grid_kw * 1000.0) / max(pack_v, 220.0) if charging_grid_kw > 0.05 else 0.0
-        pin_derate_pct = min(100.0, max(0.0, (pin_c - 63.0) / 15.0 * 65.0)) if (charging_supply_type == "DC" and pin_c >= 63.0) else 0.0
-        self._ext_temps_c["ccs2_charge_port"] = pin_c
-        self._ext_stress_pct["ccs2_charge_port"] = min(100.0, max(3.0, (pin_c - 30.0) / 48.0 * 100.0))
-        self._ext_health_pct["ccs2_charge_port"] = max(72.0, 100.0 - max(0.0, pin_c - 58.0) * 0.45)
-        self._ext_metrics["ccs2_charge_port"] = {
-            "pin_temp_c": round(pin_c, 2),
-            "port_current_a": round(port_i_a, 1),
-            "thermal_derate_pct": round(pin_derate_pct, 1),
-        }
+        pin_loss_w = (port_i_a ** 2) * pin_r_ohm
+        pin_derate_pct = (
+            min(100.0, max(0.0, (pin_c - pin_derate_thresh) / 15.0 * 65.0))
+            if (charging_supply_type == "DC" and pin_c >= pin_derate_thresh)
+            else 0.0
+        )
+        ccs2_stress = min(100.0, max(3.0, (pin_c - 28.0) / 48.0 * 78.0 + (port_i_a / 220.0) * 28.0))
+        ccs2_wear = (
+            (0.000018 + (port_i_a / 160.0) ** 1.7 * 0.00028 + max(0.0, pin_c - 52.0) * 0.00009)
+            * ccs2_wear_mult
+            if (charging_grid_kw > 0.05 or abs(pin_c - t_amb) > 5.0)
+            else 0.000004
+        )
+        ccs2_health_cap = max(72.0, 100.0 - max(0.0, pin_c - 58.0) * 0.45) if pin_c > 58.0 else None
+        self._record_ext_state(
+            "ccs2_charge_port",
+            temp_c=pin_c,
+            stress_pct=ccs2_stress,
+            wear_rate=ccs2_wear,
+            eff_pct=max(94.0, ccs2_base_eff - max(0.0, pin_c - 50.0) * 0.04),
+            dt_s=dt_s,
+            health_cap_pct=ccs2_health_cap,
+            metrics={
+                "pin_temp_c": round(pin_c, 2),
+                "port_current_a": round(port_i_a, 1),
+                "thermal_derate_pct": round(pin_derate_pct, 1),
+                "contact_loss_w": round(pin_loss_w, 2),
+                "contact_res_mohm": round(pin_r_ohm * 1000.0, 2),
+            },
+        )
 
-        # 14. Single-Speed / Precision Reduction Gearbox
+        # 14. Single-Speed / Precision Reduction Gearbox & Differential
         gb_spec_id = self._ext_specs.get("reduction_gearbox", "gearbox_std_helical")
         shaft_power_w = abs(drive.motor_torque_nm * (drive.motor_rpm * 0.10472))
         is_precision_gb = "precision" in gb_spec_id or "2spd" in gb_spec_id
@@ -1080,123 +1254,357 @@ class PartsHealthManager:
         gb_cool = (9.0 + airflow_cool * 0.65) * (self._gearbox_oil_c - t_amb)
         self._gearbox_oil_c += ((gb_loss_w - gb_cool) / 1450.0) * dt_s
         gb_ratio = 9.2 if is_precision_gb else 8.9
-        self._ext_temps_c["reduction_gearbox"] = self._gearbox_oil_c
-        self._ext_stress_pct["reduction_gearbox"] = min(100.0, max(4.0, abs(drive.motor_torque_nm) / 260.0 * 65.0 + max(0.0, self._gearbox_oil_c - 75.0)))
-        self._ext_eff_pct["reduction_gearbox"] = 98.3 if is_precision_gb else 97.4
-        self._ext_metrics["reduction_gearbox"] = {
-            "oil_temp_c": round(self._gearbox_oil_c, 2),
-            "gear_mesh_torque_nm": round(abs(drive.motor_torque_nm) * gb_ratio, 1),
-            "ratio": gb_ratio,
-        }
+        mesh_torque_nm = abs(drive.motor_torque_nm) * gb_ratio
+        gb_stress = min(
+            100.0,
+            max(
+                4.0,
+                abs(drive.motor_torque_nm) / 260.0 * 62.0
+                + max(0.0, self._gearbox_oil_c - 75.0) * 1.15
+                + road_roughness * 6.0,
+            ),
+        )
+        gb_wear = (
+            0.000010
+            + (mesh_torque_nm / 1800.0) ** 1.4 * 0.00022
+            + max(0.0, self._gearbox_oil_c - 85.0) * 0.00008
+            + (0.00014 if pump_fault else 0.0)
+        ) * (0.68 if is_precision_gb else 1.0)
+        gb_base_eff = 98.3 if is_precision_gb else 97.4
+        self._record_ext_state(
+            "reduction_gearbox",
+            temp_c=self._gearbox_oil_c,
+            stress_pct=gb_stress,
+            wear_rate=gb_wear,
+            eff_pct=max(92.0, gb_base_eff - max(0.0, self._gearbox_oil_c - 90.0) * 0.05),
+            dt_s=dt_s,
+            metrics={
+                "oil_temp_c": round(self._gearbox_oil_c, 2),
+                "gear_mesh_torque_nm": round(mesh_torque_nm, 1),
+                "ratio": gb_ratio,
+                "gear_loss_kw": round(gb_loss_w / 1000.0, 3),
+                "bearing_load_pct": round(min(100.0, gb_stress * 0.92), 1),
+            },
+        )
 
         # 15. Vehicle Control Unit (VCU)
+        vcu_spec = self._ext_specs.get("vcu_controller", "vcu_standard_modes")
+        is_custom_vcu = vcu_spec == "vcu_custom_regen_tv"
         active_fault_count = sum(1 for v in self._faults.values() if v)
-        vcu_cpu_pct = min(98.0, 28.0 + (18.0 if speed_mps > 0.5 else 4.0) + min(18.0, c_rate * 8.0) + active_fault_count * 12.0 + (10.0 if charging_grid_kw > 0.5 else 0.0))
-        self._ext_temps_c["vcu_controller"] = t_amb + 7.5 + (vcu_cpu_pct - 25.0) * 0.18
-        self._ext_stress_pct["vcu_controller"] = min(100.0, vcu_cpu_pct)
-        self._ext_metrics["vcu_controller"] = {
-            "cpu_load_pct": round(vcu_cpu_pct, 1),
-            "can_bus_load_pct": round(min(92.0, 22.0 + vcu_cpu_pct * 0.45), 1),
-            "loop_rate_hz": 20.0,
-        }
+        raw_vcu_cpu = (
+            28.0
+            + (18.0 if speed_mps > 0.5 else 4.0)
+            + min(18.0, c_rate * 8.0)
+            + active_fault_count * 12.0
+            + (10.0 if charging_grid_kw > 0.5 else 0.0)
+        )
+        vcu_cpu_pct = min(98.0, raw_vcu_cpu * (0.86 if is_custom_vcu else 1.0))
+        vcu_temp_c = t_amb + (6.2 if is_custom_vcu else 7.5) + (vcu_cpu_pct - 25.0) * 0.18
+        vcu_wear = (
+            0.000008
+            + (vcu_cpu_pct / 100.0) * 0.00004
+            + max(0.0, vcu_temp_c - 65.0) * 0.00008
+        ) * (0.80 if is_custom_vcu else 1.0)
+        self._record_ext_state(
+            "vcu_controller",
+            temp_c=vcu_temp_c,
+            stress_pct=min(100.0, vcu_cpu_pct),
+            wear_rate=vcu_wear,
+            eff_pct=99.7 if is_custom_vcu else 99.5,
+            dt_s=dt_s,
+            metrics={
+                "cpu_load_pct": round(vcu_cpu_pct, 1),
+                "can_bus_load_pct": round(min(92.0, 22.0 + vcu_cpu_pct * 0.45), 1),
+                "loop_rate_hz": 20.0,
+                "soc_margin_c": round(82.0 - vcu_temp_c, 1),
+            },
+        )
 
         # 16. HV Power Distribution Unit (PDU)
-        pdu_r_ohm = 0.00045
+        pdu_spec = self._ext_specs.get("hv_pdu_junction", "pdu_std_pyro")
+        is_smart_pdu = pdu_spec == "pdu_dual_relay_smart"
+        pdu_r_ohm = 0.00028 if is_smart_pdu else 0.00045
         pdu_heat_w = (pack_i_abs ** 2) * pdu_r_ohm + 6.0
-        self._ext_temps_c["hv_pdu_junction"] += ((pdu_heat_w - (4.5 + airflow_cool * 0.2) * (self._ext_temps_c["hv_pdu_junction"] - t_amb)) / 420.0) * dt_s
-        self._ext_stress_pct["hv_pdu_junction"] = min(100.0, max(3.0, c_rate * 22.0 + max(0.0, self._ext_temps_c["hv_pdu_junction"] - 55.0) * 1.4))
-        self._ext_metrics["hv_pdu_junction"] = {
-            "contactor_temp_c": round(self._ext_temps_c["hv_pdu_junction"], 2),
-            "bus_current_a": round(pack_i_abs, 1),
-            "insulation_mohm": round(max(120.0, 495.0 - bus_wear * 25.0), 1),
-        }
+        pdu_temp = self._ext_temps_c["hv_pdu_junction"] + (
+            (pdu_heat_w - (4.5 + airflow_cool * 0.2) * (self._ext_temps_c["hv_pdu_junction"] - t_amb)) / 420.0
+        ) * dt_s
+        pdu_stress = min(100.0, max(3.0, c_rate * (18.5 if is_smart_pdu else 22.0) + max(0.0, pdu_temp - 55.0) * 1.4))
+        pdu_wear = (
+            0.000010
+            + (c_rate ** 1.6) * 0.00018
+            + max(0.0, pdu_temp - 68.0) * 0.00009
+        ) * (0.65 if is_smart_pdu else 1.0)
+        self._record_ext_state(
+            "hv_pdu_junction",
+            temp_c=pdu_temp,
+            stress_pct=pdu_stress,
+            wear_rate=pdu_wear,
+            eff_pct=(99.6 if is_smart_pdu else 99.3) - max(0.0, pdu_temp - 70.0) * 0.02,
+            dt_s=dt_s,
+            metrics={
+                "contactor_temp_c": round(pdu_temp, 2),
+                "bus_current_a": round(pack_i_abs, 1),
+                "insulation_mohm": round(max(120.0, (515.0 if is_smart_pdu else 495.0) - bus_wear * 25.0), 1),
+                "contact_drop_mv": round(pack_i_abs * pdu_r_ohm * 1000.0, 2),
+                "pdu_loss_w": round(pdu_heat_w, 2),
+            },
+        )
 
         # 17. 12V Auxiliary Battery
+        aux_spec = self._ext_specs.get("aux_12v_battery", "aux_12v_agm")
+        is_lfp_12v = aux_spec == "aux_12v_lfp"
         bus_12v = float(self._metrics["dcdc_converter"]["bus_voltage_12v"])
         soc_12v_delta = (0.04 if bus_12v >= 13.2 else -0.35) * dt_s
         self._aux_12v_soc_pct = min(99.5, max(25.0, self._aux_12v_soc_pct + soc_12v_delta))
-        self._ext_temps_c["aux_12v_battery"] = t_amb + (2.5 if dcdc_fault else 0.9)
-        self._ext_stress_pct["aux_12v_battery"] = min(100.0, max(4.0, (98.0 - self._aux_12v_soc_pct) * 3.0 + (28.0 if dcdc_fault else 0.0)))
-        self._ext_health_pct["aux_12v_battery"] = min(100.0, max(40.0, self._aux_12v_soc_pct * 0.95 + 5.0))
-        self._ext_metrics["aux_12v_battery"] = {
-            "aux_12v_soc_pct": round(self._aux_12v_soc_pct, 2),
-            "terminal_v": round(bus_12v if not dcdc_fault else 11.8, 2),
-            "ripple_mv": round(48.0 if dcdc_fault else 18.0, 1),
-        }
+        aux_temp_c = t_amb + (2.5 if dcdc_fault else (0.7 if is_lfp_12v else 0.9))
+        aux_stress = min(
+            100.0,
+            max(
+                4.0,
+                (98.0 - self._aux_12v_soc_pct) * (2.2 if is_lfp_12v else 3.0)
+                + (28.0 if dcdc_fault else 0.0)
+                + max(0.0, t_amb - 38.0) * (0.45 if is_lfp_12v else 1.1),
+            ),
+        )
+        aux_wear = (
+            0.000012
+            + max(0.0, 82.0 - self._aux_12v_soc_pct) * 0.00008
+            + max(0.0, t_amb - 35.0) * 0.00004
+            + (0.00035 if dcdc_fault else 0.0)
+        ) * (0.38 if is_lfp_12v else 1.0)
+        aux_soc_floor = min(100.0, max(40.0, self._aux_12v_soc_pct * 0.95 + 5.0))
+        self._record_ext_state(
+            "aux_12v_battery",
+            temp_c=aux_temp_c,
+            stress_pct=aux_stress,
+            wear_rate=aux_wear,
+            eff_pct=98.4 if is_lfp_12v else 96.5,
+            dt_s=dt_s,
+            health_cap_pct=aux_soc_floor,
+            metrics={
+                "aux_12v_soc_pct": round(self._aux_12v_soc_pct, 2),
+                "terminal_v": round(
+                    (12.6 if is_lfp_12v else 11.8) if dcdc_fault else (bus_12v + (0.1 if is_lfp_12v else 0.0)),
+                    2,
+                ),
+                "ripple_mv": round(48.0 if dcdc_fault else (14.0 if is_lfp_12v else 18.0), 1),
+                "crank_reserve_pct": round(min(100.0, self._aux_12v_soc_pct), 1),
+                "esr_mohm": round((4.1 if is_lfp_12v else 5.8) + max(0.0, 100.0 - self._aux_12v_soc_pct) * 0.05, 2),
+            },
+        )
 
-        # 18. Radiator Fan Assembly
+        # 18. Front Condenser & Cooling Fan Assembly
+        fan_spec = self._ext_specs.get("radiator_fan_module", "fan_variable_brushless")
+        is_brushless_fan = fan_spec == "fan_variable_brushless"
         fan_duty_pct = float(self._metrics["cooling_loop"]["pump_duty_pct"])
-        fan_power_w = 22.0 + (fan_duty_pct / 100.0) ** 2.1 * 260.0
-        self._ext_temps_c["radiator_fan_module"] = t_amb + 0.08 * fan_duty_pct
-        self._ext_stress_pct["radiator_fan_module"] = min(100.0, max(5.0, fan_duty_pct))
-        self._ext_metrics["radiator_fan_module"] = {
-            "fan_duty_pct": round(fan_duty_pct, 1),
-            "airflow_cfm": round(180.0 + fan_duty_pct * 11.5, 0),
-            "motor_power_w": round(fan_power_w, 1),
-        }
+        fan_power_w = (22.0 if is_brushless_fan else 42.0) + (fan_duty_pct / 100.0) ** 2.1 * (
+            235.0 if is_brushless_fan else 310.0
+        )
+        fan_airflow_cfm = (180.0 + fan_duty_pct * 11.5) * (1.08 if is_brushless_fan else 0.84)
+        fan_temp_c = t_amb + (0.075 if is_brushless_fan else 0.11) * fan_duty_pct + dry_heat_dust * 2.5
+        fan_stress = min(
+            100.0,
+            max(5.0, fan_duty_pct * (0.72 if is_brushless_fan else 0.88) + dry_heat_dust * 9.0),
+        )
+        fan_wear = (
+            0.000014
+            + (fan_duty_pct / 100.0) ** 1.8 * 0.00022
+            + dry_heat_dust * 0.00016
+        ) * (0.75 if is_brushless_fan else 1.32)
+        self._record_ext_state(
+            "radiator_fan_module",
+            temp_c=fan_temp_c,
+            stress_pct=fan_stress,
+            wear_rate=fan_wear,
+            eff_pct=(89.5 if is_brushless_fan else 78.0) - dry_heat_dust * 2.5,
+            dt_s=dt_s,
+            metrics={
+                "fan_duty_pct": round(fan_duty_pct, 1),
+                "airflow_cfm": round(fan_airflow_cfm, 0),
+                "motor_power_w": round(fan_power_w, 1),
+                "condenser_dp_pa": round(95.0 + fan_duty_pct * 1.4 + dry_heat_dust * 38.0, 1),
+            },
+        )
 
-        # 19. Battery Liquid Cold Plate
-        plate_temp_c = 0.55 * float(self._metrics["cooling_loop"]["coolant_temp_c"]) + 0.45 * max_pack_c
+        # 19. Under-Cell Cold Plate & TIM Interface
+        plate_spec = self._ext_specs.get("battery_thermal_plate", "plate_dual_channel")
+        is_dual_plate = "dual" in plate_spec
+        coolant_c = float(self._metrics["cooling_loop"]["coolant_temp_c"])
+        plate_temp_c = (0.62 if is_dual_plate else 0.50) * coolant_c + (0.38 if is_dual_plate else 0.50) * max_pack_c
         heat_rej_kw = float(self._metrics["cooling_loop"]["heat_rejected_kw"])
-        self._ext_temps_c["battery_thermal_plate"] = plate_temp_c
-        self._ext_stress_pct["battery_thermal_plate"] = min(100.0, max(4.0, max(0.0, max_pack_c - 32.0) * 3.8 + (25.0 if pump_fault else 0.0)))
-        self._ext_metrics["battery_thermal_plate"] = {
-            "plate_temp_c": round(plate_temp_c, 2),
-            "heat_rejected_kw": round(heat_rej_kw, 2),
-            "thermal_res_ckw": 0.012 if "dual" in self._ext_specs.get("battery_thermal_plate", "") else 0.018,
-        }
+        cell_delta_c = max(0.0, max_pack_c - plate_temp_c)
+        plate_stress = min(
+            100.0,
+            max(
+                4.0,
+                max(0.0, max_pack_c - 32.0) * (3.2 if is_dual_plate else 4.2) + (25.0 if pump_fault else 0.0),
+            ),
+        )
+        plate_wear = (
+            0.000010
+            + max(0.0, cell_delta_c - 3.5) * 0.00007
+            + abs(heat_rej_kw) * 0.00004
+            + (0.00024 if pump_fault else 0.0)
+        ) * (0.72 if is_dual_plate else 1.25)
+        self._record_ext_state(
+            "battery_thermal_plate",
+            temp_c=plate_temp_c,
+            stress_pct=plate_stress,
+            wear_rate=plate_wear,
+            eff_pct=(96.0 if is_dual_plate else 91.5) - (8.0 if pump_fault else 0.0),
+            dt_s=dt_s,
+            metrics={
+                "plate_temp_c": round(plate_temp_c, 2),
+                "heat_rejected_kw": round(heat_rej_kw, 2),
+                "thermal_res_ckw": 0.012 if is_dual_plate else 0.018,
+                "cell_delta_c": round(cell_delta_c, 2),
+            },
+        )
 
-        # 20. ABS / ESP Stability Module
+        # 20. ABS / EBD / ESP Stability Control Unit
+        esp_spec = self._ext_specs.get("abs_esp_module", "esp_standard")
+        is_ibooster = esp_spec == "esp_ibooster_regen"
         slip_pct = min(95.0, max(0.0, (0.75 - tire_eff_mu) * 120.0 * (1.0 if speed_mps > 2.0 else 0.1)))
-        self._ext_temps_c["abs_esp_module"] = t_amb + 3.0 + slip_pct * 0.14
-        self._ext_stress_pct["abs_esp_module"] = min(100.0, max(4.0, slip_pct + hydraulic_blend_pct * 0.4))
-        self._ext_metrics["abs_esp_module"] = {
-            "slip_intervention_pct": round(slip_pct, 1),
-            "regen_blend_ratio": round(1.0 - (hydraulic_blend_pct / 100.0), 2),
-            "hydraulic_bar": round(hydraulic_blend_pct * 0.85, 1),
-        }
+        base_blend_ratio = 1.0 - (hydraulic_blend_pct / 100.0)
+        effective_regen_blend = min(1.0, base_blend_ratio + (0.08 if (is_ibooster and hydraulic_blend_pct > 2.0) else 0.0))
+        hydraulic_bar = hydraulic_blend_pct * (0.72 if is_ibooster else 0.85)
+        esp_temp_c = t_amb + 3.0 + slip_pct * 0.14 + (hydraulic_bar / 90.0) * 3.5
+        esp_stress = min(100.0, max(4.0, slip_pct + hydraulic_blend_pct * (0.32 if is_ibooster else 0.44)))
+        esp_wear = (
+            0.000010
+            + (slip_pct / 100.0) * 0.00025
+            + (hydraulic_bar / 120.0) * 0.00018
+        ) * (0.74 if is_ibooster else 1.15)
+        self._record_ext_state(
+            "abs_esp_module",
+            temp_c=esp_temp_c,
+            stress_pct=esp_stress,
+            wear_rate=esp_wear,
+            eff_pct=98.8 if is_ibooster else 97.6,
+            dt_s=dt_s,
+            metrics={
+                "slip_intervention_pct": round(slip_pct, 1),
+                "regen_blend_ratio": round(effective_regen_blend, 2),
+                "hydraulic_bar": round(hydraulic_bar, 1),
+                "hcu_valve_duty_pct": round(min(100.0, slip_pct * 0.9 + hydraulic_blend_pct * 0.25), 1),
+            },
+        )
 
         # 21. BIW High-Strength Safety Cage
+        cage_spec = self._ext_specs.get("body_safety_cage", "cage_uhts_5star_bncap")
+        is_uhts_cage = cage_spec == "cage_uhts_5star_bncap"
         vert_g = float(self._metrics["suspension_struts"]["vertical_load_g"])
-        chassis_mpa = 18.0 + road_spec.roughness_index * (speed_mps / 18.0) * 65.0 + abs(drive.motor_torque_nm) * 0.045
+        chassis_mpa = (18.0 + road_roughness * (speed_mps / 18.0) * 65.0 + abs(drive.motor_torque_nm) * 0.045) * (
+            0.88 if is_uhts_cage else 1.10
+        )
         torsional_pct = min(100.0, max(4.0, (chassis_mpa - 15.0) / 90.0 * 100.0))
-        self._ext_temps_c["body_safety_cage"] = t_amb + solar_soak_c * 0.5
-        self._ext_stress_pct["body_safety_cage"] = torsional_pct
-        self._ext_metrics["body_safety_cage"] = {
-            "chassis_stress_mpa": round(chassis_mpa, 1),
-            "torsional_load_pct": round(torsional_pct, 1),
-            "peak_g": round(vert_g, 2),
-        }
+        cage_wear = (
+            0.000006
+            + max(0.0, chassis_mpa - 25.0) / 100.0 * 0.00014
+            + max(0.0, vert_g - 1.1) * 0.00030
+        ) * (0.68 if is_uhts_cage else 1.22)
+        self._record_ext_state(
+            "body_safety_cage",
+            temp_c=t_amb + solar_soak_c * 0.5,
+            stress_pct=torsional_pct,
+            wear_rate=cage_wear,
+            eff_pct=100.0 if is_uhts_cage else 99.2,
+            dt_s=dt_s,
+            metrics={
+                "chassis_stress_mpa": round(chassis_mpa, 1),
+                "torsional_load_pct": round(torsional_pct, 1),
+                "peak_g": round(vert_g, 2),
+                "fatigue_index": round(min(100.0, 100.0 - self._ext_health_pct.get("body_safety_cage", 100.0) + torsional_pct * 0.12), 2),
+            },
+        )
 
-        # 22. Underbody Battery Skid Shield
-        impact_g = round(vert_g * (1.0 + road_spec.roughness_index * 0.5), 2)
-        self._ext_temps_c["underbody_skid_plate"] = t_amb + 0.2 * max(0.0, max_pack_c - t_amb)
-        self._ext_stress_pct["underbody_skid_plate"] = min(100.0, max(4.0, (impact_g - 1.0) * 85.0))
-        self._ext_metrics["underbody_skid_plate"] = {
-            "impact_load_g": impact_g,
-            "shield_temp_c": round(self._ext_temps_c["underbody_skid_plate"], 2),
-            "clearance_margin_pct": round(max(45.0, 96.0 - road_spec.roughness_index * 30.0), 1),
-        }
+        # 22. Underbody Battery Armor Plate
+        skid_spec = self._ext_specs.get("underbody_skid_plate", "skid_composite_impact")
+        is_composite_skid = skid_spec == "skid_composite_impact"
+        impact_g = round(vert_g * (1.0 + road_roughness * (0.38 if is_composite_skid else 0.52)), 2)
+        skid_temp_c = t_amb + (0.14 if is_composite_skid else 0.22) * max(0.0, max_pack_c - t_amb)
+        skid_stress = min(100.0, max(4.0, (impact_g - 1.0) * (72.0 if is_composite_skid else 92.0)))
+        skid_wear = (
+            0.000012
+            + max(0.0, impact_g - 1.05) * 0.00038
+            + road_roughness * 0.00010
+            + (0.00008 if env.precipitation_mmh > 5.0 else 0.0)
+        ) * (0.65 if is_composite_skid else 1.28)
+        self._record_ext_state(
+            "underbody_skid_plate",
+            temp_c=skid_temp_c,
+            stress_pct=skid_stress,
+            wear_rate=skid_wear,
+            eff_pct=99.6 if is_composite_skid else 98.2,
+            dt_s=dt_s,
+            metrics={
+                "impact_load_g": impact_g,
+                "shield_temp_c": round(skid_temp_c, 2),
+                "clearance_margin_pct": round(max(45.0, (98.0 if is_composite_skid else 95.0) - road_roughness * 26.0), 1),
+                "absorbed_energy_j": round(max(0.0, (impact_g - 1.0) * 185.0), 1),
+            },
+        )
 
-        # 23. EPS Steering Rack
-        eps_load_a = min(65.0, 2.2 + (24.0 / max(speed_mps + 2.5, 2.5)) * 4.5 + road_spec.roughness_index * 16.0)
-        self._ext_temps_c["eps_steering_rack"] = t_amb + 2.0 + eps_load_a * 0.35
-        self._ext_stress_pct["eps_steering_rack"] = min(100.0, max(4.0, (eps_load_a / 65.0) * 100.0))
-        self._ext_metrics["eps_steering_rack"] = {
-            "eps_load_a": round(eps_load_a, 1),
-            "steering_assist_pct": round(min(95.0, max(20.0, 88.0 - speed_mps * 1.6)), 1),
-            "rack_temp_c": round(self._ext_temps_c["eps_steering_rack"], 2),
-        }
+        # 23. Electric Power Steering Rack
+        eps_spec = self._ext_specs.get("eps_steering_rack", "eps_city_light")
+        is_dual_pinion = eps_spec == "eps_dual_pinion"
+        active_steer_load = (
+            (18.0 / max(speed_mps + 2.8, 2.8)) * 4.2 + road_roughness * 14.0
+            if speed_mps > 0.35
+            else 0.6
+        )
+        eps_load_a = min(65.0, (2.2 + active_steer_load) * (0.84 if is_dual_pinion else 1.0))
+        eps_temp_c = t_amb + 2.0 + eps_load_a * (0.26 if is_dual_pinion else 0.35)
+        eps_stress = min(100.0, max(4.0, (eps_load_a / (72.0 if is_dual_pinion else 65.0)) * 100.0))
+        eps_wear = (
+            0.000010
+            + (eps_load_a / 65.0) ** 1.5 * 0.00018
+            + road_roughness * 0.00012
+        ) * (0.72 if is_dual_pinion else 1.18)
+        self._record_ext_state(
+            "eps_steering_rack",
+            temp_c=eps_temp_c,
+            stress_pct=eps_stress,
+            wear_rate=eps_wear,
+            eff_pct=96.4 if is_dual_pinion else 94.2,
+            dt_s=dt_s,
+            metrics={
+                "eps_load_a": round(eps_load_a, 1),
+                "steering_assist_pct": round(min(95.0, max(20.0, 88.0 - speed_mps * 1.6)), 1),
+                "rack_temp_c": round(eps_temp_c, 2),
+                "assist_torque_nm": round(eps_load_a * (0.68 if is_dual_pinion else 0.58), 1),
+            },
+        )
 
-        # 24. ADAS & Telematics Suite
-        adas_w = 18.0 + (12.0 if env.precipitation_mmh > 2.0 else 0.0) + (8.0 if speed_mps > 12.0 else 2.0)
-        self._ext_temps_c["adas_tcu_suite"] = t_amb + 5.0 + adas_w * 0.38
-        self._ext_stress_pct["adas_tcu_suite"] = min(100.0, max(6.0, (adas_w / 45.0) * 100.0))
-        self._ext_metrics["adas_tcu_suite"] = {
-            "adas_power_w": round(adas_w, 1),
-            "radar_temp_c": round(self._ext_temps_c["adas_tcu_suite"], 2),
-            "packet_rate_hz": 20.0,
-        }
+        # 24. Safety & Connected ADAS/TCU Suite
+        adas_spec = self._ext_specs.get("adas_tcu_suite", "safety_6airbags_tcu")
+        is_l2_adas = adas_spec == "safety_l2_adas_tcu"
+        adas_w = (22.0 if is_l2_adas else 16.0) + (
+            (14.0 if is_l2_adas else 9.0) if env.precipitation_mmh > 2.0 else 0.0
+        ) + (
+            (11.0 if is_l2_adas else 6.0) if speed_mps > 12.0 else 2.0
+        )
+        adas_temp_c = t_amb + 5.0 + adas_w * (0.34 if is_l2_adas else 0.36)
+        adas_stress = min(100.0, max(6.0, (adas_w / 48.0) * 82.0 + max(0.0, t_amb - 40.0) * 1.2))
+        adas_wear = (
+            0.000008
+            + max(0.0, adas_temp_c - 58.0) * 0.00006
+            + (0.00005 if env.precipitation_mmh > 5.0 else 0.0)
+        ) * (1.02 if is_l2_adas else 0.85)
+        self._record_ext_state(
+            "adas_tcu_suite",
+            temp_c=adas_temp_c,
+            stress_pct=adas_stress,
+            wear_rate=adas_wear,
+            eff_pct=95.8 if is_l2_adas else 96.0,
+            dt_s=dt_s,
+            metrics={
+                "adas_power_w": round(adas_w, 1),
+                "radar_temp_c": round(adas_temp_c, 2),
+                "packet_rate_hz": 20.0,
+                "sensor_snr_db": round(max(12.0, (28.5 if is_l2_adas else 24.0) - env.precipitation_mmh * 0.45), 1),
+            },
+        )
 
     def _effective_max_safe_temp_c(self, part_def: PartDefinition) -> float:
         pid = part_def.part_id
@@ -1229,6 +1637,10 @@ class PartsHealthManager:
         alerts: list[str] = []
         for part_def in PART_DEFINITIONS:
             for code in self._dtc_codes_for_part(part_def, max_mod_temp_c):
+                if code not in alerts:
+                    alerts.append(code)
+        for ext_codes in self._ext_dtc_codes.values():
+            for code in ext_codes:
                 if code not in alerts:
                     alerts.append(code)
         if faults.aggressive_thermal_load:
@@ -1284,6 +1696,7 @@ class PartsHealthManager:
             health = round(self._ext_health_pct.get(pid, 100.0), 2)
             stress = round(self._ext_stress_pct.get(pid, 4.0), 2)
             temp_c = round(self._ext_temps_c.get(pid, 25.0), 2)
+            ext_dtcs = list(self._ext_dtc_codes.get(pid, []))
             all_rows[pid] = {
                 "part_id": pid,
                 "name": label,
@@ -1292,10 +1705,10 @@ class PartsHealthManager:
                 "temp_c": temp_c,
                 "stress_pct": stress,
                 "wear_rate": round(self._ext_wear_rate.get(pid, 0.0), 5),
-                "status": _classify_status(health, stress, False),
+                "status": _classify_status(health, stress, bool(ext_dtcs)),
                 "efficiency_pct": round(self._ext_eff_pct.get(pid, 96.0), 2),
                 "active_spec": self._ext_specs.get(pid, "standard"),
-                "dtc_codes": [],
+                "dtc_codes": ext_dtcs,
                 "metrics": dict(self._ext_metrics.get(pid, {})),
             }
         ordered_ids = (

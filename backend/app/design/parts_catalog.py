@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.physics.parts_health import PartId
 
@@ -88,6 +88,1000 @@ class PartOptionV2(BaseModel):
     legacy_part_spec: str | None = None
 
 
+SubsystemName = Literal[
+    "Battery & HV Pack",
+    "Electric Drive Unit (EDU)",
+    "Power Electronics",
+    "Thermal Management",
+    "Chassis/Suspension/Brakes",
+    "Body/Aero/ADAS",
+]
+
+CATEGORY_TO_SUBSYSTEM: dict[CategoryId, SubsystemName] = {
+    "energy_charging": "Battery & HV Pack",
+    "powertrain_drive": "Electric Drive Unit (EDU)",
+    "power_electronics": "Power Electronics",
+    "thermal_cabin": "Thermal Management",
+    "chassis_brakes": "Chassis/Suspension/Brakes",
+    "body_safety": "Body/Aero/ADAS",
+}
+
+
+class PartDimensionsMm(BaseModel):
+    """Overall engineering bounding dimensions in millimeters (L x W x H)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    length_mm: float = Field(gt=0.0)
+    width_mm: float = Field(gt=0.0)
+    height_mm: float = Field(gt=0.0)
+
+
+class OperatingTempRange(BaseModel):
+    """Qualified continuous engineering operating temperature envelope in degrees Celsius."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    min_c: float
+    max_c: float
+    nominal_c: float
+
+
+class SubComponentSpec(BaseModel):
+    """Internal mechanical/electrical sub-element for isolated subsystem inspection."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    sub_id: str
+    name: str
+    material: str
+    role: str
+    inspection_check: str
+
+
+class _PartMechanicalMetadata(BaseModel):
+    """Engineering metadata bundle attached to each of the 24 EV component slots."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    subsystem: SubsystemName
+    dimensions_mm: PartDimensionsMm
+    material_spec: str
+    operating_temp_c: OperatingTempRange
+    mount_zone: str
+    sub_components: tuple[SubComponentSpec, ...] = Field(min_length=3)
+    inspection_notes: str
+
+
+_PART_MECHANICAL_META: dict[DesignPartId, _PartMechanicalMetadata] = {
+    # Subsystem 1: Battery & HV Pack
+    "battery_pack": _PartMechanicalMetadata(
+        subsystem="Battery & HV Pack",
+        dimensions_mm=PartDimensionsMm(length_mm=1680.0, width_mm=1220.0, height_mm=165.0),
+        material_spec="Extruded 6061-T6 aluminum floor tray, coated steel top lid, IP67 EPDM perimeter seal",
+        operating_temp_c=OperatingTempRange(min_c=-10.0, max_c=55.0, nominal_c=32.0),
+        mount_zone="Underbody Center Tunnel & Floorpan (M12 Shear Bolts)",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="cell_module_array",
+                name="Prismatic / Pouch Cell Module Stack",
+                material="Al-can LFP / NMC chemistry with mica thermal barriers",
+                role="Stores 30-61 kWh traction energy across series-parallel HV cell groups",
+                inspection_check="Measure resting delta-V (< 20 mV) and module compression frame",
+            ),
+            SubComponentSpec(
+                sub_id="hv_pack_busbar_stack",
+                name="Inter-Module HV Copper Busbars",
+                material="Tin-plated C11000 ETP copper + PA66-GF30 insulated carriers",
+                role="Conducts up to 420 A peak traction and fast-charge DC bus current",
+                inspection_check="Check IR hotspot balance and laser-weld/nut torque witness marks",
+            ),
+            SubComponentSpec(
+                sub_id="bdu_pyro_shunt",
+                name="Internal BDU Shunt & Pyro-Fuse",
+                material="Manganin precision shunt + pyrotechnic disconnect cartridge",
+                role="Measures pack current within +/-0.5% and severs HV bus in < 2 ms upon impact",
+                inspection_check="Verify zero-current shunt offset calibration and squib continuity",
+            ),
+            SubComponentSpec(
+                sub_id="pack_structural_tray",
+                name="Extruded 6061-T6 Structural Tray",
+                material="AA6061-T6 extrusion with friction-stir welded floor seams",
+                role="Resists 25 kN side-pole intrusion and maintains IP67 water ingress sealing",
+                inspection_check="Inspect FSW perimeter seams and bottom lid dent clearance <= 3 mm",
+            ),
+            SubComponentSpec(
+                sub_id="vent_breather_valve",
+                name="Two-Stage Equalization & Burst Vent",
+                material="Hydrophobic ePTFE membrane + spring-loaded safety burst disc",
+                role="Equalizes barometric pressure and vents gases safely during cell abuse",
+                inspection_check="Confirm ePTFE vent membrane is clear of dried monsoon mud",
+            ),
+        ),
+        inspection_notes="Verify IP67 perimeter gasket seating, HV-to-chassis insulation > 500 Ohm/V, and undertray dent depth <= 3 mm.",
+    ),
+    "bms_controller": _PartMechanicalMetadata(
+        subsystem="Battery & HV Pack",
+        dimensions_mm=PartDimensionsMm(length_mm=210.0, width_mm=148.0, height_mm=42.0),
+        material_spec="Die-cast ADC12 aluminum EMI-shielded housing with conformal-coated FR4 PCB",
+        operating_temp_c=OperatingTempRange(min_c=-40.0, max_c=85.0, nominal_c=42.0),
+        mount_zone="Battery Pack Rear Service Bay / High-Voltage Electronics Header",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="afe_daisy_chain",
+                name="Cell Monitoring AFE IC Array",
+                material="Isolated automotive CMOS AFE + isoSPI pulse transformers",
+                role="Samples 96-112 series cell taps and NTC thermistors every 10 ms",
+                inspection_check="Audit isoSPI CRC error counters and open-sense-wire diagnostics",
+            ),
+            SubComponentSpec(
+                sub_id="balancing_network",
+                name="Cell Balancing Drain / Flyback Stage",
+                material="Pulse-rated thick-film resistors + low-Rds MOSFET bank",
+                role="Equalizes module SoC divergence during top-of-charge CV taper",
+                inspection_check="Verify balancing resistor thermal rise stays < 80 C during equalization",
+            ),
+            SubComponentSpec(
+                sub_id="iso_monitor_circuit",
+                name="HV-to-Chassis Isolation Sense Bridge",
+                material="Opto-MOSFET switches + high-voltage precision divider",
+                role="Continuously measures HV+ and HV- isolation impedance against chassis earth",
+                inspection_check="Confirm > 500 kOhm wet insulation threshold under high-humidity check",
+            ),
+            SubComponentSpec(
+                sub_id="bms_safety_mcu",
+                name="ASIL-C Dual-Core Lockstep MCU",
+                material="Dual-core safety microcontroller + isolated CAN-FD transceiver",
+                role="Computes dynamic SoC/SoH, charge power limits, and HV interlocks",
+                inspection_check="Check watchdog reset logs and flash calibration checksum integrity",
+            ),
+        ),
+        inspection_notes="Inspect resting cell voltage spread (< 25 mV), isoSPI noise margin, and contactor precharge timing (< 450 ms).",
+    ),
+    "obc_charger": _PartMechanicalMetadata(
+        subsystem="Battery & HV Pack",
+        dimensions_mm=PartDimensionsMm(length_mm=310.0, width_mm=240.0, height_mm=92.0),
+        material_spec="Vacuum-brazed EN AW-3003 liquid-cooled aluminum housing with potted magnetics",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=85.0, nominal_c=52.0),
+        mount_zone="Front Motor Bay Upper Subframe / Power Stack",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="pfc_front_end",
+                name="Bidirectional Totem-Pole PFC Stage",
+                material="Si/SiC superjunction MOSFETs + toroidal boost PFC chokes",
+                role="Rectifies 230V/400V AC grid input to regulated 400V DC link at > 0.99 PF",
+                inspection_check="Inspect AC MOV surge arrestors for fatigue from grid brownouts/spikes",
+            ),
+            SubComponentSpec(
+                sub_id="llc_resonant_xfmr",
+                name="Planar HF Isolation Transformer",
+                material="MnZn ferrite magnetic core + Litz-wire copper windings",
+                role="Galvanically isolates grid AC from traction pack and steps DC link voltage",
+                inspection_check="Verify winding RTD temperature delta at sustained 6-hour charge soak",
+            ),
+            SubComponentSpec(
+                sub_id="emi_common_mode",
+                name="AC Input EMI Filter Network",
+                material="Nanocrystalline common-mode chokes + X2/Y2 safety film caps",
+                role="Attenuates high-frequency switching noise conducted onto home wiring",
+                inspection_check="Check earth-ground bonding resistance (< 0.1 Ohm) and Y-cap leakage",
+            ),
+            SubComponentSpec(
+                sub_id="obc_cold_baseplate",
+                name="Glycol Cooling Jacket & Gap Pad",
+                material="EN AW-3003 brazed coolant channel + 3.5 W/mK silicone TIM pad",
+                role="Rejects 350-650 W AC-DC conversion losses during overnight charging",
+                inspection_check="Inspect quick-connect coolant O-rings and bleed air pockets",
+            ),
+        ),
+        inspection_notes="Verify AC protective earth continuity (< 0.1 Ohm), brownout stability at 185V AC, and zero coolant weeping.",
+    ),
+    "ccs2_charge_port": _PartMechanicalMetadata(
+        subsystem="Battery & HV Pack",
+        dimensions_mm=PartDimensionsMm(length_mm=135.0, width_mm=128.0, height_mm=115.0),
+        material_spec="PA66-GF30 UL94-V0 insulated body with silver-plated CuCrZr contact pins",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=85.0, nominal_c=45.0),
+        mount_zone="Front Quarter Panel / Nose Charge Flap Assembly",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="dc_power_pins",
+                name="DC+ / DC- High-Current Charge Pins",
+                material="Silver-plated C18150 CuCrZr alloy + embedded Pt1000 RTDs",
+                role="Carries up to 250 A DC fast-charge current while sensing pin thermal rise",
+                inspection_check="Inspect silver contact surfaces for arc pitting or fretting oxidation",
+            ),
+            SubComponentSpec(
+                sub_id="pilot_proximity_pins",
+                name="CP / PP Handshake Signal Contacts",
+                material="Gold-plated phosphor bronze recessed pins",
+                role="Negotiates ISO 15118 PLC / IEC 61851 PWM pilot and gun cable ampacity",
+                inspection_check="Verify clean +/-12V CP PWM duty waveform and PP coding resistance",
+            ),
+            SubComponentSpec(
+                sub_id="motorized_lock_actuator",
+                name="12V Plug Lock Solenoid Actuator",
+                material="Worm-geared DC micro-motor + manual emergency release cable",
+                role="Secures CCS2 plug mechanically while HV DC contactors are energized",
+                inspection_check="Cycle lock pin 5x and verify manual emergency pull-cord release",
+            ),
+            SubComponentSpec(
+                sub_id="flap_drain_boot",
+                name="Monsoon Drain Boot & Dust Seal",
+                material="Fluorosilicone rear cable gland + EPDM outer flap gasket",
+                role="Prevents rain ingress into HV rear glands and clears condensation water",
+                inspection_check="Clear bottom drain tube and inspect rear HV wire sealing grommets",
+            ),
+        ),
+        inspection_notes="Track DC+/DC- RTD balance during > 50 kW DCFC; > 8 C pin-to-pin asymmetry signals gun wear or pin oxidation.",
+    ),
+    # Subsystem 2: Electric Drive Unit (EDU)
+    "pmsm_motor": _PartMechanicalMetadata(
+        subsystem="Electric Drive Unit (EDU)",
+        dimensions_mm=PartDimensionsMm(length_mm=345.0, width_mm=298.0, height_mm=298.0),
+        material_spec="A356-T6 aluminum water-jacketed case, M270-35A steel laminations, N42SH NdFeB magnets",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=155.0, nominal_c=88.0),
+        mount_zone="Front Subframe Transverse E-Axle Cradle",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="hairpin_stator",
+                name="Flat-Wire Hairpin Copper Stator",
+                material="Oxygen-free rectangular enamel copper + Class-H Nomex slot liners",
+                role="Creates rotating 3-phase stator field with 72% slot fill density",
+                inspection_check="Test U/V/W phase inductance balance and 1000V DC Megger insulation",
+            ),
+            SubComponentSpec(
+                sub_id="ipm_magnet_rotor",
+                name="V-Shaped IPM Permanent Magnet Rotor",
+                material="0.35 mm silicon steel laminations + Dy-doped NdFeB magnets",
+                role="Delivers combined synchronous and reluctance torque up to 14,500 RPM",
+                inspection_check="Verify coastdown back-EMF symmetry across all three phases",
+            ),
+            SubComponentSpec(
+                sub_id="hybrid_shaft_bearings",
+                name="High-Speed Ceramic Rotor Bearings",
+                material="Si3N4 ceramic balls + GCr15 races + carbon shaft grounding ring",
+                role="Supports rotor at 15,000 RPM while eliminating EDM fluting currents",
+                inspection_check="Check for high-frequency EDM whistle and inspect shaft earth brush",
+            ),
+            SubComponentSpec(
+                sub_id="resolver_angle_sensor",
+                name="Variable-Reluctance Rotor Resolver",
+                material="Wound laminated excitation & sine/cosine pickup stator",
+                role="Feeds < 0.1 deg rotor electrical angle to traction FOC control loop",
+                inspection_check="Audit sin/cos Lissajous gain balance and resolver zero offset",
+            ),
+        ),
+        inspection_notes="Confirm phase RTD delta < 6 C, full coolant jacket bleed, and intact shaft grounding brush.",
+    ),
+    "reduction_gearbox": _PartMechanicalMetadata(
+        subsystem="Electric Drive Unit (EDU)",
+        dimensions_mm=PartDimensionsMm(length_mm=360.0, width_mm=280.0, height_mm=255.0),
+        material_spec="Die-cast ADC12 rib-stiffened case, 20MnCr5 case-hardened ground helical gears",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=125.0, nominal_c=68.0),
+        mount_zone="Integrated E-Axle Bolted to PMSM Drive End Flange",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="input_pinion_shaft",
+                name="High-Speed Helical Input Pinion",
+                material="Carburized 20MnCr5 alloy steel (60 HRC) with micro-ground flanks",
+                role="Transfers up to 14,500 RPM motor rotation into first-stage reduction",
+                inspection_check="Inspect input spline wear and check gear whine NVH spectrum",
+            ),
+            SubComponentSpec(
+                sub_id="intermediate_gear_pair",
+                name="Layshaft & Helical Bull Gearset",
+                material="Forged case-hardened steel with bidirectional coast-flank crowning",
+                role="Sustains high forward launch and full regenerative deceleration torque",
+                inspection_check="Check magnetic drain plug for ferrous micro-spalling debris",
+            ),
+            SubComponentSpec(
+                sub_id="open_bevel_differential",
+                name="4-Pinion Open Differential Carrier",
+                material="SG iron differential housing + forged 4-spider bevel gears",
+                role="Splits axle drive torque smoothly across LH and RH CV half-shafts",
+                inspection_check="Measure differential backlash and axle side-gear endplay",
+            ),
+            SubComponentSpec(
+                sub_id="park_pawl_lubrication",
+                name="Park Pawl Actuator & ATF Seal Galleries",
+                material="Sintered alloy parking pawl + dual-lip FKM Viton axle oil seals",
+                role="Locks driveline mechanically in Park and distributes EV ATF splash flow",
+                inspection_check="Inspect CV stub-shaft Viton seals for oil seep and verify oil fill",
+            ),
+        ),
+        inspection_notes="Inspect magnetic sump plug every 30,000 km; helical gear whine shift signals bearing preload wear.",
+    ),
+    "traction_inverter": _PartMechanicalMetadata(
+        subsystem="Electric Drive Unit (EDU)",
+        dimensions_mm=PartDimensionsMm(length_mm=295.0, width_mm=235.0, height_mm=98.0),
+        material_spec="AlSiC pin-fin cold baseplate, Si3N4 DCB ceramic substrate, laminated Cu busbar",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=145.0, nominal_c=74.0),
+        mount_zone="Piggybacked Above E-Axle Motor HV Phase Terminal Box",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="six_pack_power_stage",
+                name="3-Phase IGBT / SiC Half-Bridge Module",
+                material="Si Trench IGBT or SiC MOSFET dies sintered onto Cu/Si3N4 DCB",
+                role="Synthesizes 10-24 kHz 3-phase PWM current from 320-400V DC bus",
+                inspection_check="Audit NTC junction-to-coolant rise and phase saturation voltage",
+            ),
+            SubComponentSpec(
+                sub_id="dc_link_film_cap",
+                name="Low-ESL DC-Link Film Capacitor Bank",
+                material="Self-healing metallized polypropylene film (480-650 uF)",
+                role="Absorbs switching ripple currents and damps DC-bus inductive overshoot",
+                inspection_check="Inspect bus voltage ripple delta under steep uphill launch",
+            ),
+            SubComponentSpec(
+                sub_id="isolated_gate_drivers",
+                name="Gate Driver & Desaturation PCB",
+                material="Coreless transformer drivers + Miller clamp + ASC safety logic",
+                role="Switches power dies cleanly with < 1.5 us short-circuit desat trip",
+                inspection_check="Confirm +/-15V isolated bias rails and clear desat fault flags",
+            ),
+            SubComponentSpec(
+                sub_id="phase_current_sensors",
+                name="Closed-Loop Hall Phase Current Sensors",
+                material="Permalloy flux core + linear Hall ASIC on U/V/W busbars",
+                role="Closes 20 kHz FOC d-q torque current control loops",
+                inspection_check="Verify zero-current offset calibration while contactors are open",
+            ),
+        ),
+        inspection_notes="Monitor inverter-to-coolant delta-T closely; glycol scale buildup impairs AlSiC pin-fin convection first.",
+    ),
+    "hv_busbar_harness": _PartMechanicalMetadata(
+        subsystem="Electric Drive Unit (EDU)",
+        dimensions_mm=PartDimensionsMm(length_mm=1850.0, width_mm=420.0, height_mm=85.0),
+        material_spec="50 mm2 XLPE orange cross-linked insulated copper with 360-deg EMI braid",
+        operating_temp_c=OperatingTempRange(min_c=-40.0, max_c=150.0, nominal_c=56.0),
+        mount_zone="Underbody Protected Tunnel Spine & Firewall Pass-Through",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="hv_shielded_conductors",
+                name="XLPE Orange Screened HV+/HV- Feeders",
+                material="Fine-strand Cu core + double XLPE sheath + tinned Cu braid",
+                role="Transfers traction current from battery pack to PDU and aux HV loads",
+                inspection_check="Megger 500V insulation test and check 360-deg shield ground bonds",
+            ),
+            SubComponentSpec(
+                sub_id="hvil_interlock_loop",
+                name="HVIL Interlock Continuity Loop",
+                material="22 AWG daisy-chained pilot contacts inside every HV hood",
+                role="Forces immediate HV contactor drop if any connector backs out or unlatches",
+                inspection_check="Measure end-to-end HVIL loop resistance (< 5 Ohm) during latch test",
+            ),
+            SubComponentSpec(
+                sub_id="three_phase_ac_whips",
+                name="Inverter-to-Motor 3-Phase Shielded Whips",
+                material="Flexible shielded U/V/W Cu conductors or bolted solid busbars",
+                role="Delivers up to 380 A RMS PWM phase current into motor terminals",
+                inspection_check="Verify M8 terminal paint marks and orange outer sleeve abrasion",
+            ),
+            SubComponentSpec(
+                sub_id="corrugated_underfloor_loom",
+                name="PA12 Conduit & Firewall Strain Glands",
+                material="Split PA12 corrugated armor + silicone strain-relief glands",
+                role="Protects HV conductors from gravel strikes, monsoon spray, and flex",
+                inspection_check="Check underfloor P-clips and conduit seams past speed-breaker rubs",
+            ),
+        ),
+        inspection_notes="Replace any HV cable with compromised orange insulation; never repair high-voltage harnesses with electrical tape.",
+    ),
+    # Subsystem 3: Power Electronics
+    "vcu_controller": _PartMechanicalMetadata(
+        subsystem="Power Electronics",
+        dimensions_mm=PartDimensionsMm(length_mm=195.0, width_mm=142.0, height_mm=38.0),
+        material_spec="Sealed anodized 5052 aluminum enclosure with automotive conformal PCB",
+        operating_temp_c=OperatingTempRange(min_c=-40.0, max_c=85.0, nominal_c=46.0),
+        mount_zone="Interior Right-Hand Kick Panel / Firewall E-Box",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="tricore_compute_soc",
+                name="32-Bit Vehicle Supervisor MCU",
+                material="Dual-core lockstep automotive MCU (300 MHz) + hardware HSM",
+                role="Arbitrates torque curves, drive modes, regen maps, and thermal derates",
+                inspection_check="Inspect RTOS CPU headroom (< 85%) and safety watchdog history",
+            ),
+            SubComponentSpec(
+                sub_id="pedal_dual_hall_adc",
+                name="Dual APPS Pedal Plausibility Front-End",
+                material="Isolated 5V ratiometric dual-ADC input conditioning",
+                role="Cross-checks redundant accelerator Hall tracks and brake override priority",
+                inspection_check="Verify APPS1/APPS2 2:1 voltage tracking across full pedal stroke",
+            ),
+            SubComponentSpec(
+                sub_id="can_lin_gateway",
+                name="Quad CAN-FD & LIN Matrix Gateway",
+                material="ISO 11898-2 transceivers + smart wake-capable SBC",
+                role="Routes deterministic torque/thermal frames across EV powertrain CAN buses",
+                inspection_check="Check CAN bus load (< 55%) and zero error-passive frames",
+            ),
+            SubComponentSpec(
+                sub_id="wake_sleep_pmic",
+                name="12V Power Sequencer & Sleep PMIC",
+                material="Automotive ultra-low-Iq system basis chip (< 120 uA)",
+                role="Manages HV wake triggers from key fob, charge pilot, and remote TCU",
+                inspection_check="Measure parked 12V sleep quiescent current (< 25 mA after 10 min)",
+            ),
+        ),
+        inspection_notes="Verify CAN-FD error counters remain zero and CPU utilization stays well below thermal clock-throttling limits.",
+    ),
+    "hv_pdu_junction": _PartMechanicalMetadata(
+        subsystem="Power Electronics",
+        dimensions_mm=PartDimensionsMm(length_mm=265.0, width_mm=190.0, height_mm=96.0),
+        material_spec="PPS-GF40 high-CTI arc-resistant carrier inside stamped galvanized steel cover",
+        operating_temp_c=OperatingTempRange(min_c=-40.0, max_c=105.0, nominal_c=54.0),
+        mount_zone="Front Powertrain Frame Rail / Above Battery Header",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="main_hv_contactors",
+                name="Ceramic Gas-Filled Main HV Contactors",
+                material="Hydrogen-quenched Cu contact chambers + economizer PWM coils",
+                role="Isolates or couples HV+ and HV- traction rails safely under VCU logic",
+                inspection_check="Measure contact millivolt drop at 100 A and coil holding current",
+            ),
+            SubComponentSpec(
+                sub_id="precharge_resistor_relay",
+                name="Precharge Relay & Pulse Power Resistor",
+                material="Aluminum-housed wirewound 40 Ohm resistor + aux relay",
+                role="Ramps inverter DC-link cap voltage safely before closing main HV+ contactor",
+                inspection_check="Audit precharge ramp duration (180-350 ms) and resistor recovery",
+            ),
+            SubComponentSpec(
+                sub_id="auxiliary_hv_fuses",
+                name="Fast HV Branch Fuses (OBC, HVAC, PTC, DCDC)",
+                material="Silica-filled ceramic fast-acting semiconductor fuses",
+                role="Isolates auxiliary HV load faults without blacking out main traction bus",
+                inspection_check="Inspect fuse-holder stud torque and discoloration around lugs",
+            ),
+            SubComponentSpec(
+                sub_id="contactor_weld_sense",
+                name="Aux Mirror Contact & Weld Sense Bridge",
+                material="Mechanically linked micro-switches + sense amplifier",
+                role="Detects stuck/welded main contacts during every key-off shutdown test",
+                inspection_check="Confirm weld-diagnostic cycle passes cleanly at power-down",
+            ),
+        ),
+        inspection_notes="Sustained DC fast charging stresses HV+ contactor blades; inspect if contactor temp exceeds ambient by > 35 C.",
+    ),
+    "dcdc_converter": _PartMechanicalMetadata(
+        subsystem="Power Electronics",
+        dimensions_mm=PartDimensionsMm(length_mm=235.0, width_mm=178.0, height_mm=68.0),
+        material_spec="Die-cast ADC12 liquid-cooled housing with thermally potted magnetics",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=85.0, nominal_c=58.0),
+        mount_zone="Front Bay Aux Stack (Integrated or Adjacent to OBC)",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="hv_full_bridge_stage",
+                name="ZVS Phase-Shifted Primary HV Bridge",
+                material="650V superjunction MOSFET bridge + planar resonant inductor",
+                role="Chops 280-420V HV bus at high frequency with zero-voltage soft switching",
+                inspection_check="Verify primary baseplate thermal headroom above 1.5 kW load",
+            ),
+            SubComponentSpec(
+                sub_id="sync_rectifier_bus",
+                name="12V Synchronous Rectifier Busbar",
+                material="Parallel low-Rds 40V MOSFETs soldered onto heavy Cu inlay PCB",
+                role="Outputs up to 180 A steady @ 13.8-14.4 V to EPS, ABS, cabin, and 12V batt",
+                inspection_check="Check 12V B+ stud torque and output ripple voltage (< 250 mVpp)",
+            ),
+            SubComponentSpec(
+                sub_id="galvanic_iso_xfmr",
+                name="Planar Step-Down Isolation Transformer",
+                material="Low-loss ferrite core + stamped copper foil secondary windings",
+                role="Provides > 2.5 kVrms safety galvanic isolation between HV bus and 12V ground",
+                inspection_check="Confirm HV-to-12V dielectric withstand during component test",
+            ),
+            SubComponentSpec(
+                sub_id="current_foldback_dsp",
+                name="Smart Float Trim & Reverse-Current DSP",
+                material="Fixed-point DSP regulator + active OR-ing MOSFET switch",
+                role="Adjusts float voltage (13.4V AGM / 13.8V LFP) by 12V sensor temperature",
+                inspection_check="Verify automatic parked 12V recharge wake thresholds",
+            ),
+        ),
+        inspection_notes="Confirm output holds >= 13.8V when EPS steering peak (55+ A) and cooling fan peak overlap.",
+    ),
+    "aux_12v_battery": _PartMechanicalMetadata(
+        subsystem="Power Electronics",
+        dimensions_mm=PartDimensionsMm(length_mm=207.0, width_mm=175.0, height_mm=190.0),
+        material_spec="DIN B20 PP copolymer casing; AGM PbCa glass-mat or 4S LiFePO4 pack",
+        operating_temp_c=OperatingTempRange(min_c=-25.0, max_c=60.0, nominal_c=34.0),
+        mount_zone="Front Motor Compartment Left Tray (Ventilated Bracket)",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="aux_cell_stack",
+                name="AGM PbCa Plates or 4S LFP Cell Block",
+                material="Absorbed glass-mat PbO2/Pb grids or 4S prismatic LiFePO4 cells",
+                role="Supplies key-off standby, wakes VCU, and energizes HV contactor coils",
+                inspection_check="Measure open-circuit voltage (> 12.6V) and internal ESR (< 8 mOhm)",
+            ),
+            SubComponentSpec(
+                sub_id="ibs_current_sensor",
+                name="Negative-Post Intelligent Battery Sensor",
+                material="Low-ohm shunt + LIN voltage/temperature/SoC telemetry ASIC",
+                role="Tracks 12V SoC, surge load sag, and state-of-health for HV top-up requests",
+                inspection_check="Check negative terminal clamp tightness and LIN connector seal",
+            ),
+            SubComponentSpec(
+                sub_id="pyro_or_fusible_link",
+                name="Main 12V Bus MIDI/MEGA Fuse Block",
+                material="Bolt-down zinc-alloy high-current fuse manifold (EPS 80A / ABS 60A)",
+                role="Protects heavy transient 12V actuators against harness dead-shorts",
+                inspection_check="Inspect stud corrosion and heat discoloration around EPS 80A link",
+            ),
+            SubComponentSpec(
+                sub_id="hold_down_tray",
+                name="Anti-Vibration Tray & Thermal Skirt",
+                material="GF nylon tray + heat-reflective sleeve + steel J-clamp",
+                role="Prevents vibration shedding on rough roads and shields under-hood heat",
+                inspection_check="Verify zero battery movement and snug J-bolt clamping",
+            ),
+        ),
+        inspection_notes="Indian ambient > 42 C accelerates AGM sulfation; schedule automated HV-to-12V wakes before SoC falls below 70%.",
+    ),
+    # Subsystem 4: Thermal Management
+    "cooling_loop": _PartMechanicalMetadata(
+        subsystem="Thermal Management",
+        dimensions_mm=PartDimensionsMm(length_mm=980.0, width_mm=620.0, height_mm=240.0),
+        material_spec="Low-permeation EPDM glycol hoses, PPA-GF35 valve body, 316L brazed plate chiller",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=95.0, nominal_c=36.0),
+        mount_zone="Front Bay Pump Rack & Underbody Pack Supply/Return Rails",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="brushless_coolant_pumps",
+                name="12V BLDC Centrifugal Coolant Pumps",
+                material="PPS composite impeller + wet-rotor canned BLDC motor (8-22 L/min)",
+                role="Pumps low-conductivity 50:50 OAT glycol across pack, e-axle, and chiller",
+                inspection_check="Verify PWM pump speed telemetry and absence of air cavitation noise",
+            ),
+            SubComponentSpec(
+                sub_id="proportional_4way_valve",
+                name="Multi-Port 4-Way Thermal Mixing Valve",
+                material="Stepper motor + PTFE rotary spool in glass-filled PPA housing",
+                role="Routes series/parallel loops for passive cooling, active chill, or pack warm",
+                inspection_check="Run diagnostic valve end-stop sweep and check actuator feedback",
+            ),
+            SubComponentSpec(
+                sub_id="brazed_plate_chiller",
+                name="Refrigerant-to-Glycol Brazed Chiller",
+                material="Vacuum-brazed 316L stainless plates + proportional EXV",
+                role="Dumps battery glycol heat directly into the active R1234yf AC cycle",
+                inspection_check="Measure coolant delta-T across chiller during 50+ kW fast charge",
+            ),
+            SubComponentSpec(
+                sub_id="pressurized_degas_tank",
+                name="Pressurized Degas & Expansion Reservoir",
+                material="Translucent PP tank + 1.4 bar cap + reed float level sensor",
+                role="Maintains loop pressure and bleeds micro-bubbles from battery cold plate",
+                inspection_check="Verify low-conductivity EV coolant level (< 100 uS/cm fluid spec)",
+            ),
+        ),
+        inspection_notes="Never mix standard automotive antifreeze or tap water; elevated glycol conductivity causes HV isolation faults.",
+    ),
+    "hvac_heat_pump": _PartMechanicalMetadata(
+        subsystem="Thermal Management",
+        dimensions_mm=PartDimensionsMm(length_mm=640.0, width_mm=460.0, height_mm=310.0),
+        material_spec="AlSi12 electric scroll compressor, brazed Al cores, PBT-GF cabin HVAC housing",
+        operating_temp_c=OperatingTempRange(min_c=-25.0, max_c=90.0, nominal_c=40.0),
+        mount_zone="Front Cradle (HV Compressor) & Firewall Cabin Plenum (HVAC Box)",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="hv_scroll_compressor",
+                name="HV Variable-Speed Scroll Compressor",
+                material="AlSi12 housing + integrated 380V inverter + precision orbiting scroll",
+                role="Compresses R1234yf refrigerant for dual cabin AC and battery chiller",
+                inspection_check="Confirm non-conductive POE oil spec only and listen for scroll knock",
+            ),
+            SubComponentSpec(
+                sub_id="ptc_coolant_or_air_heater",
+                name="HV Ceramic PTC Heater / Heat Core",
+                material="Self-regulating BaTiO3 ceramic stones + corrugated aluminum fins",
+                role="Provides rapid cabin demisting and winter battery preconditioning",
+                inspection_check="Check HV PTC element insulation resistance and staged current steps",
+            ),
+            SubComponentSpec(
+                sub_id="exv_solenoid_manifold",
+                name="Heat-Pump EXV & Reversing Valve Block",
+                material="Stepper-actuated brass needles + PT pressure/temp transducers",
+                role="Balances refrigerant flow between cabin evaporator and battery chiller",
+                inspection_check="Audit high/low side refrigerant pressures during full cooling soak",
+            ),
+            SubComponentSpec(
+                sub_id="cabin_blower_hepa",
+                name="BLDC Cabin Blower & PM2.5 Carbon Filter",
+                material="Balanced PA impeller + brushless PWM driver + pleated HEPA media",
+                role="Delivers quiet cabin airflow and filters urban Indian dust and PM2.5",
+                inspection_check="Inspect filter pressure drop and leaf debris every 10,000 km",
+            ),
+        ),
+        inspection_notes="Maintain clean refrigerant charge and strict POE compressor oil dielectric purity for reliable chiller handoff.",
+    ),
+    "radiator_fan_module": _PartMechanicalMetadata(
+        subsystem="Thermal Management",
+        dimensions_mm=PartDimensionsMm(length_mm=690.0, width_mm=135.0, height_mm=430.0),
+        material_spec="Brazed 3003 Al micro-channel cores + PA66-GF30 shrouded brushless axial fan",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=105.0, nominal_c=52.0),
+        mount_zone="Front Bumper Crash Beam Cooling Module Carrier",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="microchannel_radiator",
+                name="Low-Temp Aluminum Glycol Radiator",
+                material="Brazed 3003 Al flat tubes with high-density louvered fins",
+                role="Rejects PMSM motor, traction inverter, and OBC heat to front ram air",
+                inspection_check="Inspect lower core rows for flattened fins or monsoon mud clogging",
+            ),
+            SubComponentSpec(
+                sub_id="ac_subcooler_condenser",
+                name="Subcooling Micro-Port AC Condenser",
+                material="Extruded multi-port 3003 Al + integrated desiccant drier column",
+                role="Condenses compressed R1234yf under 45+ C Indian urban gridlock heat",
+                inspection_check="Measure air-on-vs-air-off condenser delta under idle AC max test",
+            ),
+            SubComponentSpec(
+                sub_id="pwm_brushless_fan",
+                name="Brushless PWM Puller Fan & Shroud",
+                material="Swept PA66-GF30 rotor blades + sealed Hall-commutated hub motor",
+                role="Pulls dense forced cooling airflow during slow crawl and DC charging",
+                inspection_check="Command 20%->100% PWM sweep and check blade-to-shroud clearance",
+            ),
+            SubComponentSpec(
+                sub_id="active_grille_shutters",
+                name="Lower Aero Grill Shutters & Debris Screen",
+                material="Stepper-driven PP blades + coarse gravel mesh",
+                role="Closes above 65 km/h to cut drag when cooling demand allows",
+                inspection_check="Verify actuator pivots open smoothly without mud binding",
+            ),
+        ),
+        inspection_notes="Even 25% dust blockage on the condenser face sharply elevates AC head pressure and triggers summer DCFC throttling.",
+    ),
+    "battery_thermal_plate": _PartMechanicalMetadata(
+        subsystem="Thermal Management",
+        dimensions_mm=PartDimensionsMm(length_mm=1520.0, width_mm=1080.0, height_mm=28.0),
+        material_spec="Vacuum-brazed 3003 aluminum serpentine dual-channel cold plate + 2.8 W/mK TIM",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=75.0, nominal_c=31.0),
+        mount_zone="Pack Internal Sub-Floor Beneath Cell Modules",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="serpentine_microchannels",
+                name="Brazed Aluminum Serpentine Cold Plate",
+                material="Cladded 3003 Al plates with internal dimple turbulator channels",
+                role="Transfers heat uniformly out of cell bases during high C-rate load",
+                inspection_check="Perform 2.2 bar helium/air pressure-decay leak check inside pack",
+            ),
+            SubComponentSpec(
+                sub_id="tim_gap_filler_layer",
+                name="Dielectric Structural TIM Gap Pad",
+                material="2.8 W/mK silicone/PU thermal interface (> 10 kV/mm breakdown)",
+                role="Eliminates air gaps between cell module bases and Al plate",
+                inspection_check="Track thermal resistance drift (C/kW) across high-rate sessions",
+            ),
+            SubComponentSpec(
+                sub_id="split_flow_manifolds",
+                name="Parallel Coolant Distribution Manifold",
+                material="PA66-GF35 quick-connects + dual fluorosilicone O-rings",
+                role="Balances glycol mass flow equally across parallel left/right cell zones",
+                inspection_check="Inspect internal quick-connect clips for weep or salt crust",
+            ),
+            SubComponentSpec(
+                sub_id="underplate_aerogel_pad",
+                name="Under-Plate Aerogel Thermal Blanket",
+                material="2 mm silica aerogel glass-fiber felt barrier",
+                role="Insulates bottom of cold plate against 65 C sun-baked tarmac radiation",
+                inspection_check="Verify blanket stays dry and intact during skid-plate service",
+            ),
+        ),
+        inspection_notes="Dual-channel cold plates cut module delta-T by ~33% during 100 kW fast charging and delay thermal derating.",
+    ),
+    # Subsystem 5: Chassis/Suspension/Brakes
+    "brake_system": _PartMechanicalMetadata(
+        subsystem="Chassis/Suspension/Brakes",
+        dimensions_mm=PartDimensionsMm(length_mm=330.0, width_mm=330.0, height_mm=118.0),
+        material_spec="FNC-treated GG25 high-carbon ventilated cast-iron discs, Al calipers, NAO pads",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=650.0, nominal_c=85.0),
+        mount_zone="4-Corner Steering Knuckles & Rear Axle Hubs",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="ventilated_rotors",
+                name="High-Carbon FNC Ventilated Brake Discs",
+                material="GG25 grey cast iron + ferritic-nitrocarburized anti-rust skin",
+                role="Handles emergency deceleration and wet ghat braking without rotor rust",
+                inspection_check="Measure lateral disc runout (< 0.05 mm) and surface rust pitting",
+            ),
+            SubComponentSpec(
+                sub_id="calipers_and_copper_free_pads",
+                name="Low-Drag Calipers & Copper-Free NAO Pads",
+                material="Nodular iron/Al floating body + ceramic copper-free friction pad",
+                role="Retracts cleanly to eliminate parasitic brake drag while giving linear bite",
+                inspection_check="Check caliper guide-pin boot suppleness and pad thickness >= 3 mm",
+            ),
+            SubComponentSpec(
+                sub_id="epb_rear_actuators",
+                name="Integrated Rear EPB Motor Actuators",
+                material="Planetary gear-motor + ball-screw piston clamp mechanism",
+                role="Provides automatic hill-hold and redundant emergency dynamic braking",
+                inspection_check="Verify symmetrical LH/RH EPB clamping motor peak amperage",
+            ),
+            SubComponentSpec(
+                sub_id="braided_brake_hoses",
+                name="DOT 5.1 Low-Viscosity Hydraulic Hoses",
+                material="Reinforced EPDM hose matrix + zinc-nickel flare fittings",
+                role="Delivers crisp hydraulic modulation across -10 C to 120 C caliper heat",
+                inspection_check="Flush DOT 5.1 fluid every 24 months and inspect hose abrasion",
+            ),
+        ),
+        inspection_notes="Heavy EV regen leaves rear friction pads under-used; apply periodic firm stops in monsoon to sweep rotors clean.",
+    ),
+    "abs_esp_module": _PartMechanicalMetadata(
+        subsystem="Chassis/Suspension/Brakes",
+        dimensions_mm=PartDimensionsMm(length_mm=152.0, width_mm=118.0, height_mm=112.0),
+        material_spec="Forged 6082-T6 aluminum HCU valve block + hermetically potted PBT ECU",
+        operating_temp_c=OperatingTempRange(min_c=-40.0, max_c=125.0, nominal_c=50.0),
+        mount_zone="Right-Hand Bulkhead Brake Booster Carrier",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="forged_hcu_valve_block",
+                name="12-Solenoid Hydraulic Control Block",
+                material="Forged 6082-T6 Al block + proportional inlet/outlet solenoid valves",
+                role="Modulates per-wheel hydraulic pressure at up to 180 bar within 15 ms",
+                inspection_check="Cycle HCU bleed valves via scan tool during DOT 5.1 replacement",
+            ),
+            SubComponentSpec(
+                sub_id="brushless_return_pump",
+                name="Return Pump & Decoupled iBooster Actuator",
+                material="Eccentric multi-piston pump + pedal-feel travel simulator",
+                role="Blends up to 0.30 g electric regen seamlessly before mechanical pad touch",
+                inspection_check="Check accumulator hold pressure and pedal-feel simulator stroke",
+            ),
+            SubComponentSpec(
+                sub_id="wss_tone_ring_pickups",
+                name="Active Magnetoresistive Wheel Speed Sensors",
+                material="AMR sensor probes + multipole magnetic hub bearing encoder rings",
+                role="Measures individual wheel slip at 1 kHz for ABS, TCS, and regen safety",
+                inspection_check="Clean magnetic encoder face of iron dust and check wire grommets",
+            ),
+            SubComponentSpec(
+                sub_id="integrated_6dof_imu",
+                name="6-DOF Yaw-Rate & Inertial Cluster",
+                material="MEMS 3-axis accelerometer + yaw gyro on vibration-damped PCB",
+                role="Triggers stability torque vectoring and hill-descent hold accurately",
+                inspection_check="Perform zero-point SAS/IMU calibration after suspension alignment",
+            ),
+        ),
+        inspection_notes="iBooster decoupled braking recovers noticeably more downhill energy while reducing thermal brake fade.",
+    ),
+    "suspension_struts": _PartMechanicalMetadata(
+        subsystem="Chassis/Suspension/Brakes",
+        dimensions_mm=PartDimensionsMm(length_mm=585.0, width_mm=210.0, height_mm=210.0),
+        material_spec="Cold-drawn S45C damper tubes, Cr-Si alloy springs, hydraulic rubber bushings",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=110.0, nominal_c=42.0),
+        mount_zone="4-Corner Shock Towers & Hydroformed Front/Rear Subframes",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="fsv_or_twintube_dampers",
+                name="FSD / Gas-Pressurized Strut Cartridges",
+                material="Hard-chromed rod + dual-tube or FSV valve stack + HRS stop",
+                role="Damps heavier EV curb weight over sharp potholes and highway crests",
+                inspection_check="Inspect strut piston rod seal for oil film or top-mount bearing play",
+            ),
+            SubComponentSpec(
+                sub_id="cr_si_coil_springs",
+                name="High-Tensile Cr-Si Helical Coil Springs",
+                material="Shot-peened 55CrSi steel + zinc-rich epoxy powder coating",
+                role="Supports +250-350 kg EV pack mass while holding 185-205 mm ground clearance",
+                inspection_check="Check lower rubber spring isolator sleeves for gravel wear-through",
+            ),
+            SubComponentSpec(
+                sub_id="hydro_subframe_bushings",
+                name="Hydraulic Compliance Control-Arm Bushings",
+                material="Dual-durometer NR/BR rubber + internal fluid damping chamber",
+                role="Filters harsh expansion joints and unscientific rumble-strip chatter",
+                inspection_check="Pry-inspect rear compliance bushing voids for radial rubber tearing",
+            ),
+            SubComponentSpec(
+                sub_id="anti_roll_stabilizers",
+                name="Tubular Stabilizer Bar & Forged Drop Links",
+                material="Hollow spring-steel torsion bar + POM-lined ball-joint links",
+                role="Controls body roll during aggressive ghat cornering transitions",
+                inspection_check="Inspect stabilizer link dust boots and D-clamp knocks over ruts",
+            ),
+        ),
+        inspection_notes="Heavy pothole impacts wear front top-mount thrust bearings and drop links first; inspect toe/camber every 15,000 km.",
+    ),
+    "tyres_hubs": _PartMechanicalMetadata(
+        subsystem="Chassis/Suspension/Brakes",
+        dimensions_mm=PartDimensionsMm(length_mm=675.0, width_mm=215.0, height_mm=675.0),
+        material_spec="High-silica low-RR compound + acoustic PU foam; flow-formed A356.2 alloy wheel",
+        operating_temp_c=OperatingTempRange(min_c=-20.0, max_c=95.0, nominal_c=48.0),
+        mount_zone="4x5-Lug Hub Flanges (M12x1.5 @ 115 Nm)",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="ev_hl_carcass_tyre",
+                name="EV HL Silica Carcass & Foam Tyre",
+                material="Silica tread compound + reinforced aramid belt + PU cavity foam",
+                role="Delivers low rolling resistance (Crr 0.0068-0.0076) and low road boom",
+                inspection_check="Inspect inner shoulder torque wear and maintain tread >= 3.0 mm",
+            ),
+            SubComponentSpec(
+                sub_id="aero_alloy_wheel",
+                name="Aero-Clad Flow-Formed Alloy Wheel",
+                material="A356.2 heat-treated Al + snapped PC/ABS flush aero covers",
+                role="Reduces wheel-well vortex drag while stiffening lateral cornering bite",
+                inspection_check="Verify inner rim barrel roundness after pothole hits and torque 115 Nm",
+            ),
+            SubComponentSpec(
+                sub_id="gen3_hub_bearing",
+                name="Sealed Gen-3 Flanged Wheel Bearing",
+                material="Induction-hardened bearing steel + triple-lip mud seal + encoder",
+                role="Handles 1,650-2,050 kg cornering & wet braking loads maintenance-free",
+                inspection_check="Spin-listen for dry bearing rumble and test axial hub play",
+            ),
+            SubComponentSpec(
+                sub_id="itpms_valve_transducers",
+                name="433 MHz Internal Pressure/Temp iTPMS",
+                material="Automotive MEMS pressure sensor + integral 8-year lithium cell",
+                role="Streams live corner PSI and tyre casing temp to driver cluster",
+                inspection_check="Re-index wheel positions after 10,000 km front-to-rear rotation",
+            ),
+        ),
+        inspection_notes="Instant electric drive torque accelerates front outer-shoulder wear ~1.4x; rotate front-to-rear every 8,000-10,000 km.",
+    ),
+    # Subsystem 6: Body/Aero/ADAS
+    "body_safety_cage": _PartMechanicalMetadata(
+        subsystem="Body/Aero/ADAS",
+        dimensions_mm=PartDimensionsMm(length_mm=3820.0, width_mm=1760.0, height_mm=1490.0),
+        material_spec="DP600/DP980 AHSS + 1500 MPa press-hardened boron UHSS B-pillars & rocker sills",
+        operating_temp_c=OperatingTempRange(min_c=-40.0, max_c=95.0, nominal_c=32.0),
+        mount_zone="Full Monocoque BIW Structure & Underfloor Pack Ladder Cradle",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="boron_side_rockers",
+                name="1500 MPa Boron UHSS Rocker Sills",
+                material="Press-hardened Usibor 22MnB5 hot-stamped multi-cell box profiles",
+                role="Protects underfloor battery cells during 32 km/h rigid side-pole impacts",
+                inspection_check="Check rocker pinch-welds and dedicated lift-pad geometry on hoist",
+            ),
+            SubComponentSpec(
+                sub_id="front_crash_rails",
+                name="Multi-Stage Front Crash Rails & Crush Boxes",
+                material="DP780 variable-gauge steel rails + bolt-on 6060-T6 Al crash cans",
+                role="Absorbs 64 km/h offset frontal crash energy ahead of HV bay",
+                inspection_check="Inspect bumper cross-beam symmetry and crash-box bolt alignment",
+            ),
+            SubComponentSpec(
+                sub_id="underfloor_crossmembers",
+                name="Cross-Car Pack Structural Crossmembers",
+                material="Roll-formed 1180 MPa martensitic steel hat-section beams",
+                role="Delivers > 24,000 Nm/deg BIW torsional rigidity and pack load sharing",
+                inspection_check="Audit pack-to-rail shear fastener paint marks after heavy impacts",
+            ),
+            SubComponentSpec(
+                sub_id="ecoat_cavity_sealing",
+                name="Cathodic E-Coat & Cavity Wax Barrier",
+                material="Zinc-phosphate primer + structural epoxy adhesive + hot-melt wax",
+                role="Shields structural spot-welds against coastal salt and water wading",
+                inspection_check="Inspect wheel-arch hem sealer and sill drain slots every service",
+            ),
+        ),
+        inspection_notes="Sustained twisting over degraded hill tracks drives cage MPa fatigue; hoist ONLY via reinforced rocker lift pads.",
+    ),
+    "underbody_skid_plate": _PartMechanicalMetadata(
+        subsystem="Body/Aero/ADAS",
+        dimensions_mm=PartDimensionsMm(length_mm=1740.0, width_mm=1260.0, height_mm=24.0),
+        material_spec="2.0 mm DP590 coated steel or 4.5 mm CFRP/Aramid honeycomb composite shield",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=110.0, nominal_c=38.0),
+        mount_zone="Lowest Underbody Belly Plane Below HV Pack (10 Shear Mounts)",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="ballistic_strike_skin",
+                name="Bottom Speed-Breaker & Stone Armor Skin",
+                material="2 mm coated DP590 steel or woven glass/aramid-epoxy laminate",
+                role="Deflects unscientific tall speed-breakers and 100 km/h highway ballast",
+                inspection_check="Measure scrape gouges (> 2.5 mm composite fraying requires swap)",
+            ),
+            SubComponentSpec(
+                sub_id="crush_energy_core",
+                name="Compressible Honeycomb Stand-Off Core",
+                material="12 mm aluminum or PP honeycomb crush spacer above lower lid",
+                role="Spreads concentrated stone impacts 12x wider before touching pack tray",
+                inspection_check="Check leading-edge crush marks during underbody lift checks",
+            ),
+            SubComponentSpec(
+                sub_id="aero_flush_diffuser",
+                name="Flush Underbody Aero Strakes & Exit",
+                material="Molded low-drag venturi channels along rear pack wake",
+                role="Cuts underbody air turbulence (-0.008 Cd) for extra expressway range",
+                inspection_check="Confirm rear exit clips remain latched after flooded-road crossings",
+            ),
+            SubComponentSpec(
+                sub_id="hydrostatic_standoffs",
+                name="Galvanic Isolation & Monsoon Drain Slots",
+                material="EPDM dielectric standoffs + chamfered forward-shed slots",
+                role="Stops dissimilar steel-aluminum corrosion and drains trapped storm water",
+                inspection_check="Verify EPDM spacers sit intact between steel skid plate and Al pack",
+            ),
+        ),
+        inspection_notes="Essential protection against sharp speed-breakers; deep impact creases beneath front cell modules warrant borescope scan.",
+    ),
+    "eps_steering_rack": _PartMechanicalMetadata(
+        subsystem="Body/Aero/ADAS",
+        dimensions_mm=PartDimensionsMm(length_mm=1180.0, width_mm=165.0, height_mm=155.0),
+        material_spec="Die-cast ADC12 housing, induction-hardened SCM440 steel toothed rack bar",
+        operating_temp_c=OperatingTempRange(min_c=-35.0, max_c=115.0, nominal_c=48.0),
+        mount_zone="Front Subframe Rear Crossmember (Column or Dual-Pinion Rack)",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="bldc_assist_motor",
+                name="Brushless 12V EPS Powerpack Motor",
+                material="Dual-winding 3-phase BLDC (up to 75 A) + integrated MCU",
+                role="Delivers finger-light U-turn assist plus speed-variable highway feel",
+                inspection_check="Monitor stationary lock-to-lock assist amperage and thermal derate",
+            ),
+            SubComponentSpec(
+                sub_id="rack_ballscrew_drive",
+                name="Precision Ball-Screw / Toothed Belt Drive",
+                material="Kevlar-cord HTD belt + recirculating ball-nut carrier",
+                role="Multiplies BLDC motor assist silently with zero gear backlash",
+                inspection_check="Check intermediate column U-joint and rack mount bush torque",
+            ),
+            SubComponentSpec(
+                sub_id="torsion_bar_torque_sensor",
+                name="Non-Contact Magnetic Torque/Angle Sensor",
+                material="Calibrated steel torsion bar + dual redundant Hall/AMR ASICs",
+                role="Senses +/-0.05 Nm handwheel torque for speed-assist and ADAS lane keep",
+                inspection_check="Verify steering center zero calibration and smooth torque linearity",
+            ),
+            SubComponentSpec(
+                sub_id="tie_rod_bellows",
+                name="Inner Axial Ball Joints & EPDM Bellows",
+                material="Forged alloy axial ball-joints + ozone-resistant accordion boots",
+                role="Seals polished steel rack teeth from flood water and fine silt ingress",
+                inspection_check="Inspect rack boots carefully — a tiny split rusts the bar rapidly",
+            ),
+        ),
+        inspection_notes="Heavy stationary dry-steering spikes 12V current > 55 A; Dual-Pinion R-EPS holds lower motor temp in hot traffic.",
+    ),
+    "adas_tcu_suite": _PartMechanicalMetadata(
+        subsystem="Body/Aero/ADAS",
+        dimensions_mm=PartDimensionsMm(length_mm=260.0, width_mm=185.0, height_mm=75.0),
+        material_spec="Mg-Al die-cast ADAS heatsink box, PC-ABS radar bumper radome, shielded roof fin",
+        operating_temp_c=OperatingTempRange(min_c=-30.0, max_c=85.0, nominal_c=51.0),
+        mount_zone="Upper Windshield Header, Front Grille Beam & Roof Shark-Fin",
+        sub_components=(
+            SubComponentSpec(
+                sub_id="windshield_vision_cam",
+                name="Forward ADAS HDR Vision Camera",
+                material="2.3-8 MP automotive CMOS sensor + windshield anti-fog mask",
+                role="Classifies lanes, motorcycles, stray livestock, and pedestrians to 120 m",
+                inspection_check="Keep windshield camera aperture spotless and verify heater loop",
+            ),
+            SubComponentSpec(
+                sub_id="77ghz_corner_radars",
+                name="77 GHz FMCW Front & Corner MMW Radars",
+                material="MMIC radar transceiver PCB behind metallic-free radome cover",
+                role="Measures object velocity vector for AEB braking, ACC, and blind-spot alerts",
+                inspection_check="Confirm radar bracket plumb (< 0.5 deg) after any bumper tap",
+            ),
+            SubComponentSpec(
+                sub_id="airbag_acms_srs",
+                name="6-Airbag SRS Controller & Crash Output",
+                material="Backup reserve capacitor bank (150 ms) + satellite pressure sensors",
+                role="Fires airbags, pretensioners, and HV battery pyro-fuse on collision",
+                inspection_check="Audit SRS health DTCs and redundant HV crash-signal continuity",
+            ),
+            SubComponentSpec(
+                sub_id="lte_gnss_tcu_box",
+                name="4G/5G eSIM TCU & NavIC/GNSS Telematics",
+                material="Embedded automotive eSIM + multi-band roof antenna + Li-ion backup",
+                role="Streams live diagnostics, OTA firmware, SOS eCall, and remote pre-cool",
+                inspection_check="Check internal TCU emergency backup cell SoH every 4 years",
+            ),
+        ),
+        inspection_notes="Never apply metallic grille foil over the front 77 GHz radar radome; re-calibrate camera after glass or alignment work.",
+    ),
+}
+
+
 class PartDefinitionV2(BaseModel):
     """Definition of one component slot among the 24 Indian EV Design Studio parts."""
 
@@ -100,7 +1094,25 @@ class PartDefinitionV2(BaseModel):
     plain_role: str
     default_spec: str
     legacy_part_id: PartId | None = None
+    subsystem: SubsystemName
+    dimensions_mm: PartDimensionsMm
+    material_spec: str
+    operating_temp_c: OperatingTempRange
+    mount_zone: str
+    sub_components: tuple[SubComponentSpec, ...] = Field(min_length=3)
+    inspection_notes: str
     options: tuple[PartOptionV2, ...] = Field(min_length=2)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _populate_mechanical_metadata(cls, data: object) -> object:
+        if isinstance(data, dict):
+            pid = data.get("part_id")
+            if isinstance(pid, str) and pid in _PART_MECHANICAL_META:
+                merged = _PART_MECHANICAL_META[pid].model_dump()  # type: ignore[index]
+                merged.update(data)
+                return merged
+        return data
 
 
 DESIGN_CATEGORIES: tuple[DesignCategoryMeta, ...] = (
@@ -1250,9 +2262,16 @@ def get_catalog_payload() -> dict[str, object]:
             "name": part.name,
             "category_id": part.category_id,
             "category_label": part.category_label,
+            "subsystem": part.subsystem,
             "plain_role": part.plain_role,
             "default_spec": part.default_spec,
             "legacy_part_id": part.legacy_part_id,
+            "dimensions_mm": part.dimensions_mm.model_dump(),
+            "material_spec": part.material_spec,
+            "operating_temp_c": part.operating_temp_c.model_dump(),
+            "mount_zone": part.mount_zone,
+            "sub_components": [sub.model_dump() for sub in part.sub_components],
+            "inspection_notes": part.inspection_notes,
             "options": [
                 {
                     "spec_id": opt.spec_id,

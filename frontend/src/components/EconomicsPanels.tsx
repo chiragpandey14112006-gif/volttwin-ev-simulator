@@ -356,12 +356,12 @@ export function EconomicsLeftControlsPanel({
   const annualKm = Math.round(request.monthly_km * 12)
 
   return (
-    <div className="p-3 space-y-2.5">
-      <section className="cae-panel p-2.5 space-y-2">
+    <div className="p-3.5 space-y-3">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader
           title="VEHICLE BASELINE"
           right={
-            <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)] truncate max-w-[110px]">
+            <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)] truncate max-w-[130px] shrink-0">
               {vehicleLabel}
             </span>
           }
@@ -426,11 +426,11 @@ export function EconomicsLeftControlsPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 space-y-2.5">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[9px] cae-status uppercase">
-            <span className="text-[var(--cae-text-secondary)]">MONTHLY USAGE</span>
-            <span className="text-[var(--cae-text-primary)] cae-telemetry">
+          <div className="flex items-center justify-between gap-2 text-[9px] cae-status uppercase">
+            <span className="text-[var(--cae-text-secondary)] truncate">MONTHLY USAGE</span>
+            <span className="text-[var(--cae-text-primary)] cae-telemetry shrink-0">
               {request.monthly_km.toLocaleString()} km/mo
             </span>
           </div>
@@ -479,7 +479,7 @@ export function EconomicsLeftControlsPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 space-y-2">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader title="INDIAN TARIFF RATES" />
         <div className="grid grid-cols-2 gap-1.5">
           <label className="space-y-0.5 block">
@@ -627,7 +627,7 @@ export function EconomicsLeftControlsPanel({
         </ComplexControlCard>
       </section>
 
-      <section className="cae-panel p-2.5 space-y-2">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader title="CELL CHEMISTRY & CLIMATE" />
 
         <div className="grid grid-cols-2 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-recessed)] p-0.5 gap-0.5">
@@ -688,181 +688,183 @@ export function EconomicsRightWorkspacePanel({
         : `Month ${Math.round(response.breakeven_months)} (${(response.breakeven_km ?? 0).toLocaleString()} km)`
 
   return (
-    <section className="flex-1 min-w-0 h-full overflow-y-auto bg-[var(--cae-bg-chassis)] p-4 space-y-3.5">
-      <div className="cae-panel px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xs cae-status font-semibold uppercase tracking-wider text-[var(--cae-text-primary)]">
-            OWNERSHIP ECONOMICS &amp; 5-YEAR BATTERY AGING
-          </h2>
-          <p className="text-[10px] cae-telemetry text-[var(--cae-text-secondary)] mt-0.5">
-            {vehicleLabel} ({request.pack_capacity_kwh.toFixed(1)} kWh {request.battery_chemistry.toUpperCase()})
-            {' · '}
-            {request.vehicle_efficiency_wh_per_km.toFixed(0)} Wh/km
-            {' · '}
-            {(response?.five_year_km ?? request.monthly_km * 60).toLocaleString()} km 5-Yr Horizon
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-[10px] cae-telemetry">
-          <span className="px-2 py-1 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] text-[var(--cae-text-secondary)]">
-            BREAKEVEN: <strong className="text-[#10b981]">{breakevenLabel}</strong>
-          </span>
-          {loading && <CaeStatusBadge label="UPDATING" tone="cyan" />}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--cae-border-hairline)] cae-telemetry">
-        <div className="p-3">
-          <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-secondary)]">
-            <IndianRupee className="h-3 w-3 text-[var(--cae-accent-cyan)]" />
-            <span>RUNNING COST / KM</span>
+    <section className="flex-1 min-w-0 h-full overflow-y-auto bg-[var(--cae-bg-chassis)]">
+      <div className="max-w-[1440px] mx-auto p-5 space-y-4">
+        <div className="cae-panel px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-xs cae-status font-semibold uppercase tracking-wider text-[var(--cae-text-primary)]">
+              OWNERSHIP ECONOMICS &amp; 5-YEAR BATTERY AGING
+            </h2>
+            <p className="text-[10px] cae-telemetry text-[var(--cae-text-secondary)] mt-0.5">
+              {vehicleLabel} ({request.pack_capacity_kwh.toFixed(1)} kWh {request.battery_chemistry.toUpperCase()})
+              {' · '}
+              {request.vehicle_efficiency_wh_per_km.toFixed(0)} Wh/km
+              {' · '}
+              {(response?.five_year_km ?? request.monthly_km * 60).toLocaleString()} km 5-Yr Horizon
+            </p>
           </div>
-          <div className="text-lg font-semibold text-[var(--cae-accent-cyan)] mt-1">
-            ₹{(response?.ev_running_cost_inr_per_km ?? 0).toFixed(2)}
-            <span className="text-[10px] font-normal text-[var(--cae-text-secondary)]"> /km</span>
-          </div>
-          <div className="text-[9px] text-[var(--cae-text-muted)] mt-0.5">
-            Petrol: ₹{(response?.petrol_running_cost_inr_per_km ?? 0).toFixed(2)}/km
+          <div className="flex items-center gap-2 text-[10px] cae-telemetry shrink-0">
+            <span className="px-2 py-1 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] text-[var(--cae-text-secondary)]">
+              BREAKEVEN: <strong className="text-[#10b981]">{breakevenLabel}</strong>
+            </span>
+            {loading && <CaeStatusBadge label="UPDATING" tone="cyan" />}
           </div>
         </div>
 
-        <div className="p-3">
-          <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-secondary)]">
-            <CalendarClock className="h-3 w-3 text-[#10b981]" />
-            <span>5-YR GROSS SAVINGS</span>
+        <div className="grid grid-cols-2 lg:grid-cols-4 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--cae-border-hairline)] cae-telemetry">
+          <div className="p-3.5 min-w-0">
+            <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-secondary)] min-w-0">
+              <IndianRupee className="h-3 w-3 text-[var(--cae-accent-cyan)] shrink-0" />
+              <span className="truncate">RUNNING COST / KM</span>
+            </div>
+            <div className="text-lg font-semibold text-[var(--cae-accent-cyan)] mt-1">
+              ₹{(response?.ev_running_cost_inr_per_km ?? 0).toFixed(2)}
+              <span className="text-[10px] font-normal text-[var(--cae-text-secondary)]"> /km</span>
+            </div>
+            <div className="text-[9px] text-[var(--cae-text-muted)] mt-0.5 truncate">
+              Petrol: ₹{(response?.petrol_running_cost_inr_per_km ?? 0).toFixed(2)}/km
+            </div>
           </div>
-          <div className="text-lg font-semibold text-[#10b981] mt-1">
-            {formatInrLakhs(response?.five_year_total_savings_inr ?? 0)}
+
+          <div className="p-3.5 min-w-0">
+            <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-secondary)] min-w-0">
+              <CalendarClock className="h-3 w-3 text-[#10b981] shrink-0" />
+              <span className="truncate">5-YR GROSS SAVINGS</span>
+            </div>
+            <div className="text-lg font-semibold text-[#10b981] mt-1">
+              {formatInrLakhs(response?.five_year_total_savings_inr ?? 0)}
+            </div>
+            <div className="text-[9px] text-[var(--cae-text-muted)] mt-0.5 truncate">
+              Net vs Capex: {netAdv >= 0 ? '+' : ''}
+              {formatInrLakhs(netAdv)}
+            </div>
           </div>
-          <div className="text-[9px] text-[var(--cae-text-muted)] mt-0.5">
-            Net vs Capex: {netAdv >= 0 ? '+' : ''}
-            {formatInrLakhs(netAdv)}
+
+          <div className="p-3.5 min-w-0">
+            <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-secondary)] min-w-0">
+              <Leaf className="h-3 w-3 text-[#10b981] shrink-0" />
+              <span className="truncate">NET CO2 AVOIDED</span>
+            </div>
+            <div className="text-lg font-semibold text-[var(--cae-text-primary)] mt-1">
+              {Math.round(response?.net_co2_avoided_kg_5yr ?? 0).toLocaleString()}
+              <span className="text-[10px] font-normal text-[var(--cae-text-secondary)]"> kg</span>
+            </div>
+            <div className="text-[9px] text-[var(--cae-text-muted)] mt-0.5 truncate">
+              Tailpipe: {Math.round(response?.tailpipe_co2_avoided_kg_5yr ?? 0).toLocaleString()} kg
+            </div>
+          </div>
+
+          <div className="p-3.5 min-w-0">
+            <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-secondary)] min-w-0">
+              <BatteryCharging className="h-3 w-3 text-[var(--cae-accent-cyan)] shrink-0" />
+              <span className="truncate">YEAR-5 PACK SOH</span>
+            </div>
+            <div
+              className="text-lg font-semibold mt-1"
+              style={{ color: yr5Soh >= 88 ? '#10b981' : 'var(--cae-accent-amber)' }}
+            >
+              {yr5Soh.toFixed(1)}%
+            </div>
+            <div className="text-[9px] text-[var(--cae-text-muted)] mt-0.5 truncate">
+              +{headroom.toFixed(1)}% above 70% floor
+            </div>
           </div>
         </div>
 
-        <div className="p-3">
-          <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-secondary)]">
-            <Leaf className="h-3 w-3 text-[#10b981]" />
-            <span>NET CO2 AVOIDED</span>
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <div className="cae-panel p-3.5 space-y-2.5">
+            <CaeSectionHeader
+              title="5-YEAR BATTERY STATE OF HEALTH CURVE"
+              right={
+                <span className="text-[9px] cae-telemetry text-[#10b981] shrink-0">CALENDAR + CYCLE</span>
+              }
+            />
+            <SohCurveCanvas response={response} />
+            <div className="flex justify-between text-[9px] cae-telemetry text-[var(--cae-text-muted)]">
+              <span>Solid Green: Retained Capacity %</span>
+              <span className="text-[var(--cae-accent-crimson)]">Dashed Red: 70% Warranty</span>
+            </div>
           </div>
-          <div className="text-lg font-semibold text-[var(--cae-text-primary)] mt-1">
-            {Math.round(response?.net_co2_avoided_kg_5yr ?? 0).toLocaleString()}
-            <span className="text-[10px] font-normal text-[var(--cae-text-secondary)]"> kg</span>
-          </div>
-          <div className="text-[9px] text-[var(--cae-text-muted)] mt-0.5">
-            Tailpipe: {Math.round(response?.tailpipe_co2_avoided_kg_5yr ?? 0).toLocaleString()} kg
+
+          <div className="cae-panel p-3.5 space-y-2.5">
+            <CaeSectionHeader
+              title="CUMULATIVE OWNERSHIP SPEND (CAPEX + ENERGY)"
+              right={
+                <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)] shrink-0">
+                  EV vs PETROL SUV
+                </span>
+              }
+            />
+            <CumulativeTcoCanvas request={request} response={response} />
+            <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-subtle)] text-[9px] cae-telemetry">
+              <div className="px-3 py-2 min-w-0">
+                <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">FULL HOME</div>
+                <div className="text-[#10b981] font-semibold">
+                  ₹ {(response?.cost_per_full_charge_home_inr ?? 0).toFixed(0)}
+                </div>
+              </div>
+              <div className="px-3 py-2 min-w-0">
+                <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">FULL DC</div>
+                <div className="text-[var(--cae-accent-amber)] font-semibold">
+                  ₹ {(response?.cost_per_full_charge_dc_inr ?? 0).toFixed(0)}
+                </div>
+              </div>
+              <div className="px-3 py-2 min-w-0">
+                <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">BLENDED</div>
+                <div className="text-[var(--cae-accent-cyan)] font-semibold">
+                  ₹ {(response?.blended_full_charge_cost_inr ?? 0).toFixed(0)}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="p-3">
-          <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-secondary)]">
-            <BatteryCharging className="h-3 w-3 text-[var(--cae-accent-cyan)]" />
-            <span>YEAR-5 PACK SOH</span>
-          </div>
-          <div
-            className="text-lg font-semibold mt-1"
-            style={{ color: yr5Soh >= 88 ? '#10b981' : 'var(--cae-accent-amber)' }}
-          >
-            {yr5Soh.toFixed(1)}%
-          </div>
-          <div className="text-[9px] text-[var(--cae-text-muted)] mt-0.5">
-            +{headroom.toFixed(1)}% above 70% floor
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
         <div className="cae-panel p-3.5 space-y-2.5">
           <CaeSectionHeader
-            title="5-YEAR BATTERY STATE OF HEALTH CURVE"
+            title="YEAR-BY-YEAR SOH DEGRADATION & RANGE LEDGER"
             right={
-              <span className="text-[9px] cae-telemetry text-[#10b981]">CALENDAR + CYCLE</span>
-            }
-          />
-          <SohCurveCanvas response={response} />
-          <div className="flex justify-between text-[9px] cae-telemetry text-[var(--cae-text-muted)]">
-            <span>Solid Green: Retained Capacity %</span>
-            <span className="text-[var(--cae-accent-crimson)]">Dashed Red: 70% Warranty</span>
-          </div>
-        </div>
-
-        <div className="cae-panel p-3.5 space-y-2.5">
-          <CaeSectionHeader
-            title="CUMULATIVE OWNERSHIP SPEND (CAPEX + ENERGY)"
-            right={
-              <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)]">
-                EV vs PETROL SUV
+              <span className="text-[9px] cae-status text-[var(--cae-text-muted)] shrink-0">
+                ARRHENIUS + EFC MODEL
               </span>
             }
           />
-          <CumulativeTcoCanvas request={request} response={response} />
-          <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-subtle)] text-[9px] cae-telemetry">
-            <div className="px-2.5 py-1.5">
-              <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">FULL HOME</div>
-              <div className="text-[#10b981] font-semibold">
-                ₹ {(response?.cost_per_full_charge_home_inr ?? 0).toFixed(0)}
-              </div>
-            </div>
-            <div className="px-2.5 py-1.5">
-              <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">FULL DC</div>
-              <div className="text-[var(--cae-accent-amber)] font-semibold">
-                ₹ {(response?.cost_per_full_charge_dc_inr ?? 0).toFixed(0)}
-              </div>
-            </div>
-            <div className="px-2.5 py-1.5">
-              <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">BLENDED</div>
-              <div className="text-[var(--cae-accent-cyan)] font-semibold">
-                ₹ {(response?.blended_full_charge_cost_inr ?? 0).toFixed(0)}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="cae-panel p-3.5 space-y-2.5">
-        <CaeSectionHeader
-          title="YEAR-BY-YEAR SOH DEGRADATION & RANGE LEDGER"
-          right={
-            <span className="text-[9px] cae-status text-[var(--cae-text-muted)]">
-              ARRHENIUS + EFC MODEL
-            </span>
-          }
-        />
-        <div className="overflow-x-auto border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)]">
-          <table className="w-full text-left border-collapse cae-telemetry text-[11px]">
-            <thead>
-              <tr className="border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] text-[9px] cae-status uppercase text-[var(--cae-text-muted)]">
-                <th className="py-1.5 px-3">Year</th>
-                <th className="py-1.5 px-3">Cumulative km</th>
-                <th className="py-1.5 px-3">Battery SoH</th>
-                <th className="py-1.5 px-3">Calendar Fade</th>
-                <th className="py-1.5 px-3">Cycle Fade</th>
-                <th className="py-1.5 px-3">Est. Real Range</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--cae-border-subtle)]">
-              {(response?.soh_curve ?? []).map((pt) => (
-                <tr
-                  key={pt.year}
-                  className="text-[var(--cae-text-primary)] hover:bg-[var(--cae-bg-hover)] transition-colors"
-                >
-                  <td className="py-1.5 px-3 text-[var(--cae-accent-cyan)]">Year {pt.year}</td>
-                  <td className="py-1.5 px-3">{pt.cumulative_km.toLocaleString()} km</td>
-                  <td className="py-1.5 px-3 font-semibold text-[#10b981]">
-                    {pt.soh_pct.toFixed(2)}%
-                  </td>
-                  <td className="py-1.5 px-3 text-[var(--cae-text-secondary)]">
-                    -{pt.calendar_loss_pct.toFixed(2)}%
-                  </td>
-                  <td className="py-1.5 px-3 text-[var(--cae-text-secondary)]">
-                    -{pt.cycle_loss_pct.toFixed(2)}%
-                  </td>
-                  <td className="py-1.5 px-3 text-[var(--cae-text-primary)]">
-                    {pt.effective_range_km.toFixed(1)} km
-                  </td>
+          <div className="overflow-x-auto border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)]">
+            <table className="w-full text-left border-collapse cae-telemetry text-[11px]">
+              <thead>
+                <tr className="border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] text-[9px] cae-status uppercase text-[var(--cae-text-muted)]">
+                  <th className="py-1.5 px-3">Year</th>
+                  <th className="py-1.5 px-3">Cumulative km</th>
+                  <th className="py-1.5 px-3">Battery SoH</th>
+                  <th className="py-1.5 px-3">Calendar Fade</th>
+                  <th className="py-1.5 px-3">Cycle Fade</th>
+                  <th className="py-1.5 px-3">Est. Real Range</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[var(--cae-border-subtle)]">
+                {(response?.soh_curve ?? []).map((pt) => (
+                  <tr
+                    key={pt.year}
+                    className="text-[var(--cae-text-primary)] hover:bg-[var(--cae-bg-hover)] transition-colors"
+                  >
+                    <td className="py-1.5 px-3 text-[var(--cae-accent-cyan)]">Year {pt.year}</td>
+                    <td className="py-1.5 px-3">{pt.cumulative_km.toLocaleString()} km</td>
+                    <td className="py-1.5 px-3 font-semibold text-[#10b981]">
+                      {pt.soh_pct.toFixed(2)}%
+                    </td>
+                    <td className="py-1.5 px-3 text-[var(--cae-text-secondary)]">
+                      -{pt.calendar_loss_pct.toFixed(2)}%
+                    </td>
+                    <td className="py-1.5 px-3 text-[var(--cae-text-secondary)]">
+                      -{pt.cycle_loss_pct.toFixed(2)}%
+                    </td>
+                    <td className="py-1.5 px-3 text-[var(--cae-text-primary)]">
+                      {pt.effective_range_km.toFixed(1)} km
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>

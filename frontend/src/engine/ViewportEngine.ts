@@ -14,6 +14,12 @@ import {
 } from '../types/telemetry'
 import { createCadGridMaterial } from './thermalShader'
 import {
+  type OpeningCalloutStage,
+  type OpeningPhaseId,
+  OpeningSequenceController,
+  type OpeningSequenceEvaluation,
+} from './openingSequence'
+import {
   applyProportionTransformToRig,
   ARCHETYPE_DEFAULT_ARCHITECTURES,
   ARCHETYPE_DEFAULT_PROPORTIONS,
@@ -51,6 +57,31 @@ export type PartHoverCallback = (partId: PartId | null) => void
 export type DesignPartSelectCallback = (partId: DesignPartId | null) => void
 export type DesignPartHoverCallback = (partId: DesignPartId | null) => void
 export type BodyArchetypeChangeCallback = (archetype: VehicleArchetypeId) => void
+
+export interface OpeningSequenceStageUI extends OpeningCalloutStage {
+  screenX: number
+  screenY: number
+  visible: boolean
+}
+
+export interface OpeningSequenceUIState {
+  active: boolean
+  completed: boolean
+  phase: OpeningPhaseId
+  phaseCode: string
+  phaseLabel: string
+  progress: number
+  stage: OpeningSequenceStageUI | null
+}
+
+export type OpeningSequenceCallback = (state: OpeningSequenceUIState) => void
+export type OpeningCalloutMoveCallback = (coords: {
+  x: number
+  y: number
+  width: number
+  height: number
+  visible: boolean
+}) => void
 export type CalloutCoordsCallback = (
   coords: {
     x: number
@@ -377,8 +408,18 @@ export class ViewportEngine {
 
   private targetExplodeFactor = 0.0
   private displayedExplodeFactor = 0.0
+  private displayedShellFactor = 0.0
+  private displayedPartExplode: Partial<Record<DesignPartId, number>> = {}
+  private hasResidualSequenceExplode = false
   private tmpLerpVec = new THREE.Vector3()
   private tmpProjectVec = new THREE.Vector3()
+
+  private openingSequence = new OpeningSequenceController()
+  private sequenceHighlightSet = new Set<DesignPartId>()
+  private sequenceCallbacks = new Set<OpeningSequenceCallback>()
+  private sequenceCalloutMoveCallbacks = new Set<OpeningCalloutMoveCallback>()
+  private lastSeqEmitKey = ''
+  private lastSeqCalloutMoveKey = ''
 
   private selectedModuleId: number | null = null
   private selectedPartId: DesignPartId | null = 'battery_pack'
@@ -682,9 +723,14 @@ export class ViewportEngine {
     controls.maxPolarAngle = Math.PI * 0.88
     controls.addEventListener('start', () => {
       this.cameraLerpActive = false
+      if (this.openingSequence.isActive()) {
+        this.cancelOpeningSequence(false)
+      }
     })
     controls.update()
     this.controls = controls
+
+    this.startOpeningSequenceInternal(false)
 
     renderer.domElement.addEventListener('pointerdown', this.onPointerDownBound)
     renderer.domElement.addEventListener('pointerup', this.onPointerUpBound)
@@ -811,6 +857,22 @@ export class ViewportEngine {
     if (prevCharging !== this.targetIsCharging || prevThrottled !== this.targetChargingThrottled) {
       this.visualsDirty = true
     }
+
+    const packPart = activeParts.find((p) => p.part_id === 'battery_pack')
+    const eduPart = activeParts.find((p) => p.part_id === 'pmsm_motor')
+    const invPart = activeParts.find((p) => p.part_id === 'traction_inverter')
+    const layoutTag = this.rig.specHooks.drivetrainLayout.toUpperCase()
+    this.openingSequence.setSpecOverrides({
+      packSpec: packPart
+        ? `${frame.pack_voltage_v.toFixed(0)}V HV · ${packPart.active_spec.toUpperCase()} · 16-Mod Liquid`
+        : undefined,
+      eduSpec: eduPart
+        ? `${frame.motor_power_kw.toFixed(0)} kW PMSM · ${layoutTag} · Helical Diff`
+        : undefined,
+      inverterSpec: invPart
+        ? `${invPart.active_spec.toUpperCase()} · 6-Pack Half-Bridge · 400V Bus`
+        : undefined,
+    })
   }
 
   private syncSpecVisuals(): void {
@@ -929,6 +991,9 @@ export class ViewportEngine {
 
   setProjectionMode(mode: CameraProjection): void {
     if (mode === this.projectionMode) return
+    if (this.openingSequence.isActive()) {
+      this.cancelOpeningSequence(false)
+    }
     const target = this.controls ? this.controls.target : this.controlsTargetGoal
     const prevCam = this.activeCamera
 
@@ -970,6 +1035,9 @@ export class ViewportEngine {
   }
 
   setCameraView(preset: CameraPreset): void {
+    if (this.openingSequence.isActive()) {
+      this.cancelOpeningSequence(false)
+    }
     const pose = CAMERA_PRESETS[preset]
     this.cameraTargetPos.copy(pose.position)
     this.controlsTargetGoal.copy(pose.target)
@@ -994,34 +1062,198 @@ export class ViewportEngine {
   setXRayOpacity(val: number): void {
     const clamped = Math.min(Math.max(val, 0.0), 0.7)
     this.xRayOpacity = clamped
-    this.applyShellOpacity()
+    if (!this.openingSequence.isActive()) {
+      this.applyShellOpacity()
+    }
   }
 
-  private applyShellOpacity(): void {
+  private applyShellOpacity(opacityOverride?: number): void {
     const factor = this.isolatedPartId !== null ? 0.14 : 1.0
+    const effectiveXRay = opacityOverride ?? this.xRayOpacity
     for (const shellGroup of this.rig.shellGroups) {
       shellGroup.visible = this.shellVisible
     }
     for (const mat of this.rig.shellMaterials) {
       const ratio = typeof mat.userData.opacityScale === 'number' ? mat.userData.opacityScale : 1.0
-      const val = Math.min(0.92, this.xRayOpacity * ratio) * factor
+      const val = Math.min(0.92, effectiveXRay * ratio) * factor
       mat.opacity = val
       mat.visible = this.shellVisible && val > 0.005
     }
     for (const edge of this.rig.shellEdges) {
       edge.visible = this.shellVisible
       if (edge.material instanceof THREE.LineBasicMaterial) {
-        edge.material.opacity = this.isolatedPartId !== null ? 0.15 : 0.45
+        if (this.isolatedPartId !== null) {
+          edge.material.opacity = 0.15
+        } else if (opacityOverride !== undefined && opacityOverride <= 0.16) {
+          edge.material.opacity = 0.64
+        } else {
+          edge.material.opacity = 0.45
+        }
       }
     }
   }
 
   setExplodedFactor(factor: number): void {
-    this.targetExplodeFactor = Math.min(Math.max(factor, 0.0), 1.0)
+    const clamped = Math.min(Math.max(factor, 0.0), 1.0)
+    if (clamped > 0.005 && this.openingSequence.isActive()) {
+      this.cancelOpeningSequence(false)
+    }
+    this.targetExplodeFactor = clamped
   }
 
   setExplodedView(enabled: boolean): void {
     this.setExplodedFactor(enabled ? 1.0 : 0.0)
+  }
+
+  onOpeningSequenceChange(cb: OpeningSequenceCallback): () => void {
+    this.sequenceCallbacks.add(cb)
+    const cur = this.openingSequence.advance(0.0, this.xRayOpacity)
+    cb(this.buildSequenceUIState(cur))
+    return () => {
+      this.sequenceCallbacks.delete(cb)
+    }
+  }
+
+  onOpeningCalloutMove(cb: OpeningCalloutMoveCallback): () => void {
+    this.sequenceCalloutMoveCallbacks.add(cb)
+    return () => {
+      this.sequenceCalloutMoveCallbacks.delete(cb)
+    }
+  }
+
+  skipOpeningSequence(): void {
+    if (!this.openingSequence.isActive()) return
+    this.cancelOpeningSequence(true)
+  }
+
+  replayOpeningSequence(): void {
+    this.startOpeningSequenceInternal(true)
+  }
+
+  private startOpeningSequenceInternal(resetUserSelection: boolean): void {
+    if (resetUserSelection) {
+      if (this.projectionMode !== 'perspective') {
+        this.setProjectionMode('perspective')
+      }
+      this.isolatedPartId = null
+      this.calloutPinnedPartId = null
+      this.targetExplodeFactor = 0.0
+      this.displayedExplodeFactor = 0.0
+    }
+    this.cameraLerpActive = false
+    this.autoOrbitEnabled = false
+    this.displayedShellFactor = 0.0
+    this.displayedPartExplode = {}
+    this.hasResidualSequenceExplode = false
+    this.sequenceHighlightSet.clear()
+    this.lastSeqEmitKey = ''
+    this.lastSeqCalloutMoveKey = ''
+
+    this.openingSequence.start()
+    const initEval = this.openingSequence.advance(0.0, this.xRayOpacity)
+    if (this.controls) {
+      const prevDamp = this.controls.enableDamping
+      this.controls.enableDamping = false
+      this.activeCamera.position.copy(initEval.cameraPosition)
+      this.controls.target.copy(initEval.cameraTarget)
+      this.controls.update()
+      this.controls.enableDamping = prevDamp
+    } else {
+      this.activeCamera.position.copy(initEval.cameraPosition)
+    }
+    this.applyShellOpacity(initEval.shellOpacity)
+    this.visualsDirty = true
+    this.refreshPartVisuals()
+    this.emitSequenceState(initEval, true)
+  }
+
+  private cancelOpeningSequence(resetCameraToHero: boolean): void {
+    if (!this.openingSequence.isActive()) return
+    this.openingSequence.cancel()
+    this.hasResidualSequenceExplode = true
+    this.sequenceHighlightSet.clear()
+    this.applyShellOpacity(this.xRayOpacity)
+    this.visualsDirty = true
+    this.refreshPartVisuals()
+    if (resetCameraToHero) {
+      const pose = CAMERA_PRESETS.iso
+      this.cameraTargetPos.copy(pose.position)
+      this.controlsTargetGoal.copy(pose.target)
+      this.cameraLerpActive = true
+    } else {
+      this.cameraLerpActive = false
+    }
+    const idleEval = this.openingSequence.advance(0.0, this.xRayOpacity)
+    this.emitSequenceState(idleEval, true)
+  }
+
+  private projectStageCalloutCoords(stage: OpeningCalloutStage | null): {
+    x: number
+    y: number
+    visible: boolean
+  } {
+    if (!stage || this.width <= 0 || this.height <= 0 || !(stage.partId in this.rig.parts)) {
+      return { x: 0, y: 0, visible: false }
+    }
+    this.computePartWorldAnchor(stage.partId, this.tmpProjectVec, false)
+    this.tmpProjectVec.project(this.activeCamera)
+    if (this.tmpProjectVec.z > 1.0) {
+      return { x: 0, y: 0, visible: false }
+    }
+    return {
+      x: (this.tmpProjectVec.x * 0.5 + 0.5) * this.width,
+      y: (-this.tmpProjectVec.y * 0.5 + 0.5) * this.height,
+      visible: true,
+    }
+  }
+
+  private buildSequenceUIState(evalRes: OpeningSequenceEvaluation): OpeningSequenceUIState {
+    const coords = this.projectStageCalloutCoords(evalRes.activeStage)
+    return {
+      active: evalRes.active,
+      completed: evalRes.completed,
+      phase: evalRes.phase,
+      phaseCode: evalRes.phaseCode,
+      phaseLabel: evalRes.phaseLabel,
+      progress: evalRes.progress,
+      stage: evalRes.activeStage
+        ? {
+            ...evalRes.activeStage,
+            screenX: coords.x,
+            screenY: coords.y,
+            visible: coords.visible,
+          }
+        : null,
+    }
+  }
+
+  private emitSequenceState(evalRes: OpeningSequenceEvaluation, force = false): void {
+    const coords = this.projectStageCalloutCoords(evalRes.activeStage)
+    if (this.sequenceCalloutMoveCallbacks.size > 0) {
+      const moveKey = `${coords.visible ? 1 : 0}:${Math.round(coords.x)}:${Math.round(coords.y)}:${this.width}:${this.height}`
+      if (force || moveKey !== this.lastSeqCalloutMoveKey) {
+        this.lastSeqCalloutMoveKey = moveKey
+        for (const cb of this.sequenceCalloutMoveCallbacks) {
+          cb({
+            x: coords.x,
+            y: coords.y,
+            width: this.width,
+            height: this.height,
+            visible: evalRes.active && coords.visible && evalRes.activeStage !== null,
+          })
+        }
+      }
+    }
+    if (this.sequenceCallbacks.size === 0) return
+    const pBucket = Math.round(evalRes.progress * 50)
+    const stageKey = evalRes.activeStage?.partId ?? 'none'
+    const emitKey = `${evalRes.active}:${evalRes.completed}:${evalRes.phase}:${stageKey}:${pBucket}`
+    if (!force && emitKey === this.lastSeqEmitKey) return
+    this.lastSeqEmitKey = emitKey
+    const state = this.buildSequenceUIState(evalRes)
+    for (const cb of this.sequenceCallbacks) {
+      cb(state)
+    }
   }
 
   setDisplayMode(mode: ViewportDisplayMode): void {
@@ -1338,7 +1570,10 @@ export class ViewportEngine {
         mat.uniforms.uDimmed.value = Math.max(isolatedDim, categoryDim)
       }
       if (mat.uniforms.uSelected && this.selectedModuleId === null) {
-        mat.uniforms.uSelected.value = packSwapPulse ? Math.min(1.0, swapEnvelope * 1.4) : 0.0
+        const seqPackPulse = this.sequenceHighlightSet.has('battery_pack') ? 0.65 : 0.0
+        mat.uniforms.uSelected.value = packSwapPulse
+          ? Math.min(1.0, swapEnvelope * 1.4)
+          : seqPackPulse
       }
     }
     for (let i = 0; i < this.rig.moduleHighlightEdges.length; i++) {
@@ -1346,15 +1581,16 @@ export class ViewportEngine {
       modEdge.visible = packVisible && (!isolating || this.isolatedPartId === 'battery_pack')
       if (modEdge.material instanceof THREE.LineBasicMaterial) {
         const isModSelected = this.selectedModuleId === i
+        const isSeqPack = this.sequenceHighlightSet.has('battery_pack')
         if (packSwapPulse) {
           modEdge.material.color.setHex(0x38bdf8)
           modEdge.material.opacity = 0.4 + 0.6 * swapEnvelope
         } else if (packCategoryDimmed) {
           modEdge.material.color.setHex(isModSelected ? 0x38bdf8 : 0xe6edf3)
           modEdge.material.opacity = 0.14
-        } else if (isModSelected) {
+        } else if (isModSelected || isSeqPack) {
           modEdge.material.color.setHex(0x38bdf8)
-          modEdge.material.opacity = 0.95
+          modEdge.material.opacity = isModSelected ? 0.95 : 0.84
         } else {
           modEdge.material.color.setHex(0xe6edf3)
           modEdge.material.opacity = 0.32
@@ -1375,6 +1611,7 @@ export class ViewportEngine {
     const binding = this.rig.parts[partId]
     const isSelected = this.selectedPartId === partId
     const isHovered = this.hoveredPartId === partId
+    const isSeqHighlight = this.sequenceHighlightSet.has(partId)
     const isSwapTarget = swapActive && this.swapHighlightPartId === partId
     const isIsolatedTarget = !isolating || this.isolatedPartId === partId
     const isUserVisible = this.partVisibilityOverrides.get(partId) !== false
@@ -1403,7 +1640,7 @@ export class ViewportEngine {
     }
 
     const edgeHex =
-      isSwapTarget || isSelected || isHovered || isCategoryHighlighted
+      isSwapTarget || isSelected || isHovered || isSeqHighlight || isCategoryHighlighted
         ? 0x38bdf8
         : HEALTH_COLORS_HEX[status]
     const edgeOpacity = !meshVisible
@@ -1412,7 +1649,7 @@ export class ViewportEngine {
         ? 0.14
         : isSwapTarget
           ? 0.55 + 0.45 * swapEnvelope
-          : isSelected || isHovered
+          : isSelected || isHovered || isSeqHighlight
             ? 0.96
             : isCategoryHighlighted
               ? 0.85
@@ -1451,7 +1688,7 @@ export class ViewportEngine {
     }
 
     const emissiveHex =
-      isSwapTarget || isSelected || isHovered
+      isSwapTarget || isSelected || isHovered || isSeqHighlight
         ? 0x38bdf8
         : partId === 'brake_system' && !inHealthMode && brakeGlowFactor > 0.05
           ? brakeGlowFactor > 0.55
@@ -1470,15 +1707,15 @@ export class ViewportEngine {
               ? 0.28
               : status === 'ELEVATED'
                 ? 0.18
-                : isSelected || isHovered
+                : isSelected || isHovered || isSeqHighlight
                   ? 0.24
                   : 0.08
           : partId === 'brake_system' && brakeGlowFactor > 0.05
             ? 0.18 + 0.62 * brakeGlowFactor
             : status === 'CRITICAL'
               ? 0.24 + 0.20 * pulseWave
-              : isSelected || isHovered
-                ? 0.22
+              : isSelected || isHovered || isSeqHighlight
+                ? 0.24
                 : isCategoryHighlighted
                   ? 0.12
                   : stress * 0.10
@@ -1638,6 +1875,9 @@ export class ViewportEngine {
     const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
     if (dist > 5) return
     const { moduleId, partId } = this.pickTargetAtClient(e.clientX, e.clientY)
+    if (this.openingSequence.isActive() && (moduleId !== null || partId !== null)) {
+      this.cancelOpeningSequence(false)
+    }
     this.setSelectedModule(moduleId, true)
     if (partId !== null) {
       this.setSelectedPart(partId, true)
@@ -1907,23 +2147,136 @@ export class ViewportEngine {
 
     const morphed = this.stepProportionsMorph(dt)
 
+    const seqWasActive = this.openingSequence.isActive()
+    const seqEval = seqWasActive ? this.openingSequence.advance(dt, this.xRayOpacity) : null
+
     const prevExplode = this.displayedExplodeFactor
     this.displayedExplodeFactor +=
       (this.targetExplodeFactor - this.displayedExplodeFactor) * (1.0 - Math.exp(-8.5 * dt))
-    if (
-      morphed ||
-      Math.abs(this.displayedExplodeFactor - prevExplode) > 0.0002 ||
-      Math.abs(this.targetExplodeFactor - this.displayedExplodeFactor) > 0.0005
-    ) {
-      const f = this.displayedExplodeFactor
+
+    if (seqEval && seqEval.active) {
+      this.applyShellOpacity(seqEval.shellOpacity)
+      const seqLerp = 1.0 - Math.exp(-11.0 * dt)
+      this.displayedShellFactor +=
+        (seqEval.shellLiftFactor * 1.25 - this.displayedShellFactor) * seqLerp
+      this.hasResidualSequenceExplode = true
+
       for (const entry of this.rig.shellMovableEntries) {
-        this.tmpLerpVec.lerpVectors(entry.assembledPosition, entry.explodedPosition, f)
+        this.tmpLerpVec.lerpVectors(
+          entry.assembledPosition,
+          entry.explodedPosition,
+          this.displayedShellFactor,
+        )
         entry.obj.position.copy(this.tmpLerpVec)
       }
       for (let i = 0; i < this.cachedPartIds.length; i++) {
-        for (const entry of this.rig.parts[this.cachedPartIds[i]].movableEntries) {
+        const pid = this.cachedPartIds[i]
+        const goal = seqEval.partExplodeFactors[pid] ?? 0.0
+        const prevPartExp = this.displayedPartExplode[pid] ?? 0.0
+        const nextPartExp = prevPartExp + (goal - prevPartExp) * seqLerp
+        this.displayedPartExplode[pid] = nextPartExp
+        for (const entry of this.rig.parts[pid].movableEntries) {
+          this.tmpLerpVec.lerpVectors(entry.assembledPosition, entry.explodedPosition, nextPartExp)
+          entry.obj.position.copy(this.tmpLerpVec)
+        }
+      }
+
+      const nextSetIds = seqEval.activeStage?.highlightPartIds ?? []
+      let hlChanged = this.sequenceHighlightSet.size !== nextSetIds.length
+      if (!hlChanged) {
+        for (const pid of nextSetIds) {
+          if (!this.sequenceHighlightSet.has(pid)) {
+            hlChanged = true
+            break
+          }
+        }
+      }
+      if (hlChanged) {
+        this.sequenceHighlightSet.clear()
+        for (const pid of nextSetIds) {
+          this.sequenceHighlightSet.add(pid)
+        }
+        this.visualsDirty = true
+      }
+
+      const prevDamp = this.controls.enableDamping
+      this.controls.enableDamping = false
+      this.activeCamera.position.copy(seqEval.cameraPosition)
+      this.controls.target.copy(seqEval.cameraTarget)
+      this.controls.update()
+      this.controls.enableDamping = prevDamp
+      this.emitSequenceState(seqEval)
+    } else {
+      if (seqWasActive && seqEval) {
+        // Opening sequence completed normally at t=10s -> clean handoff at hero ISO angle
+        this.sequenceHighlightSet.clear()
+        this.applyShellOpacity(this.xRayOpacity)
+        this.visualsDirty = true
+        const prevDamp = this.controls.enableDamping
+        this.controls.enableDamping = false
+        this.activeCamera.position.copy(CAMERA_PRESETS.iso.position)
+        this.controls.target.copy(CAMERA_PRESETS.iso.target)
+        this.controls.update()
+        this.controls.enableDamping = prevDamp
+        this.emitSequenceState(seqEval, true)
+      }
+
+      if (this.hasResidualSequenceExplode) {
+        const settleAlpha = 1.0 - Math.exp(-9.5 * dt)
+        let stillSettling = false
+        this.displayedShellFactor +=
+          (this.displayedExplodeFactor - this.displayedShellFactor) * settleAlpha
+        if (Math.abs(this.displayedShellFactor - this.displayedExplodeFactor) > 0.0005) {
+          stillSettling = true
+        } else {
+          this.displayedShellFactor = this.displayedExplodeFactor
+        }
+        for (const entry of this.rig.shellMovableEntries) {
+          this.tmpLerpVec.lerpVectors(
+            entry.assembledPosition,
+            entry.explodedPosition,
+            this.displayedShellFactor,
+          )
+          entry.obj.position.copy(this.tmpLerpVec)
+        }
+        for (let i = 0; i < this.cachedPartIds.length; i++) {
+          const pid = this.cachedPartIds[i]
+          const prevPartExp = this.displayedPartExplode[pid] ?? this.displayedExplodeFactor
+          const nextPartExp =
+            prevPartExp + (this.displayedExplodeFactor - prevPartExp) * settleAlpha
+          if (Math.abs(nextPartExp - this.displayedExplodeFactor) > 0.0005) {
+            stillSettling = true
+            this.displayedPartExplode[pid] = nextPartExp
+          } else {
+            this.displayedPartExplode[pid] = this.displayedExplodeFactor
+          }
+          for (const entry of this.rig.parts[pid].movableEntries) {
+            this.tmpLerpVec.lerpVectors(
+              entry.assembledPosition,
+              entry.explodedPosition,
+              this.displayedPartExplode[pid] ?? this.displayedExplodeFactor,
+            )
+            entry.obj.position.copy(this.tmpLerpVec)
+          }
+        }
+        if (!stillSettling) {
+          this.hasResidualSequenceExplode = false
+        }
+      } else if (
+        morphed ||
+        Math.abs(this.displayedExplodeFactor - prevExplode) > 0.0002 ||
+        Math.abs(this.targetExplodeFactor - this.displayedExplodeFactor) > 0.0005
+      ) {
+        const f = this.displayedExplodeFactor
+        for (const entry of this.rig.shellMovableEntries) {
           this.tmpLerpVec.lerpVectors(entry.assembledPosition, entry.explodedPosition, f)
           entry.obj.position.copy(this.tmpLerpVec)
+        }
+        for (let i = 0; i < this.cachedPartIds.length; i++) {
+          for (const entry of this.rig.parts[this.cachedPartIds[i]].movableEntries) {
+            this.tmpLerpVec.lerpVectors(entry.assembledPosition, entry.explodedPosition, f)
+            entry.obj.position.copy(this.tmpLerpVec)
+          }
         }
       }
     }
@@ -2006,38 +2359,43 @@ export class ViewportEngine {
 
     this.updateEnvironmentEffects(dt)
 
-    if (this.cameraLerpActive) {
-      const camAlpha = 1.0 - Math.exp(-8.5 * dt)
-      this.activeCamera.position.lerp(this.cameraTargetPos, camAlpha)
-      this.controls.target.lerp(this.controlsTargetGoal, camAlpha)
-      if (this.projectionMode === 'orthographic') {
-        this.orthoBaseHalfHeight +=
-          (this.orthoTargetHalfHeight - this.orthoBaseHalfHeight) * camAlpha
-        this.orthographicCamera.zoom += (1.0 - this.orthographicCamera.zoom) * camAlpha
-        this.updateCameraProjections()
-      }
-      if (
-        this.activeCamera.position.distanceTo(this.cameraTargetPos) < 0.015 &&
-        this.controls.target.distanceTo(this.controlsTargetGoal) < 0.01 &&
-        (this.projectionMode !== 'orthographic' ||
-          (Math.abs(this.orthoBaseHalfHeight - this.orthoTargetHalfHeight) < 0.01 &&
-            Math.abs(this.orthographicCamera.zoom - 1.0) < 0.01))
-      ) {
-        this.activeCamera.position.copy(this.cameraTargetPos)
-        this.controls.target.copy(this.controlsTargetGoal)
+    if (!seqEval?.active) {
+      if (this.cameraLerpActive) {
+        const camAlpha = 1.0 - Math.exp(-8.5 * dt)
+        this.activeCamera.position.lerp(this.cameraTargetPos, camAlpha)
+        this.controls.target.lerp(this.controlsTargetGoal, camAlpha)
         if (this.projectionMode === 'orthographic') {
-          this.orthoBaseHalfHeight = this.orthoTargetHalfHeight
-          this.orthographicCamera.zoom = 1.0
+          this.orthoBaseHalfHeight +=
+            (this.orthoTargetHalfHeight - this.orthoBaseHalfHeight) * camAlpha
+          this.orthographicCamera.zoom += (1.0 - this.orthographicCamera.zoom) * camAlpha
           this.updateCameraProjections()
         }
-        this.cameraLerpActive = false
+        if (
+          this.activeCamera.position.distanceTo(this.cameraTargetPos) < 0.015 &&
+          this.controls.target.distanceTo(this.controlsTargetGoal) < 0.01 &&
+          (this.projectionMode !== 'orthographic' ||
+            (Math.abs(this.orthoBaseHalfHeight - this.orthoTargetHalfHeight) < 0.01 &&
+              Math.abs(this.orthographicCamera.zoom - 1.0) < 0.01))
+        ) {
+          this.activeCamera.position.copy(this.cameraTargetPos)
+          this.controls.target.copy(this.controlsTargetGoal)
+          if (this.projectionMode === 'orthographic') {
+            this.orthoBaseHalfHeight = this.orthoTargetHalfHeight
+            this.orthographicCamera.zoom = 1.0
+            this.updateCameraProjections()
+          }
+          this.cameraLerpActive = false
+        }
       }
-    }
 
-    this.controls.autoRotateSpeed = 0.9
-    this.controls.autoRotate = this.autoOrbitEnabled && !this.cameraLerpActive
-    this.controls.update()
-    this.emitCalloutPosition()
+      this.controls.autoRotateSpeed = 0.9
+      this.controls.autoRotate = this.autoOrbitEnabled && !this.cameraLerpActive
+      this.controls.update()
+      this.emitCalloutPosition()
+    } else if (this.lastCalloutEmitKey !== 'null') {
+      this.lastCalloutEmitKey = 'null'
+      for (const cb of this.calloutCallbacks) cb(null)
+    }
 
     this.renderer.setScissorTest(false)
     this.renderer.setViewport(0, 0, this.width, this.height)
@@ -2133,5 +2491,7 @@ export class ViewportEngine {
     this.designPartHoverCallbacks.clear()
     this.calloutCallbacks.clear()
     this.bodyArchetypeCallbacks.clear()
+    this.sequenceCallbacks.clear()
+    this.sequenceCalloutMoveCallbacks.clear()
   }
 }

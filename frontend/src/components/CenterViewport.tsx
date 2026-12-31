@@ -1,8 +1,9 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { RotateCcw, SkipForward, X } from 'lucide-react'
 import {
   type CameraPreset,
   type CameraProjection,
+  type OpeningSequenceUIState,
   type ViewportDisplayMode,
   ViewportEngine,
 } from '../engine/ViewportEngine'
@@ -117,20 +118,25 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   onSelectPart,
   onCalloutMeta,
   onBodyArchetypeChange,
+  onOpeningSequenceChange,
   calloutElRef,
+  seqCalloutElRef,
 }: {
   viewportRef: React.RefObject<ViewportEngine | null>
   onSelectModule: (moduleId: number | null) => void
   onSelectPart: (partId: DesignPartId) => void
   onCalloutMeta: (meta: CalloutMeta | null) => void
   onBodyArchetypeChange: (archetype: VehicleArchetypeId) => void
+  onOpeningSequenceChange: (state: OpeningSequenceUIState) => void
   calloutElRef: React.RefObject<HTMLDivElement | null>
+  seqCalloutElRef: React.RefObject<HTMLDivElement | null>
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const onSelectModuleRef = useRef(onSelectModule)
   const onSelectPartRef = useRef(onSelectPart)
   const onCalloutMetaRef = useRef(onCalloutMeta)
   const onBodyArchetypeRef = useRef(onBodyArchetypeChange)
+  const onOpeningSequenceRef = useRef(onOpeningSequenceChange)
   const lastCalloutKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -148,6 +154,10 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   useEffect(() => {
     onBodyArchetypeRef.current = onBodyArchetypeChange
   }, [onBodyArchetypeChange])
+
+  useEffect(() => {
+    onOpeningSequenceRef.current = onOpeningSequenceChange
+  }, [onOpeningSequenceChange])
 
   useEffect(() => {
     const el = containerRef.current
@@ -207,18 +217,40 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       )
     })
 
+    const unsubSeq = engine.onOpeningSequenceChange((nextState) => {
+      onOpeningSequenceRef.current(nextState)
+    })
+
+    const unsubSeqCallout = engine.onOpeningCalloutMove((coords) => {
+      const seqEl = seqCalloutElRef.current
+      if (!seqEl) return
+      if (!coords.visible) {
+        seqEl.style.opacity = '0'
+        return
+      }
+      seqEl.style.opacity = '1'
+      seqEl.style.transform = formatCalloutTransform(
+        coords.x,
+        coords.y,
+        coords.width,
+        coords.height,
+      )
+    })
+
     return () => {
       unsubMod()
       unsubPart()
       unsubArch()
       unsubCallout()
+      unsubSeq()
+      unsubSeqCallout()
       engine.dispose()
       viewportRef.current = null
       if (import.meta.env.DEV) {
         window.__VOLTTWIN_VIEWPORT__ = null
       }
     }
-  }, [viewportRef, calloutElRef])
+  }, [viewportRef, calloutElRef, seqCalloutElRef])
 
   return <div ref={containerRef} className="h-full w-full" />
 })
@@ -245,6 +277,7 @@ export function CenterViewport({
   const [projection, setProjection] = useState<CameraProjection>('perspective')
   const [archetype, setArchetype] = useState<VehicleArchetypeId>('compact_suv')
   const [calloutMeta, setCalloutMeta] = useState<CalloutMeta | null>(null)
+  const [seqState, setSeqState] = useState<OpeningSequenceUIState | null>(null)
   const [throttleActive, setThrottleActive] = useState<boolean>(false)
   const [brakeActive, setBrakeActive] = useState<boolean>(false)
   const { hintsEnabled } = useHints()
@@ -252,6 +285,12 @@ export function CenterViewport({
   const pedalsRef = useRef({ throttle: false, brake: false })
   const onDriveInputRef = useRef(onDriveInput)
   const calloutElRef = useRef<HTMLDivElement | null>(null)
+  const seqCalloutElRef = useRef<HTMLDivElement | null>(null)
+  const seqActiveRef = useRef(false)
+
+  useEffect(() => {
+    seqActiveRef.current = seqState?.active ?? false
+  }, [seqState])
 
   useEffect(() => {
     onDriveInputRef.current = onDriveInput
@@ -293,6 +332,20 @@ export function CenterViewport({
     [viewportRef],
   )
 
+  const handleSkipOpening = useCallback(() => {
+    setActiveView('iso')
+    viewportRef.current?.skipOpeningSequence()
+  }, [viewportRef])
+
+  const handleReplayOpening = useCallback(() => {
+    if (explodedFactor > 0) {
+      onExplodedFactorChange(0)
+    }
+    setActiveView('iso')
+    setProjection('perspective')
+    viewportRef.current?.replayOpeningSequence()
+  }, [explodedFactor, onExplodedFactorChange, viewportRef])
+
   useEffect(() => {
     if (hidden) return
 
@@ -327,6 +380,9 @@ export function CenterViewport({
       } else if (e.code === 'KeyP') {
         e.preventDefault()
         handleToggleProjection()
+      } else if (e.key === 'Escape' && seqActiveRef.current) {
+        e.preventDefault()
+        handleSkipOpening()
       }
     }
 
@@ -334,7 +390,7 @@ export function CenterViewport({
     return () => {
       window.removeEventListener('keydown', handleViewportHotkey)
     }
-  }, [hidden, handleCameraPreset, handleToggleProjection])
+  }, [hidden, handleCameraPreset, handleToggleProjection, handleSkipOpening])
 
   const pushPedals = useCallback((throttleDown: boolean, brakeDown: boolean) => {
     if (
@@ -441,7 +497,9 @@ export function CenterViewport({
         onSelectPart={onSelectPart}
         onCalloutMeta={setCalloutMeta}
         onBodyArchetypeChange={setArchetype}
+        onOpeningSequenceChange={setSeqState}
         calloutElRef={calloutElRef}
+        seqCalloutElRef={seqCalloutElRef}
       />
 
       <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-156px)] flex flex-col gap-1.5 items-start">
@@ -550,7 +608,63 @@ export function CenterViewport({
               ))}
             </select>
           </div>
+
+          <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
+            {seqState?.active ? (
+              <button
+                type="button"
+                data-active="true"
+                data-tone="amber"
+                onClick={handleSkipOpening}
+                title="Skip opening CAD inspection sequence [Esc]"
+                className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider whitespace-nowrap"
+              >
+                <SkipForward className="h-3 w-3" />
+                <span>Skip</span>
+                <span className="text-[9px] text-[var(--cae-text-muted)]">ESC</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-active="false"
+                data-tone="cyan"
+                onClick={handleReplayOpening}
+                title="Replay staged CAD opening inspection sequence"
+                className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider whitespace-nowrap"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Replay</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {seqState?.active && (
+          <div
+            role="status"
+            aria-label="CAD Opening Inspection Sequence"
+            className="pointer-events-auto border border-[var(--cae-border-hairline)] border-l-2 border-l-[var(--cae-accent-amber)] bg-[var(--cae-bg-surface)] px-2.5 py-1 flex items-center gap-2.5 max-w-full"
+          >
+            <div className="flex items-center gap-1.5 text-[10px] cae-status uppercase tracking-wider">
+              <span className="text-[var(--cae-accent-amber)] font-semibold">
+                {seqState.phaseCode}
+              </span>
+              <span className="text-[var(--cae-border-strong)]">/</span>
+              <span className="text-[var(--cae-text-primary)] whitespace-nowrap">
+                {seqState.phaseLabel}
+              </span>
+            </div>
+            <div className="w-24 h-1 bg-[var(--cae-bg-chassis)] border border-[var(--cae-border-hairline)] overflow-hidden shrink-0">
+              <div
+                className="h-full bg-[var(--cae-accent-cyan)] transition-[width] duration-75"
+                style={{ width: `${Math.round(seqState.progress * 100)}%` }}
+              />
+            </div>
+            <span className="cae-telemetry text-[10px] text-[var(--cae-text-secondary)] w-7 text-right">
+              {Math.round(seqState.progress * 100)}%
+            </span>
+          </div>
+        )}
 
         {(hintsEnabled || explodedFactor > 0 || displayMode === 'health' || roadMotionEnabled) && (
           <div className="pointer-events-none flex flex-col gap-1 max-w-full">
@@ -608,7 +722,37 @@ export function CenterViewport({
         </div>
       </div>
 
-      {calloutMeta !== null && (
+      {seqState?.active && seqState.stage !== null && (
+        <div
+          ref={seqCalloutElRef}
+          className="pointer-events-none absolute top-0 left-0 z-10 border border-[var(--cae-accent-cyan)] border-l-2 bg-[var(--cae-bg-surface)] px-2.5 py-1.5 flex flex-col gap-0.5 transition-opacity duration-75"
+          style={{
+            opacity: seqState.stage.visible ? 1 : 0,
+            transform: formatCalloutTransform(
+              seqState.stage.screenX,
+              seqState.stage.screenY,
+              960,
+              640,
+            ),
+          }}
+        >
+          <div className="flex items-center justify-between gap-3 text-[9px] cae-status uppercase tracking-wider text-[var(--cae-text-muted)]">
+            <span>{seqState.stage.subsystemLabel}</span>
+            <span className="cae-telemetry text-[var(--cae-accent-cyan)]">
+              {String(seqState.stage.stageIndex + 1).padStart(2, '0')}/
+              {String(seqState.stage.totalStages).padStart(2, '0')}
+            </span>
+          </div>
+          <div className="text-[11px] cae-status font-semibold text-[var(--cae-text-primary)] whitespace-nowrap">
+            {seqState.stage.partName}
+          </div>
+          <div className="text-[10px] cae-telemetry text-[var(--cae-accent-amber)] whitespace-nowrap">
+            {seqState.stage.keySpec}
+          </div>
+        </div>
+      )}
+
+      {calloutMeta !== null && !seqState?.active && (
         <div
           ref={calloutElRef}
           className="pointer-events-none absolute top-0 left-0 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-2.5 py-1 flex items-center gap-2 transition-opacity duration-75"

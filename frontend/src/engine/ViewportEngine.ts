@@ -10,21 +10,25 @@ import {
   type RoadSurfaceId,
   type TelemetryFrame,
   type VehicleProportions,
+  type VehicleVisualArchitecture,
 } from '../types/telemetry'
 import { createCadGridMaterial } from './thermalShader'
 import {
   applyProportionTransformToRig,
+  ARCHETYPE_DEFAULT_ARCHITECTURES,
   ARCHETYPE_DEFAULT_PROPORTIONS,
   BASE_AXLE_HALF_X,
   BASE_CLEARANCE_MM,
   BASE_SHELL_HEIGHT_M,
   BASE_SHELL_LENGTH_M,
   BASE_SHELL_WIDTH_M,
+  BASE_TRACK_WIDTH_MM,
   buildVehicleDigitalTwin,
   NUM_BATTERY_MODULES,
   type ProportionTransform,
   resolveArchetypeForBodyStyle,
-  swapRigShellArchetype,
+  resolveVisualArchitectureFromProportions,
+  swapRigVisualArchitecture,
   type VehicleArchetypeId,
   type VehicleRig,
   WHEEL_RADIUS_M,
@@ -133,11 +137,18 @@ const CATEGORY_ALIASES: Record<string, DesignCategoryId> = {
 
 const DEFAULT_PROPORTIONS: VehicleProportions = {
   body_style: 'compact_suv',
+  body_archetype: 'compact_suv',
   length_mm: 4080,
   width_mm: 1811,
   height_mm: 1616,
   wheelbase_mm: 2580,
+  track_width_mm: BASE_TRACK_WIDTH_MM,
   ground_clearance_mm: 190,
+  roof_height_mm: 1616,
+  front_fascia_style: 'split_drl_suv',
+  wheel_spoke_style: 'aero_turbine_5',
+  paint_finish_preset: 'cobalt_steel_metallic',
+  aero_package: 'active_suv_cladding',
 }
 
 const RAIN_STREAK_COUNT = 110
@@ -381,6 +392,7 @@ export class ViewportEngine {
   private displayedWidthMm = DEFAULT_PROPORTIONS.width_mm
   private displayedHeightMm = DEFAULT_PROPORTIONS.height_mm
   private displayedWheelbaseMm = DEFAULT_PROPORTIONS.wheelbase_mm
+  private displayedTrackWidthMm = DEFAULT_PROPORTIONS.track_width_mm ?? BASE_TRACK_WIDTH_MM
   private displayedClearanceMm = DEFAULT_PROPORTIONS.ground_clearance_mm
   private displayedStyleHeightFactor = 1.0
   private displayedStyleOffsetX = 0.0
@@ -400,7 +412,6 @@ export class ViewportEngine {
   private designPartHoverCallbacks = new Set<DesignPartHoverCallback>()
   private calloutCallbacks = new Set<CalloutCoordsCallback>()
   private bodyArchetypeCallbacks = new Set<BodyArchetypeChangeCallback>()
-  private archetypeOverride: VehicleArchetypeId | null = null
 
   private cameraLerpActive = false
   private autoOrbitEnabled = false
@@ -991,12 +1002,14 @@ export class ViewportEngine {
     archetype: VehicleArchetypeId | null,
     applyArchetypeProportions = true,
   ): void {
-    this.archetypeOverride = archetype
     const resolved =
       archetype ?? resolveArchetypeForBodyStyle(this.targetProportions.body_style)
-    const swapped = swapRigShellArchetype(this.rig, resolved)
-    if (swapped) {
+    const arch = ARCHETYPE_DEFAULT_ARCHITECTURES[resolved]
+    const rebuilt = swapRigVisualArchitecture(this.rig, arch)
+    if (rebuilt) {
       this.applyShellOpacity()
+      this.visualsDirty = true
+      this.refreshPartVisuals()
       for (const cb of this.bodyArchetypeCallbacks) {
         cb(resolved)
       }
@@ -1007,18 +1020,55 @@ export class ViewportEngine {
     this.proportionsDirty = true
   }
 
+  setVisualArchitecture(
+    arch: VehicleVisualArchitecture | null,
+    applyDimensions = true,
+  ): void {
+    const resolvedArch = arch ?? ARCHETYPE_DEFAULT_ARCHITECTURES.compact_suv
+    const prevArchetype = this.rig.archetype
+    const rebuilt = swapRigVisualArchitecture(this.rig, resolvedArch)
+    if (rebuilt) {
+      this.applyShellOpacity()
+      this.visualsDirty = true
+      this.refreshPartVisuals()
+      if (this.rig.archetype !== prevArchetype) {
+        for (const cb of this.bodyArchetypeCallbacks) {
+          cb(this.rig.archetype)
+        }
+      }
+    }
+    if (applyDimensions) {
+      const baseProps = ARCHETYPE_DEFAULT_PROPORTIONS[resolvedArch.body_archetype]
+      this.targetProportions = {
+        ...baseProps,
+        body_archetype: resolvedArch.body_archetype,
+        wheelbase_mm: resolvedArch.wheelbase_mm,
+        track_width_mm: resolvedArch.track_width_mm,
+        ground_clearance_mm: resolvedArch.ground_clearance_mm,
+        height_mm: resolvedArch.roof_height_mm,
+        roof_height_mm: resolvedArch.roof_height_mm,
+        front_fascia_style: resolvedArch.front_fascia_style,
+        wheel_spoke_style: resolvedArch.wheel_spoke_style,
+        paint_finish_preset: resolvedArch.paint_finish_preset,
+        aero_package: resolvedArch.aero_package,
+      }
+    }
+    this.proportionsDirty = true
+  }
+
   setVehicleProportions(proportions: VehicleProportions | null): void {
-    const prevStyle = this.targetProportions.body_style
     const nextProps = proportions ? { ...proportions } : { ...DEFAULT_PROPORTIONS }
     this.targetProportions = nextProps
 
-    if (this.archetypeOverride === null || nextProps.body_style !== prevStyle) {
-      this.archetypeOverride = null
-      const resolved = resolveArchetypeForBodyStyle(nextProps.body_style)
-      if (swapRigShellArchetype(this.rig, resolved)) {
-        this.applyShellOpacity()
+    const resolvedArch = resolveVisualArchitectureFromProportions(nextProps)
+    const prevArchetype = this.rig.archetype
+    if (swapRigVisualArchitecture(this.rig, resolvedArch)) {
+      this.applyShellOpacity()
+      this.visualsDirty = true
+      this.refreshPartVisuals()
+      if (this.rig.archetype !== prevArchetype) {
         for (const cb of this.bodyArchetypeCallbacks) {
-          cb(resolved)
+          cb(this.rig.archetype)
         }
       }
     }
@@ -1662,11 +1712,14 @@ export class ViewportEngine {
     const tp = this.targetProportions
     const targetStyleH = styleHeightFactorFor(tp.body_style)
     const targetStyleX = styleOffsetXFor(tp.body_style)
+    const targetHeightMm = tp.roof_height_mm ?? tp.height_mm
+    const targetTrackWidthMm = tp.track_width_mm ?? BASE_TRACK_WIDTH_MM
 
     this.displayedLengthMm += (tp.length_mm - this.displayedLengthMm) * morphAlpha
     this.displayedWidthMm += (tp.width_mm - this.displayedWidthMm) * morphAlpha
-    this.displayedHeightMm += (tp.height_mm - this.displayedHeightMm) * morphAlpha
+    this.displayedHeightMm += (targetHeightMm - this.displayedHeightMm) * morphAlpha
     this.displayedWheelbaseMm += (tp.wheelbase_mm - this.displayedWheelbaseMm) * morphAlpha
+    this.displayedTrackWidthMm += (targetTrackWidthMm - this.displayedTrackWidthMm) * morphAlpha
     this.displayedClearanceMm += (tp.ground_clearance_mm - this.displayedClearanceMm) * morphAlpha
     this.displayedStyleHeightFactor += (targetStyleH - this.displayedStyleHeightFactor) * morphAlpha
     this.displayedStyleOffsetX += (targetStyleX - this.displayedStyleOffsetX) * morphAlpha
@@ -1678,7 +1731,7 @@ export class ViewportEngine {
     const axleDeltaX = (this.displayedWheelbaseMm / 1000.0) * 0.5 - BASE_AXLE_HALF_X
     const overhangDeltaX = (lengthScale - 1.0) * 1.92
     const rideHeightDelta = ((this.displayedClearanceMm - BASE_CLEARANCE_MM) / 1000.0) * 1.35
-    const trackDeltaZ = (widthScale - 1.0) * 0.78
+    const trackDeltaZ = (this.displayedTrackWidthMm / 1000.0) * 0.5 - 0.79
     const packScaleX = 1.0 + axleDeltaX * 0.45
 
     const transform: ProportionTransform = {
@@ -1696,22 +1749,25 @@ export class ViewportEngine {
       rawWidthMm: this.displayedWidthMm,
       rawHeightMm: this.displayedHeightMm,
       rawClearanceMm: this.displayedClearanceMm,
+      rawTrackWidthMm: this.displayedTrackWidthMm,
     }
     applyProportionTransformToRig(this.rig, transform)
 
     const converged =
       Math.abs(tp.length_mm - this.displayedLengthMm) < 0.25 &&
       Math.abs(tp.width_mm - this.displayedWidthMm) < 0.25 &&
-      Math.abs(tp.height_mm - this.displayedHeightMm) < 0.25 &&
+      Math.abs(targetHeightMm - this.displayedHeightMm) < 0.25 &&
       Math.abs(tp.wheelbase_mm - this.displayedWheelbaseMm) < 0.25 &&
+      Math.abs(targetTrackWidthMm - this.displayedTrackWidthMm) < 0.25 &&
       Math.abs(tp.ground_clearance_mm - this.displayedClearanceMm) < 0.1 &&
       Math.abs(targetStyleH - this.displayedStyleHeightFactor) < 0.0005
 
     if (converged) {
       this.displayedLengthMm = tp.length_mm
       this.displayedWidthMm = tp.width_mm
-      this.displayedHeightMm = tp.height_mm
+      this.displayedHeightMm = targetHeightMm
       this.displayedWheelbaseMm = tp.wheelbase_mm
+      this.displayedTrackWidthMm = targetTrackWidthMm
       this.displayedClearanceMm = tp.ground_clearance_mm
       this.displayedStyleHeightFactor = targetStyleH
       this.displayedStyleOffsetX = targetStyleX

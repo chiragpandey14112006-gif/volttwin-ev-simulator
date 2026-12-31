@@ -618,6 +618,7 @@ def get_presets() -> dict[str, object]:
             "peak_power_kw": round(p.peak_power_w / 1000.0, 1),
             "peak_torque_nm": p.peak_torque_nm,
             "ambient_temp_c": round(p.ambient_temp_c, 1),
+            "visual_architecture": p.visual_architecture.model_dump(mode="json"),
         }
         for p in VEHICLE_PRESETS.values()
     ]

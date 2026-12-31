@@ -119,6 +119,9 @@ class EVSimulator:
                 update={"ambient_temp_c": cfg.environment.ambient_temp_c}
             )
         self.profile: VehicleProfile = build_vehicle_profile(cfg.profile_id, overrides)
+        self._visual_architecture_payload: dict[str, object] = (
+            self.profile.visual_architecture.model_dump(mode="json")
+        )
         self.environment: EnvironmentConfig = cfg.environment.model_copy(
             update={"ambient_temp_c": round(self.profile.ambient_temp_c, 2)}
         )
@@ -397,12 +400,12 @@ class EVSimulator:
             return min(command, 1.0), 0.0
         return 0.0, min(-command, 1.0)
 
-    def step(self, num_steps: int = 1) -> dict[str, object]:
+    def step(self, num_steps: int = 1, *, serialize: bool = True) -> dict[str, object]:
         """Advance simulation by an integer count of fixed 0.05s steps and return telemetry dict."""
         if num_steps < 0:
             raise ValueError("num_steps must be non-negative")
         if num_steps == 0:
-            return self.to_telemetry_dict()
+            return self.to_telemetry_dict() if serialize else {}
 
         last_raw_payload: dict[str, object] | None = None
         for step_idx in range(num_steps):
@@ -554,15 +557,16 @@ class EVSimulator:
 
             is_final = step_idx == num_steps - 1
             if is_final:
-                self._last_battery = self.battery.snapshot()
-                last_raw_payload = self._serialize_raw_telemetry(
-                    air_density=air_density,
-                    effective_mu=effective_mu,
-                    hvac_power_w=mods.hvac_power_w,
-                    battery_snapshot=self._last_battery,
-                )
-                if self._step_observer is not None:
-                    self._step_observer(self, last_raw_payload)
+                if serialize or self._step_observer is not None:
+                    self._last_battery = self.battery.snapshot()
+                    last_raw_payload = self._serialize_raw_telemetry(
+                        air_density=air_density,
+                        effective_mu=effective_mu,
+                        hvac_power_w=mods.hvac_power_w,
+                        battery_snapshot=self._last_battery,
+                    )
+                    if self._step_observer is not None:
+                        self._step_observer(self, last_raw_payload)
             elif self._step_observer is not None:
                 self._last_battery = self.battery.snapshot()
                 raw_payload = self._serialize_raw_telemetry(
@@ -573,6 +577,8 @@ class EVSimulator:
                 )
                 self._step_observer(self, raw_payload)
 
+        if not serialize:
+            return {}
         return self.to_telemetry_dict(last_raw_payload)
 
     def advance_wall_time(self, wall_dt_s: float) -> dict[str, object]:
@@ -759,6 +765,7 @@ class EVSimulator:
                 self.battery.faults, max_t
             ),
             "charging": self._serialize_charging(),
+            "visual_architecture": self._visual_architecture_payload,
         }
 
     def to_telemetry_dict(self, precomputed_raw: dict[str, object] | None = None) -> dict[str, object]:

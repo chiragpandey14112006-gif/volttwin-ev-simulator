@@ -294,6 +294,7 @@ export function useVoltTwinSocket(
   const prevRiskTierRef = useRef<'nominal' | 'warn' | 'critical'>('nominal')
   const activePartIdRef = useRef<DesignPartId | undefined>(activePartId)
   const trackPartHistoryRef = useRef<boolean>(trackPartHistory)
+  const lastBackendArchKeyRef = useRef<string | null>(null)
   const recordingCsvRef = useRef<boolean>(false)
   const recordedCsvRowsRef = useRef<string[]>([])
   const replayingCsvRef = useRef<boolean>(false)
@@ -344,6 +345,14 @@ export function useVoltTwinSocket(
 
   const consumeTelemetryFrame = useCallback(
     (parsed: TelemetryFrame, forceFlush = false) => {
+      if (parsed.visual_architecture) {
+        const va = parsed.visual_architecture
+        const archKey = `${va.body_archetype}|${va.wheelbase_mm}|${va.track_width_mm}|${va.ground_clearance_mm}|${va.roof_height_mm}|${va.front_fascia_style}|${va.wheel_spoke_style}|${va.paint_finish_preset}|${va.aero_package}`
+        if (lastBackendArchKeyRef.current !== archKey) {
+          lastBackendArchKeyRef.current = archKey
+          viewportRef.current?.setVisualArchitecture(va, true)
+        }
+      }
       viewportRef.current?.updateTelemetry(parsed)
 
       const lastTs = lastTelemetryTimestampRef.current

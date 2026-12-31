@@ -76,6 +76,23 @@ def test_prototypes_load_updates_simulator_and_pushes_websocket_updates() -> Non
             "maruti_evitara_61",
             "beginner_custom_starter",
         }
+        expected_arch_keys = {
+            "body_archetype",
+            "wheelbase_mm",
+            "track_width_mm",
+            "ground_clearance_mm",
+            "roof_height_mm",
+            "front_fascia_style",
+            "wheel_spoke_style",
+            "paint_finish_preset",
+            "aero_package",
+        }
+        assert len({p["visual_architecture"]["body_archetype"] for p in protos_data["prototypes"]}) == 5
+        assert len({p["visual_architecture"]["front_fascia_style"] for p in protos_data["prototypes"]}) == 5
+        assert len({p["visual_architecture"]["wheel_spoke_style"] for p in protos_data["prototypes"]}) == 5
+        for proto in protos_data["prototypes"]:
+            assert expected_arch_keys.issubset(proto["visual_architecture"].keys())
+            assert expected_arch_keys.issubset(proto["proportions"].keys())
 
         assert client.post("/api/design/v2/prototypes/does_not_exist/load").status_code == 404
 
@@ -133,6 +150,8 @@ def test_prototypes_load_updates_simulator_and_pushes_websocket_updates() -> Non
             frames = [ws_telemetry.receive_json() for _ in range(4)]
             latest_frame = frames[-1]
             jsonschema.validate(instance=latest_frame, schema=schema)
+            assert latest_frame["visual_architecture"]["body_archetype"] == "coupe_suv"
+            assert latest_frame["visual_architecture"]["wheel_spoke_style"] == "twin_blade_sport"
             assert latest_frame["pack_voltage_v"] > 380.0
             parts_map = {p["part_id"]: p for p in latest_frame["parts"]}
             assert parts_map["traction_inverter"]["active_spec"] == "sic_performance"

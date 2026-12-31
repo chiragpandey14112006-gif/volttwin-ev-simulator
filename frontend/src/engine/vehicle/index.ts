@@ -1,8 +1,9 @@
 import * as THREE from 'three'
-import type { DesignPartId } from '../../types/telemetry'
+import type { DesignPartId, VehicleVisualArchitecture } from '../../types/telemetry'
 import { buildArchetypeShell } from './archetypes'
 import { buildInternalVehicleAssemblies } from './internalAssemblies'
 import {
+  ARCHETYPE_DEFAULT_ARCHITECTURES,
   ARCHETYPE_DEFAULT_PROPORTIONS,
   ARCHETYPE_OPTIONS,
   type ArchetypeMeta,
@@ -11,20 +12,25 @@ import {
   BASE_SHELL_HEIGHT_M,
   BASE_SHELL_LENGTH_M,
   BASE_SHELL_WIDTH_M,
+  BASE_TRACK_HALF_Z,
+  BASE_TRACK_WIDTH_MM,
   NUM_BATTERY_MODULES,
   type PartMovableEntry,
   type PartVisualBinding,
   type ProportionAnchorMode,
   type ProportionTransform,
   resolveArchetypeForBodyStyle,
+  resolveVisualArchitectureFromProportions,
   type ShellBuildResult,
   type SpecVisualHooks,
   type VehicleArchetypeId,
   type VehicleRig,
   WHEEL_RADIUS_M,
 } from './types'
+import { swapRigWheelStyle } from './wheels'
 
 export {
+  ARCHETYPE_DEFAULT_ARCHITECTURES,
   ARCHETYPE_DEFAULT_PROPORTIONS,
   ARCHETYPE_OPTIONS,
   type ArchetypeMeta,
@@ -33,14 +39,18 @@ export {
   BASE_SHELL_HEIGHT_M,
   BASE_SHELL_LENGTH_M,
   BASE_SHELL_WIDTH_M,
+  BASE_TRACK_HALF_Z,
+  BASE_TRACK_WIDTH_MM,
   NUM_BATTERY_MODULES,
   type PartMovableEntry,
   type PartVisualBinding,
   type ProportionAnchorMode,
   type ProportionTransform,
   resolveArchetypeForBodyStyle,
+  resolveVisualArchitectureFromProportions,
   type ShellBuildResult,
   type SpecVisualHooks,
+  swapRigWheelStyle,
   type VehicleArchetypeId,
   type VehicleRig,
   WHEEL_RADIUS_M,
@@ -53,6 +63,7 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
   const shellHeightScale = t.rawHeightMm / Math.max(ref.height_mm, 1)
   const shellRideDelta = ((t.rawClearanceMm - ref.ground_clearance_mm) / 1000.0) * 1.25
   const isPickup = rig.archetype === 'pickup_utility'
+  const effectiveTrackDeltaZ = (t.rawTrackWidthMm / 1000.0) * 0.5 - BASE_TRACK_HALF_Z
 
   const applyEntry = (entry: PartMovableEntry): void => {
     const ba = entry.baseAssembledPosition
@@ -87,12 +98,12 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
       }
       case 'corner_wheel': {
         dx = (entry.signX ?? 0) * t.axleDeltaX
-        dz = (entry.signZ ?? 0) * t.trackDeltaZ
+        dz = (entry.signZ ?? 0) * effectiveTrackDeltaZ
         break
       }
       case 'corner_strut': {
         dx = (entry.signX ?? 0) * t.axleDeltaX
-        dz = (entry.signZ ?? 0) * t.trackDeltaZ
+        dz = (entry.signZ ?? 0) * effectiveTrackDeltaZ
         dy = t.rideHeightDelta * 0.65
         break
       }
@@ -150,9 +161,18 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
 
 export function swapRigShellArchetype(
   rig: VehicleRig,
-  archetype: VehicleArchetypeId,
+  archOrId: VehicleArchetypeId | VehicleVisualArchitecture,
 ): boolean {
-  if (rig.archetype === archetype) return false
+  const arch: VehicleVisualArchitecture =
+    typeof archOrId === 'string' ? ARCHETYPE_DEFAULT_ARCHITECTURES[archOrId] : archOrId
+
+  const changed =
+    rig.archetype !== arch.body_archetype ||
+    rig.frontFasciaStyle !== arch.front_fascia_style ||
+    rig.paintFinishPreset !== arch.paint_finish_preset ||
+    rig.aeroPackage !== arch.aero_package
+
+  if (!changed) return false
 
   const geoms = new Set<THREE.BufferGeometry>()
   const mats = new Set<THREE.Material>()
@@ -172,11 +192,18 @@ export function swapRigShellArchetype(
   for (const g of geoms) g.dispose()
   for (const m of mats) m.dispose()
 
-  const shellResult = buildArchetypeShell(archetype)
+  const shellResult = buildArchetypeShell(arch.body_archetype, {
+    paintFinishPreset: arch.paint_finish_preset,
+    frontFasciaStyle: arch.front_fascia_style,
+    aeroPackage: arch.aero_package,
+  })
   for (const grp of shellResult.groups) {
     rig.root.add(grp)
   }
-  rig.archetype = archetype
+  rig.archetype = arch.body_archetype
+  rig.frontFasciaStyle = shellResult.frontFasciaStyle
+  rig.paintFinishPreset = shellResult.paintFinishPreset
+  rig.aeroPackage = shellResult.aeroPackage
   rig.shellRefProportions = shellResult.refProportions
   rig.shellGroups = shellResult.groups
   rig.shellMaterials = shellResult.materials
@@ -185,20 +212,38 @@ export function swapRigShellArchetype(
   return true
 }
 
+export function swapRigVisualArchitecture(
+  rig: VehicleRig,
+  arch: VehicleVisualArchitecture,
+): boolean {
+  const shellChanged = swapRigShellArchetype(rig, arch)
+  const wheelChanged = swapRigWheelStyle(rig, arch.wheel_spoke_style)
+  return shellChanged || wheelChanged
+}
+
 export function buildVehicleDigitalTwin(
   archetype: VehicleArchetypeId = 'compact_suv',
 ): VehicleRig {
   const root = new THREE.Group()
-  const shellResult = buildArchetypeShell(archetype)
+  const defaultArch = ARCHETYPE_DEFAULT_ARCHITECTURES[archetype]
+  const shellResult = buildArchetypeShell(archetype, {
+    paintFinishPreset: defaultArch.paint_finish_preset,
+    frontFasciaStyle: defaultArch.front_fascia_style,
+    aeroPackage: defaultArch.aero_package,
+  })
   for (const grp of shellResult.groups) {
     root.add(grp)
   }
 
   const internals = buildInternalVehicleAssemblies(root)
 
-  return {
+  const rig: VehicleRig = {
     root,
     archetype,
+    frontFasciaStyle: shellResult.frontFasciaStyle,
+    wheelSpokeStyle: 'aero_turbine_5',
+    paintFinishPreset: shellResult.paintFinishPreset,
+    aeroPackage: shellResult.aeroPackage,
     shellRefProportions: shellResult.refProportions,
     moduleMeshes: internals.moduleMeshes,
     moduleMaterials: internals.moduleMaterials,
@@ -213,4 +258,9 @@ export function buildVehicleDigitalTwin(
     pickableMeshes: internals.pickableMeshes,
     specHooks: internals.specHooks,
   }
+
+  if (defaultArch.wheel_spoke_style !== 'aero_turbine_5') {
+    swapRigWheelStyle(rig, defaultArch.wheel_spoke_style)
+  }
+  return rig
 }

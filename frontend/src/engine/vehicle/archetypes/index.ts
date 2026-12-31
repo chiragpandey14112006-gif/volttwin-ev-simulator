@@ -1,5 +1,14 @@
+import type {
+  AeroPackage,
+  FrontFasciaStyle,
+  PaintFinishPreset,
+} from '../../../types/telemetry'
 import { createShellMaterialPalette } from '../materials'
-import type { ShellBuildResult, VehicleArchetypeId } from '../types'
+import {
+  ARCHETYPE_DEFAULT_ARCHITECTURES,
+  type ShellBuildResult,
+  type VehicleArchetypeId,
+} from '../types'
 import { buildCompactSuvShell } from './compactSuv'
 import { buildCoupeSuvShell } from './coupeSuv'
 import { buildFastbackSedanShell } from './fastbackSedan'
@@ -7,20 +16,46 @@ import { buildHatchbackShell } from './hatchback'
 import { buildMicroEvShell } from './microEv'
 import { buildPickupUtilityShell } from './pickupUtility'
 
-export function buildArchetypeShell(archetype: VehicleArchetypeId): ShellBuildResult {
-  const palette = createShellMaterialPalette()
+export interface ShellVisualOverrides {
+  paintFinishPreset?: PaintFinishPreset
+  frontFasciaStyle?: FrontFasciaStyle
+  aeroPackage?: AeroPackage
+}
+
+export function buildArchetypeShell(
+  archetype: VehicleArchetypeId,
+  overrides?: ShellVisualOverrides,
+): ShellBuildResult {
+  const defaults = ARCHETYPE_DEFAULT_ARCHITECTURES[archetype]
+  const paintPreset = overrides?.paintFinishPreset ?? defaults.paint_finish_preset
+  const fascia = overrides?.frontFasciaStyle ?? defaults.front_fascia_style
+  const aero = overrides?.aeroPackage ?? defaults.aero_package
+  const palette = createShellMaterialPalette(paintPreset)
+
+  let result: ShellBuildResult
   switch (archetype) {
     case 'compact_suv':
-      return buildCompactSuvShell(palette)
+      result = buildCompactSuvShell(palette)
+      break
     case 'coupe_suv':
-      return buildCoupeSuvShell(palette)
+      result = buildCoupeSuvShell(palette)
+      break
     case 'hatchback':
-      return buildHatchbackShell(palette)
+      result = buildHatchbackShell(palette)
+      break
     case 'fastback_sedan':
-      return buildFastbackSedanShell(palette)
+      result = buildFastbackSedanShell(palette)
+      break
     case 'micro_ev':
-      return buildMicroEvShell(palette)
+      result = buildMicroEvShell(palette)
+      break
     case 'pickup_utility':
-      return buildPickupUtilityShell(palette)
+      result = buildPickupUtilityShell(palette)
+      break
   }
+
+  result.paintFinishPreset = paintPreset
+  result.frontFasciaStyle = fascia
+  result.aeroPackage = aero
+  return result
 }

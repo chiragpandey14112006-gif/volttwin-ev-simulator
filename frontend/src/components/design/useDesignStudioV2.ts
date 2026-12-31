@@ -255,6 +255,7 @@ export function useDesignStudioV2({
           setBodyStyle(stData.validation.proportions.body_style)
           setSelectedParts(stData.selected_parts)
           setValidation(stData.validation)
+          liveProportionsRef.current = stData.validation.proportions
         }
         if (garageRes.ok) {
           const gData = (await garageRes.json()) as GarageListResponse

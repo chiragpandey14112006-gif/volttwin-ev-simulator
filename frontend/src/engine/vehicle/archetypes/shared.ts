@@ -6,7 +6,13 @@ import {
   createWingMirror,
 } from '../geometryUtils'
 import type { ShellMaterialPalette } from '../materials'
-import { type PartMovableEntry, type ShellBuildResult, type VehicleArchetypeId, WHEEL_RADIUS_M } from '../types'
+import {
+  ARCHETYPE_DEFAULT_ARCHITECTURES,
+  type PartMovableEntry,
+  type ShellBuildResult,
+  type VehicleArchetypeId,
+  WHEEL_RADIUS_M,
+} from '../types'
 import type { VehicleProportions } from '../../../types/telemetry'
 
 export interface ShellAssemblerContext {
@@ -159,8 +165,12 @@ export function finalizeArchetypeShell(
     },
   ]
 
+  const defaults = ARCHETYPE_DEFAULT_ARCHITECTURES[archetype]
   return {
     archetype,
+    frontFasciaStyle: defaults.front_fascia_style,
+    paintFinishPreset: defaults.paint_finish_preset,
+    aeroPackage: defaults.aero_package,
     refProportions,
     groups: [ctx.lowerGroup, ctx.upperGroup],
     materials: ctx.palette.allMaterials,

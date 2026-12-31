@@ -2,6 +2,7 @@ import type {
   DesignCategoryId,
   DesignPartId,
   VehicleProportions,
+  VehicleVisualArchitecture,
 } from '../../types/telemetry'
 
 export interface DesignV2CategoryMeta {
@@ -62,6 +63,7 @@ export interface DesignV2Prototype {
   drag_coefficient: number
   frontal_area_m2: number
   selected_parts: Record<DesignPartId, string>
+  visual_architecture?: VehicleVisualArchitecture
 }
 
 export interface DesignV2PrototypesResponse {
@@ -134,6 +136,7 @@ export interface DesignV2SimulatorProfile {
   soc_pct: number
   wheel_radius_m?: number
   battery_chemistry?: 'lfp' | 'nmc'
+  visual_architecture?: VehicleVisualArchitecture
 }
 
 export interface DesignV2StateResponse {
@@ -143,6 +146,7 @@ export interface DesignV2StateResponse {
   validation: DesignV2ValidationResult
   vehicle_specs: DesignV2VehicleSpecs
   proportions: VehicleProportions
+  visual_architecture?: VehicleVisualArchitecture
   simulator_profile: DesignV2SimulatorProfile
   applied_legacy_specs?: Record<string, string>
 }
@@ -155,6 +159,7 @@ export interface DesignV2ApplyResponse {
   validation: DesignV2ValidationResult
   vehicle_specs: DesignV2VehicleSpecs
   proportions: VehicleProportions
+  visual_architecture?: VehicleVisualArchitecture
   simulator_profile: DesignV2SimulatorProfile
   applied_legacy_specs: Record<string, string>
 }

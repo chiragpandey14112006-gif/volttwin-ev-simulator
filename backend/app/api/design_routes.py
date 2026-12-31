@@ -16,6 +16,7 @@ from app.design.parts_catalog import DesignPartId, get_catalog_payload
 from app.design.prototypes import (
     BodyProportions,
     BodyStyle,
+    VehicleVisualArchitecture,
     get_prototype,
     list_prototypes_payload,
 )
@@ -83,6 +84,7 @@ class DesignV2LoadResponse(BaseModel):
     validation: DesignValidationResult
     vehicle_specs: VehicleDesignSpecs
     proportions: BodyProportions
+    visual_architecture: VehicleVisualArchitecture
     simulator_profile: dict[str, object]
     applied_legacy_specs: dict[str, str]
 
@@ -97,6 +99,7 @@ class DesignV2ApplyResponse(BaseModel):
     validation: DesignValidationResult
     vehicle_specs: VehicleDesignSpecs
     proportions: BodyProportions
+    visual_architecture: VehicleVisualArchitecture
     simulator_profile: dict[str, object]
     applied_legacy_specs: dict[str, str]
 
@@ -166,6 +169,7 @@ def _serialize_sim_profile(sim: EVSimulator) -> dict[str, object]:
         "peak_power_kw": round(p.peak_power_w / 1000.0, 1),
         "peak_torque_nm": round(p.peak_torque_nm, 1),
         "soc_pct": round(sim.battery.soc * 100.0, 2),
+        "visual_architecture": p.visual_architecture.model_dump(mode="json"),
     }
 
 
@@ -262,6 +266,9 @@ def _build_design_state_payload(
         "validation": validation.model_dump(mode="json"),
         "vehicle_specs": validation.vehicle_specs.model_dump(mode="json"),
         "proportions": validation.proportions.model_dump(mode="json"),
+        "visual_architecture": validation.proportions.to_visual_architecture().model_dump(
+            mode="json"
+        ),
         "simulator_profile": _serialize_sim_profile(sim),
         "applied_legacy_specs": {k: v for k, v in sim.parts_health.get_specs().items()},
     }
@@ -374,6 +381,7 @@ async def load_design_v2_prototype(
         validation=validation,
         vehicle_specs=validation.vehicle_specs,
         proportions=validation.proportions,
+        visual_architecture=validation.proportions.to_visual_architecture(),
         simulator_profile=_serialize_sim_profile(rest_sim),
         applied_legacy_specs={k: v for k, v in rest_sim.parts_health.get_specs().items()},
     )
@@ -449,6 +457,7 @@ async def apply_design_v2(
         validation=validation,
         vehicle_specs=validation.vehicle_specs,
         proportions=validation.proportions,
+        visual_architecture=validation.proportions.to_visual_architecture(),
         simulator_profile=_serialize_sim_profile(rest_sim),
         applied_legacy_specs={k: v for k, v in rest_sim.parts_health.get_specs().items()},
     )

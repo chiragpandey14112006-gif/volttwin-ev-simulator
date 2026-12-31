@@ -44,13 +44,72 @@ export type DesignPartId =
 
 export type BodyStyle = 'micro_suv' | 'compact_suv' | 'midsize_suv'
 
+export type BodyArchetype =
+  | 'compact_suv'
+  | 'coupe_suv'
+  | 'hatchback'
+  | 'fastback_sedan'
+  | 'micro_ev'
+  | 'pickup_utility'
+
+export type FrontFasciaStyle =
+  | 'split_drl_suv'
+  | 'cyber_blade_coupe'
+  | 'urban_c_bracket'
+  | 'aero_splitter_sedan'
+  | 'pixel_bar_city'
+  | 'skid_grille_utility'
+
+export type WheelSpokeStyle =
+  | 'aero_turbine_5'
+  | 'twin_blade_sport'
+  | 'urban_spiral_4'
+  | 'flush_aero_disc'
+  | 'compact_steel_cap'
+  | 'rugged_6spoke'
+
+export type PaintFinishPreset =
+  | 'cobalt_steel_metallic'
+  | 'stealth_slate_metallic'
+  | 'satin_graphite_matte'
+  | 'obsidian_clearcoat'
+  | 'arctic_titanium_pearl'
+  | 'desert_bronze_metallic'
+
+export type AeroPackage =
+  | 'active_suv_cladding'
+  | 'fastback_ducktail'
+  | 'urban_hatch_spoiler'
+  | 'active_diffuser_splitter'
+  | 'city_flush_aero'
+  | 'heavy_skid_utility'
+
+export interface VehicleVisualArchitecture {
+  body_archetype: BodyArchetype
+  wheelbase_mm: number
+  track_width_mm: number
+  ground_clearance_mm: number
+  roof_height_mm: number
+  front_fascia_style: FrontFasciaStyle
+  wheel_spoke_style: WheelSpokeStyle
+  paint_finish_preset: PaintFinishPreset
+  aero_package: AeroPackage
+}
+
 export interface VehicleProportions {
   body_style: BodyStyle
+  body_archetype?: BodyArchetype
   length_mm: number
   width_mm: number
   height_mm: number
   wheelbase_mm: number
+  track_width_mm?: number
   ground_clearance_mm: number
+  roof_height_mm?: number
+  front_fascia_style?: FrontFasciaStyle
+  wheel_spoke_style?: WheelSpokeStyle
+  paint_finish_preset?: PaintFinishPreset
+  aero_package?: AeroPackage
 }
 
 export const LEGACY_PART_IDS: ReadonlySet<PartId> = new Set<PartId>([
@@ -213,6 +272,7 @@ export interface TelemetryFrame {
   vehicle_health_score: number
   active_dtc_alerts: string[]
   charging: ChargingTelemetry
+  visual_architecture?: VehicleVisualArchitecture
 }
 
 export type WorkbenchTab =
@@ -328,6 +388,7 @@ export interface PresetSpec {
   peak_power_kw: number
   peak_torque_nm: number
   ambient_temp_c: number
+  visual_architecture?: VehicleVisualArchitecture
 }
 
 export interface PresetsResponse {

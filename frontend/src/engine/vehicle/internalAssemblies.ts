@@ -7,6 +7,7 @@ import {
 } from '../thermalShader'
 import { addWireframeOverlay, tagMeshPart } from './geometryUtils'
 import { makePartMat } from './materials'
+import { buildWheelSpokesForStyle } from './wheels'
 import {
   NUM_BATTERY_MODULES,
   type PartVisualBinding,
@@ -487,7 +488,6 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   rimGeom.rotateX(Math.PI / 2)
   const hubGeom = new THREE.CylinderGeometry(0.055, 0.06, 0.12, 18)
   hubGeom.rotateX(Math.PI / 2)
-  const spokeGeom = new THREE.BoxGeometry(0.022, 0.165, 0.018)
 
   const rotorGeom = new THREE.CylinderGeometry(0.165, 0.165, 0.024, 24)
   rotorGeom.rotateX(Math.PI / 2)
@@ -562,17 +562,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     const hubMesh = new THREE.Mesh(hubGeom, alloyMat)
     hubMesh.position.z = spec.side * 0.03
     spinGroup.add(hubMesh)
-    for (let s = 0; s < 5; s++) {
-      const baseAngle = (s * Math.PI * 2) / 5
-      for (const offset of [-0.14, 0.14]) {
-        const spoke = new THREE.Mesh(spokeGeom, alloyMat)
-        const angle = baseAngle + offset
-        spoke.position.set(Math.sin(angle) * 0.125, Math.cos(angle) * 0.125, spec.side * 0.075)
-        spoke.rotation.z = -angle
-        spoke.userData.skipPick = true
-        spinGroup.add(spoke)
-      }
-    }
+    spinGroup.add(buildWheelSpokesForStyle('aero_turbine_5', alloyMat, brakeCaliperMat, spec.side))
     addWireframeOverlay(spinGroup, tireGeom, 0x334155, 0.38, 28)
     cornerWheelMount.add(spinGroup)
     root.add(cornerWheelMount)

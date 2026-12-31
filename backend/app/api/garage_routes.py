@@ -105,6 +105,7 @@ def load_garage_build_into_twin(build_id: str, request: Request) -> DesignV2Appl
         validation=validation,
         vehicle_specs=validation.vehicle_specs,
         proportions=validation.proportions,
+        visual_architecture=validation.proportions.to_visual_architecture(),
         simulator_profile=_serialize_sim_profile(rest_sim),
         applied_legacy_specs={k: v for k, v in rest_sim.parts_health.get_specs().items()},
     )

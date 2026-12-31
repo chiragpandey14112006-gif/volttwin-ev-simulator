@@ -151,27 +151,48 @@ def _resolve_prototype_and_style(
         style_defaults: dict[BodyStyle, BodyProportions] = {
             "micro_suv": BodyProportions(
                 body_style="micro_suv",
+                body_archetype="micro_ev",
                 length_mm=3857,
                 width_mm=1742,
                 height_mm=1633,
                 wheelbase_mm=2445,
+                track_width_mm=1470,
                 ground_clearance_mm=195,
+                roof_height_mm=1633,
+                front_fascia_style="pixel_bar_city",
+                wheel_spoke_style="compact_steel_cap",
+                paint_finish_preset="arctic_titanium_pearl",
+                aero_package="city_flush_aero",
             ),
             "compact_suv": BodyProportions(
                 body_style="compact_suv",
+                body_archetype="compact_suv",
                 length_mm=3994,
                 width_mm=1811,
                 height_mm=1616,
                 wheelbase_mm=2498,
+                track_width_mm=1540,
                 ground_clearance_mm=190,
+                roof_height_mm=1616,
+                front_fascia_style="split_drl_suv",
+                wheel_spoke_style="aero_turbine_5",
+                paint_finish_preset="cobalt_steel_metallic",
+                aero_package="active_suv_cladding",
             ),
             "midsize_suv": BodyProportions(
                 body_style="midsize_suv",
+                body_archetype="coupe_suv",
                 length_mm=4275,
                 width_mm=1800,
                 height_mm=1640,
                 wheelbase_mm=2700,
+                track_width_mm=1575,
                 ground_clearance_mm=185,
+                roof_height_mm=1640,
+                front_fascia_style="cyber_blade_coupe",
+                wheel_spoke_style="twin_blade_sport",
+                paint_finish_preset="stealth_slate_metallic",
+                aero_package="fastback_ducktail",
             ),
         }
         proportions = style_defaults[body_style]
@@ -758,6 +779,7 @@ def build_simulation_config_from_design(
         dc_charge_power_kw=specs.dc_fast_charge_kw,
         ambient_temp_c=env.ambient_temp_c,
         initial_soc_pct=initial_soc_pct,
+        visual_architecture=proportions.to_visual_architecture(),
     )
     part_specs = map_design_to_legacy_part_specs(complete_parts)
     cfg = SimulationConfig(
@@ -803,7 +825,7 @@ def _run_benchmark_suite_raw(
     prev_speed = 0.0
     accel_s = 16.0
     for step_idx in range(1, 321):
-        sim_accel.step(1)
+        sim_accel.step(1, serialize=False)
         cur_speed = sim_accel.speed_mps
         if cur_speed >= target_mps:
             frac = (target_mps - prev_speed) / max(cur_speed - prev_speed, 1e-6)
@@ -839,7 +861,7 @@ def _run_benchmark_suite_raw(
         err = target_mps - sim_urban.speed_mps
         thr = min(max(0.06 + 0.14 * err, 0.0), 0.35) if err > 0.05 else 0.0
         sim_urban.set_manual_inputs(throttle=thr, brake=0.0, grade_pct=0.0)
-        sim_urban.step(1)
+        sim_urban.step(1, serialize=False)
     urban_wh_km = (sim_urban.energy_consumed_wh - sim_urban.energy_regen_wh) / max(
         sim_urban.distance_m / 1000.0, 0.05
     )
@@ -860,7 +882,7 @@ def _run_benchmark_suite_raw(
         err = cruise_mps - sim_hwy.speed_mps
         thr = min(max(0.14 + 0.30 * err, 0.0), 1.0)
         sim_hwy.set_manual_inputs(throttle=thr, brake=0.0, grade_pct=0.0)
-        sim_hwy.step(1)
+        sim_hwy.step(1, serialize=False)
     hwy_wh_km = (sim_hwy.energy_consumed_wh - sim_hwy.energy_regen_wh) / max(
         sim_hwy.distance_m / 1000.0, 0.05
     )

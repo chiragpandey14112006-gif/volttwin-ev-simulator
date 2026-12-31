@@ -17,6 +17,7 @@ from app.design.prototypes import (
     EVPrototype,
     PROTOTYPE_MAP,
     PROTOTYPES_V2,
+    VehicleVisualArchitecture,
     get_prototype,
     list_prototypes_payload,
 )

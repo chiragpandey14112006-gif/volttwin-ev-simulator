@@ -1,8 +1,16 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.design.parts_catalog import DESIGN_PART_MAP, DesignPartId
+from app.physics.profiles import (
+    AeroPackage,
+    BodyArchetype,
+    FrontFasciaStyle,
+    PaintFinishPreset,
+    VehicleVisualArchitecture,
+    WheelSpokeStyle,
+)
 
 BodyStyle = Literal["micro_suv", "compact_suv", "midsize_suv"]
 PrototypeId = Literal[
@@ -15,16 +23,36 @@ PrototypeId = Literal[
 
 
 class BodyProportions(BaseModel):
-    """Vehicle outer dimensions and 3D viewport proportion parameters."""
+    """Vehicle outer dimensions and 3D viewport proportion/architecture parameters."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     body_style: BodyStyle
+    body_archetype: BodyArchetype = "compact_suv"
     length_mm: int = Field(gt=2500, lt=6000)
     width_mm: int = Field(gt=1400, lt=2400)
     height_mm: int = Field(gt=1300, lt=2200)
     wheelbase_mm: int = Field(gt=2000, lt=3600)
+    track_width_mm: int = Field(default=1540, gt=1200, lt=2000)
     ground_clearance_mm: int = Field(ge=130, le=260)
+    roof_height_mm: int = Field(default=1616, gt=1250, lt=2200)
+    front_fascia_style: FrontFasciaStyle = "split_drl_suv"
+    wheel_spoke_style: WheelSpokeStyle = "aero_turbine_5"
+    paint_finish_preset: PaintFinishPreset = "cobalt_steel_metallic"
+    aero_package: AeroPackage = "active_suv_cladding"
+
+    def to_visual_architecture(self) -> VehicleVisualArchitecture:
+        return VehicleVisualArchitecture(
+            body_archetype=self.body_archetype,
+            wheelbase_mm=self.wheelbase_mm,
+            track_width_mm=self.track_width_mm,
+            ground_clearance_mm=self.ground_clearance_mm,
+            roof_height_mm=self.roof_height_mm,
+            front_fascia_style=self.front_fascia_style,
+            wheel_spoke_style=self.wheel_spoke_style,
+            paint_finish_preset=self.paint_finish_preset,
+            aero_package=self.aero_package,
+        )
 
 
 BODY_STYLE_OFFSETS: dict[BodyStyle, dict[str, float]] = {
@@ -76,6 +104,11 @@ class EVPrototype(BaseModel):
     frontal_area_m2: float
     selected_parts: dict[DesignPartId, str]
 
+    @computed_field
+    @property
+    def visual_architecture(self) -> VehicleVisualArchitecture:
+        return self.proportions.to_visual_architecture()
+
 
 PROTOTYPES_V2: tuple[EVPrototype, ...] = (
     EVPrototype(
@@ -87,11 +120,18 @@ PROTOTYPES_V2: tuple[EVPrototype, ...] = (
         platform="Tata Gen-2 EV Architecture",
         proportions=BodyProportions(
             body_style="compact_suv",
+            body_archetype="compact_suv",
             length_mm=3994,
             width_mm=1811,
             height_mm=1616,
             wheelbase_mm=2498,
+            track_width_mm=1540,
             ground_clearance_mm=190,
+            roof_height_mm=1616,
+            front_fascia_style="split_drl_suv",
+            wheel_spoke_style="aero_turbine_5",
+            paint_finish_preset="cobalt_steel_metallic",
+            aero_package="active_suv_cladding",
         ),
         pack_capacity_kwh=45.0,
         nominal_voltage_v=355.0,
@@ -139,11 +179,18 @@ PROTOTYPES_V2: tuple[EVPrototype, ...] = (
         platform="Tata Acti.ev Pure-EV Skateboard",
         proportions=BodyProportions(
             body_style="micro_suv",
+            body_archetype="micro_ev",
             length_mm=3857,
             width_mm=1742,
             height_mm=1633,
             wheelbase_mm=2445,
+            track_width_mm=1470,
             ground_clearance_mm=195,
+            roof_height_mm=1633,
+            front_fascia_style="pixel_bar_city",
+            wheel_spoke_style="compact_steel_cap",
+            paint_finish_preset="arctic_titanium_pearl",
+            aero_package="city_flush_aero",
         ),
         pack_capacity_kwh=40.0,
         nominal_voltage_v=350.0,
@@ -191,11 +238,18 @@ PROTOTYPES_V2: tuple[EVPrototype, ...] = (
         platform="Suzuki HEARTECT-e Born-EV",
         proportions=BodyProportions(
             body_style="midsize_suv",
+            body_archetype="hatchback",
             length_mm=4275,
             width_mm=1800,
             height_mm=1640,
             wheelbase_mm=2700,
+            track_width_mm=1555,
             ground_clearance_mm=185,
+            roof_height_mm=1640,
+            front_fascia_style="urban_c_bracket",
+            wheel_spoke_style="urban_spiral_4",
+            paint_finish_preset="satin_graphite_matte",
+            aero_package="urban_hatch_spoiler",
         ),
         pack_capacity_kwh=48.8,
         nominal_voltage_v=365.0,
@@ -243,11 +297,18 @@ PROTOTYPES_V2: tuple[EVPrototype, ...] = (
         platform="Suzuki HEARTECT-e Born-EV",
         proportions=BodyProportions(
             body_style="midsize_suv",
+            body_archetype="coupe_suv",
             length_mm=4275,
             width_mm=1800,
             height_mm=1640,
             wheelbase_mm=2700,
+            track_width_mm=1575,
             ground_clearance_mm=185,
+            roof_height_mm=1640,
+            front_fascia_style="cyber_blade_coupe",
+            wheel_spoke_style="twin_blade_sport",
+            paint_finish_preset="stealth_slate_metallic",
+            aero_package="fastback_ducktail",
         ),
         pack_capacity_kwh=61.1,
         nominal_voltage_v=400.0,
@@ -295,11 +356,18 @@ PROTOTYPES_V2: tuple[EVPrototype, ...] = (
         platform="VoltTwin Modular Indian EV",
         proportions=BodyProportions(
             body_style="compact_suv",
+            body_archetype="fastback_sedan",
             length_mm=4050,
             width_mm=1800,
             height_mm=1620,
             wheelbase_mm=2550,
+            track_width_mm=1545,
             ground_clearance_mm=190,
+            roof_height_mm=1620,
+            front_fascia_style="aero_splitter_sedan",
+            wheel_spoke_style="flush_aero_disc",
+            paint_finish_preset="obsidian_clearcoat",
+            aero_package="active_diffuser_splitter",
         ),
         pack_capacity_kwh=40.0,
         nominal_voltage_v=350.0,

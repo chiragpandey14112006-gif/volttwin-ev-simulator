@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { PaintFinishPreset } from '../../types/telemetry'
 
 export function makePartMat(
   color: number,
@@ -24,6 +25,66 @@ export function makePartMat(
   })
 }
 
+interface PaintPresetSpec {
+  color: number
+  metalness: number
+  roughness: number
+  clearcoat: number
+  clearcoatRoughness: number
+  envMapIntensity: number
+}
+
+const PAINT_PRESET_SPECS: Record<PaintFinishPreset, PaintPresetSpec> = {
+  cobalt_steel_metallic: {
+    color: 0x1b3352,
+    metalness: 0.78,
+    roughness: 0.2,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.07,
+    envMapIntensity: 1.6,
+  },
+  stealth_slate_metallic: {
+    color: 0x202938,
+    metalness: 0.8,
+    roughness: 0.22,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 1.55,
+  },
+  satin_graphite_matte: {
+    color: 0x2f3640,
+    metalness: 0.52,
+    roughness: 0.44,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.34,
+    envMapIntensity: 1.2,
+  },
+  obsidian_clearcoat: {
+    color: 0x10141c,
+    metalness: 0.72,
+    roughness: 0.14,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.7,
+  },
+  arctic_titanium_pearl: {
+    color: 0x4c5a6e,
+    metalness: 0.74,
+    roughness: 0.18,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 1.65,
+  },
+  desert_bronze_metallic: {
+    color: 0x4a3b2c,
+    metalness: 0.76,
+    roughness: 0.24,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.55,
+  },
+}
+
 export interface ShellMaterialPalette {
   paintMat: THREE.MeshPhysicalMaterial
   glassMat: THREE.MeshPhysicalMaterial
@@ -35,16 +96,19 @@ export interface ShellMaterialPalette {
   allMaterials: THREE.MeshStandardMaterial[]
 }
 
-export function createShellMaterialPalette(paintHex = 0x1e2836): ShellMaterialPalette {
+export function createShellMaterialPalette(
+  paintPreset: PaintFinishPreset = 'cobalt_steel_metallic',
+): ShellMaterialPalette {
+  const paintSpec = PAINT_PRESET_SPECS[paintPreset] ?? PAINT_PRESET_SPECS.cobalt_steel_metallic
   const paintMat = new THREE.MeshPhysicalMaterial({
-    color: paintHex,
-    metalness: 0.74,
-    roughness: 0.22,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.07,
+    color: paintSpec.color,
+    metalness: paintSpec.metalness,
+    roughness: paintSpec.roughness,
+    clearcoat: paintSpec.clearcoat,
+    clearcoatRoughness: paintSpec.clearcoatRoughness,
     ior: 1.5,
     reflectivity: 0.92,
-    envMapIntensity: 1.55,
+    envMapIntensity: paintSpec.envMapIntensity,
     transparent: true,
     opacity: 0.24,
     depthWrite: false,
@@ -63,7 +127,7 @@ export function createShellMaterialPalette(paintHex = 0x1e2836): ShellMaterialPa
     specularIntensity: 1.0,
     envMapIntensity: 1.9,
     transparent: true,
-    opacity: 0.30,
+    opacity: 0.3,
     depthWrite: false,
     side: THREE.DoubleSide,
     userData: { shellLayer: 'upper', opacityScale: 1.32 },

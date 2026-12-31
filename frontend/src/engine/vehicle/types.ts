@@ -1,14 +1,21 @@
 import type * as THREE from 'three'
 import type {
+  AeroPackage,
   BodyStyle,
   DesignCategoryId,
   DesignPartId,
+  FrontFasciaStyle,
+  PaintFinishPreset,
   VehicleProportions,
+  VehicleVisualArchitecture,
+  WheelSpokeStyle,
 } from '../../types/telemetry'
 
 export const WHEEL_RADIUS_M = 0.345
 export const NUM_BATTERY_MODULES = 16
 export const BASE_AXLE_HALF_X = 1.29
+export const BASE_TRACK_HALF_Z = 0.79
+export const BASE_TRACK_WIDTH_MM = 1580
 export const BASE_SHELL_LENGTH_M = 4.08
 export const BASE_SHELL_WIDTH_M = 1.811
 export const BASE_SHELL_HEIGHT_M = 1.616
@@ -27,6 +34,7 @@ export interface ArchetypeMeta {
   label: string
   shortLabel: string
   proportions: VehicleProportions
+  architecture: VehicleVisualArchitecture
 }
 
 export const ARCHETYPE_OPTIONS: readonly ArchetypeMeta[] = [
@@ -36,11 +44,29 @@ export const ARCHETYPE_OPTIONS: readonly ArchetypeMeta[] = [
     shortLabel: 'SUV',
     proportions: {
       body_style: 'compact_suv',
+      body_archetype: 'compact_suv',
       length_mm: 4080,
       width_mm: 1811,
       height_mm: 1616,
       wheelbase_mm: 2580,
+      track_width_mm: 1540,
       ground_clearance_mm: 190,
+      roof_height_mm: 1616,
+      front_fascia_style: 'split_drl_suv',
+      wheel_spoke_style: 'aero_turbine_5',
+      paint_finish_preset: 'cobalt_steel_metallic',
+      aero_package: 'active_suv_cladding',
+    },
+    architecture: {
+      body_archetype: 'compact_suv',
+      wheelbase_mm: 2580,
+      track_width_mm: 1540,
+      ground_clearance_mm: 190,
+      roof_height_mm: 1616,
+      front_fascia_style: 'split_drl_suv',
+      wheel_spoke_style: 'aero_turbine_5',
+      paint_finish_preset: 'cobalt_steel_metallic',
+      aero_package: 'active_suv_cladding',
     },
   },
   {
@@ -49,11 +75,29 @@ export const ARCHETYPE_OPTIONS: readonly ArchetypeMeta[] = [
     shortLabel: 'Coupé',
     proportions: {
       body_style: 'midsize_suv',
+      body_archetype: 'coupe_suv',
       length_mm: 4420,
       width_mm: 1860,
       height_mm: 1565,
       wheelbase_mm: 2720,
+      track_width_mm: 1575,
       ground_clearance_mm: 180,
+      roof_height_mm: 1565,
+      front_fascia_style: 'cyber_blade_coupe',
+      wheel_spoke_style: 'twin_blade_sport',
+      paint_finish_preset: 'stealth_slate_metallic',
+      aero_package: 'fastback_ducktail',
+    },
+    architecture: {
+      body_archetype: 'coupe_suv',
+      wheelbase_mm: 2720,
+      track_width_mm: 1575,
+      ground_clearance_mm: 180,
+      roof_height_mm: 1565,
+      front_fascia_style: 'cyber_blade_coupe',
+      wheel_spoke_style: 'twin_blade_sport',
+      paint_finish_preset: 'stealth_slate_metallic',
+      aero_package: 'fastback_ducktail',
     },
   },
   {
@@ -62,11 +106,29 @@ export const ARCHETYPE_OPTIONS: readonly ArchetypeMeta[] = [
     shortLabel: 'Hatch',
     proportions: {
       body_style: 'compact_suv',
+      body_archetype: 'hatchback',
       length_mm: 3820,
       width_mm: 1755,
       height_mm: 1515,
       wheelbase_mm: 2460,
+      track_width_mm: 1510,
       ground_clearance_mm: 155,
+      roof_height_mm: 1515,
+      front_fascia_style: 'urban_c_bracket',
+      wheel_spoke_style: 'urban_spiral_4',
+      paint_finish_preset: 'satin_graphite_matte',
+      aero_package: 'urban_hatch_spoiler',
+    },
+    architecture: {
+      body_archetype: 'hatchback',
+      wheelbase_mm: 2460,
+      track_width_mm: 1510,
+      ground_clearance_mm: 155,
+      roof_height_mm: 1515,
+      front_fascia_style: 'urban_c_bracket',
+      wheel_spoke_style: 'urban_spiral_4',
+      paint_finish_preset: 'satin_graphite_matte',
+      aero_package: 'urban_hatch_spoiler',
     },
   },
   {
@@ -75,11 +137,29 @@ export const ARCHETYPE_OPTIONS: readonly ArchetypeMeta[] = [
     shortLabel: 'Sedan',
     proportions: {
       body_style: 'midsize_suv',
+      body_archetype: 'fastback_sedan',
       length_mm: 4680,
       width_mm: 1855,
       height_mm: 1415,
       wheelbase_mm: 2820,
+      track_width_mm: 1560,
       ground_clearance_mm: 138,
+      roof_height_mm: 1415,
+      front_fascia_style: 'aero_splitter_sedan',
+      wheel_spoke_style: 'flush_aero_disc',
+      paint_finish_preset: 'obsidian_clearcoat',
+      aero_package: 'active_diffuser_splitter',
+    },
+    architecture: {
+      body_archetype: 'fastback_sedan',
+      wheelbase_mm: 2820,
+      track_width_mm: 1560,
+      ground_clearance_mm: 138,
+      roof_height_mm: 1415,
+      front_fascia_style: 'aero_splitter_sedan',
+      wheel_spoke_style: 'flush_aero_disc',
+      paint_finish_preset: 'obsidian_clearcoat',
+      aero_package: 'active_diffuser_splitter',
     },
   },
   {
@@ -88,11 +168,29 @@ export const ARCHETYPE_OPTIONS: readonly ArchetypeMeta[] = [
     shortLabel: 'Micro',
     proportions: {
       body_style: 'micro_suv',
+      body_archetype: 'micro_ev',
       length_mm: 3320,
       width_mm: 1610,
       height_mm: 1625,
       wheelbase_mm: 2220,
+      track_width_mm: 1410,
       ground_clearance_mm: 175,
+      roof_height_mm: 1625,
+      front_fascia_style: 'pixel_bar_city',
+      wheel_spoke_style: 'compact_steel_cap',
+      paint_finish_preset: 'arctic_titanium_pearl',
+      aero_package: 'city_flush_aero',
+    },
+    architecture: {
+      body_archetype: 'micro_ev',
+      wheelbase_mm: 2220,
+      track_width_mm: 1410,
+      ground_clearance_mm: 175,
+      roof_height_mm: 1625,
+      front_fascia_style: 'pixel_bar_city',
+      wheel_spoke_style: 'compact_steel_cap',
+      paint_finish_preset: 'arctic_titanium_pearl',
+      aero_package: 'city_flush_aero',
     },
   },
   {
@@ -101,11 +199,29 @@ export const ARCHETYPE_OPTIONS: readonly ArchetypeMeta[] = [
     shortLabel: 'Pickup',
     proportions: {
       body_style: 'midsize_suv',
+      body_archetype: 'pickup_utility',
       length_mm: 4960,
       width_mm: 1905,
       height_mm: 1790,
       wheelbase_mm: 3040,
+      track_width_mm: 1640,
       ground_clearance_mm: 225,
+      roof_height_mm: 1790,
+      front_fascia_style: 'skid_grille_utility',
+      wheel_spoke_style: 'rugged_6spoke',
+      paint_finish_preset: 'desert_bronze_metallic',
+      aero_package: 'heavy_skid_utility',
+    },
+    architecture: {
+      body_archetype: 'pickup_utility',
+      wheelbase_mm: 3040,
+      track_width_mm: 1640,
+      ground_clearance_mm: 225,
+      roof_height_mm: 1790,
+      front_fascia_style: 'skid_grille_utility',
+      wheel_spoke_style: 'rugged_6spoke',
+      paint_finish_preset: 'desert_bronze_metallic',
+      aero_package: 'heavy_skid_utility',
     },
   },
 ]
@@ -119,10 +235,41 @@ export const ARCHETYPE_DEFAULT_PROPORTIONS: Record<VehicleArchetypeId, VehiclePr
   pickup_utility: ARCHETYPE_OPTIONS[5].proportions,
 }
 
+export const ARCHETYPE_DEFAULT_ARCHITECTURES: Record<
+  VehicleArchetypeId,
+  VehicleVisualArchitecture
+> = {
+  compact_suv: ARCHETYPE_OPTIONS[0].architecture,
+  coupe_suv: ARCHETYPE_OPTIONS[1].architecture,
+  hatchback: ARCHETYPE_OPTIONS[2].architecture,
+  fastback_sedan: ARCHETYPE_OPTIONS[3].architecture,
+  micro_ev: ARCHETYPE_OPTIONS[4].architecture,
+  pickup_utility: ARCHETYPE_OPTIONS[5].architecture,
+}
+
 export function resolveArchetypeForBodyStyle(style: BodyStyle): VehicleArchetypeId {
   if (style === 'micro_suv') return 'micro_ev'
   if (style === 'midsize_suv') return 'coupe_suv'
   return 'compact_suv'
+}
+
+export function resolveVisualArchitectureFromProportions(
+  proportions: VehicleProportions,
+): VehicleVisualArchitecture {
+  const archetype =
+    proportions.body_archetype ?? resolveArchetypeForBodyStyle(proportions.body_style)
+  const defaults = ARCHETYPE_DEFAULT_ARCHITECTURES[archetype]
+  return {
+    body_archetype: archetype,
+    wheelbase_mm: proportions.wheelbase_mm,
+    track_width_mm: proportions.track_width_mm ?? defaults.track_width_mm,
+    ground_clearance_mm: proportions.ground_clearance_mm,
+    roof_height_mm: proportions.roof_height_mm ?? proportions.height_mm,
+    front_fascia_style: proportions.front_fascia_style ?? defaults.front_fascia_style,
+    wheel_spoke_style: proportions.wheel_spoke_style ?? defaults.wheel_spoke_style,
+    paint_finish_preset: proportions.paint_finish_preset ?? defaults.paint_finish_preset,
+    aero_package: proportions.aero_package ?? defaults.aero_package,
+  }
 }
 
 export type ProportionAnchorMode =
@@ -185,6 +332,9 @@ export interface SpecVisualHooks {
 
 export interface ShellBuildResult {
   archetype: VehicleArchetypeId
+  frontFasciaStyle: FrontFasciaStyle
+  paintFinishPreset: PaintFinishPreset
+  aeroPackage: AeroPackage
   refProportions: VehicleProportions
   groups: THREE.Group[]
   materials: THREE.MeshStandardMaterial[]
@@ -195,6 +345,10 @@ export interface ShellBuildResult {
 export interface VehicleRig {
   root: THREE.Group
   archetype: VehicleArchetypeId
+  frontFasciaStyle: FrontFasciaStyle
+  wheelSpokeStyle: WheelSpokeStyle
+  paintFinishPreset: PaintFinishPreset
+  aeroPackage: AeroPackage
   shellRefProportions: VehicleProportions
   moduleMeshes: THREE.Mesh[]
   moduleMaterials: THREE.ShaderMaterial[]
@@ -225,4 +379,5 @@ export interface ProportionTransform {
   rawWidthMm: number
   rawHeightMm: number
   rawClearanceMm: number
+  rawTrackWidthMm: number
 }

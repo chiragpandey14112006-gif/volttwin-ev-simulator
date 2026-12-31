@@ -76,8 +76,8 @@ function updateProjectedCalloutDom(
   const bh = badgeEl && badgeEl.offsetHeight > 24 ? badgeEl.offsetHeight : 74
 
   const marginX = 14
-  const topSafe = 74
-  const bottomSafe = 24
+  const topSafe = 96
+  const bottomSafe = 76
   const goLeft = ax > w - (bw + 66)
   const dirX = goLeft ? -1 : 1
   const rawLeft = goLeft ? ax - 46 - bw : ax + 46
@@ -139,7 +139,7 @@ function updateProjectedCalloutDom(
 
 function formatCalloutTransform(x: number, y: number, w: number, h: number): string {
   const clampedX = Math.min(Math.max(x, 120), Math.max(120, w - 180))
-  const clampedY = Math.min(Math.max(y - 32, 86), Math.max(86, h - 72))
+  const clampedY = Math.min(Math.max(y - 32, 100), Math.max(100, h - 84))
   return `translate3d(${clampedX.toFixed(0)}px, ${clampedY.toFixed(0)}px, 0) translate(-50%, -100%)`
 }
 
@@ -864,25 +864,27 @@ export function CenterViewport({
         seqCalloutElRef={seqCalloutElRef}
       />
 
-      {showcaseActive ? (
-        <div className="absolute top-3 left-3 z-20 flex items-center gap-2 border border-[var(--cae-accent-amber)] bg-[var(--cae-bg-surface)] px-2.5 py-1">
-          <span className="h-1.5 w-1.5 bg-[var(--cae-accent-amber)] shrink-0" />
-          <span className="cae-status text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--cae-accent-amber)]">
-            VoltTwin // SHOWCASE REEL
-          </span>
-          {onExitShowcase && (
-            <button
-              type="button"
-              data-showcase-reel-toggle="true"
-              onClick={onExitShowcase}
-              className="ml-1 border border-[var(--cae-border-strong)] bg-[var(--cae-bg-chassis)] px-2 py-0.5 cae-status text-[9.5px] uppercase tracking-wider text-[var(--cae-text-primary)] hover:border-[var(--cae-accent-cyan)] hover:text-[var(--cae-accent-cyan)]"
-            >
-              Exit Reel · ESC
-            </button>
-          )}
-        </div>
-      ) : (
-      <div className="absolute top-3 left-3 z-10 max-w-[calc(100%-156px)] flex flex-col gap-1.5 items-start">
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 flex flex-col gap-1.5 items-start">
+          {showcaseActive ? (
+            <div className="pointer-events-auto flex items-center gap-2 border border-[var(--cae-accent-amber)] bg-[var(--cae-bg-surface)] px-2.5 py-1">
+              <span className="h-1.5 w-1.5 bg-[var(--cae-accent-amber)] shrink-0" />
+              <span className="cae-status text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--cae-accent-amber)]">
+                VoltTwin // SHOWCASE REEL
+              </span>
+              {onExitShowcase && (
+                <button
+                  type="button"
+                  data-showcase-reel-toggle="true"
+                  onClick={onExitShowcase}
+                  className="ml-1 border border-[var(--cae-border-strong)] bg-[var(--cae-bg-chassis)] px-2 py-0.5 cae-status text-[9.5px] uppercase tracking-wider text-[var(--cae-text-primary)] hover:border-[var(--cae-accent-cyan)] hover:text-[var(--cae-accent-cyan)]"
+                >
+                  Exit Reel · ESC
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="pointer-events-auto max-w-full flex flex-col gap-1.5 items-start">
         <div className="max-w-full border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-1.5 py-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <div className="flex items-center gap-0.5 shrink-0">
             {CAMERA_VIEWS.map((view) => (
@@ -1263,35 +1265,37 @@ export function CenterViewport({
             )}
           </div>
         )}
-      </div>
-      )}
-
-      <div className="pointer-events-none absolute top-3 right-3 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-1 flex items-baseline gap-2.5">
-        <div className="flex items-baseline gap-1">
-          <span className="text-lg font-semibold cae-telemetry text-[var(--cae-text-primary)]">
-            {(frame?.speed_kmh ?? 0).toFixed(1)}
-          </span>
-          <span className="text-[10px] cae-status uppercase text-[var(--cae-text-secondary)]">
-            KM/H
-          </span>
-        </div>
-        <span className="text-[var(--cae-border-strong)]">|</span>
-        <div className="flex items-baseline gap-1">
-          <span className="text-xs cae-telemetry text-[var(--cae-text-primary)]">
-            {(frame?.grade_pct ?? 0) >= 0 ? '+' : ''}
-            {(frame?.grade_pct ?? 0).toFixed(1)}%
-          </span>
-        </div>
-        {showcaseActive && frame && (
-          <>
-            <span className="text-[var(--cae-border-strong)]">|</span>
-            <div className="flex items-baseline gap-1">
-              <span className="text-xs font-semibold cae-telemetry text-[var(--cae-accent-amber)]">
-                {Math.max(...frame.modules.map((m) => m.temp_c)).toFixed(1)}°C
-              </span>
             </div>
-          </>
-        )}
+          )}
+        </div>
+
+        <div className="pointer-events-none shrink-0 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-1 flex items-baseline gap-2.5">
+          <div className="flex items-baseline gap-1">
+            <span className="text-lg font-semibold cae-telemetry text-[var(--cae-text-primary)]">
+              {(frame?.speed_kmh ?? 0).toFixed(1)}
+            </span>
+            <span className="text-[10px] cae-status uppercase text-[var(--cae-text-secondary)]">
+              KM/H
+            </span>
+          </div>
+          <span className="text-[var(--cae-border-strong)]">|</span>
+          <div className="flex items-baseline gap-1">
+            <span className="text-xs cae-telemetry text-[var(--cae-text-primary)]">
+              {(frame?.grade_pct ?? 0) >= 0 ? '+' : ''}
+              {(frame?.grade_pct ?? 0).toFixed(1)}%
+            </span>
+          </div>
+          {showcaseActive && frame && (
+            <>
+              <span className="text-[var(--cae-border-strong)]">|</span>
+              <div className="flex items-baseline gap-1">
+                <span className="text-xs font-semibold cae-telemetry text-[var(--cae-accent-amber)]">
+                  {Math.max(...frame.modules.map((m) => m.temp_c)).toFixed(1)}°C
+                </span>
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
       {!showcaseActive && seqState?.active && seqState.stage !== null && (
@@ -1621,103 +1625,115 @@ export function CenterViewport({
         </div>
       )}
 
-      {!showcaseActive && selectedModule !== undefined && mode !== 'manual' && benchPartId === null && (
-        <div
-          className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 w-56 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] p-3 flex flex-col gap-2`}
-        >
-          <div className="flex items-center justify-between border-b border-[var(--cae-border-hairline)] pb-1.5">
-            <div className="flex flex-col">
-              <span className="text-xs cae-status font-semibold text-[var(--cae-text-primary)]">
-                MODULE M{String(selectedModule.id).padStart(2, '0')}
-              </span>
-              <span className="text-[10px] cae-dimension text-[var(--cae-text-secondary)]">
-                GRID R{Math.floor(selectedModule.id / 8)} / C{selectedModule.id % 8}
-              </span>
+      {((!showcaseActive && selectedModule !== undefined && mode !== 'manual' && benchPartId === null) ||
+        (!showcaseActive && mode === 'manual' && benchPartId === null) ||
+        (!showcaseActive && benchPartId === null && Boolean(designOverlay)) ||
+        kioskCaption !== undefined) && (
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex flex-col gap-2">
+          {((!showcaseActive && selectedModule !== undefined && mode !== 'manual' && benchPartId === null) ||
+            (!showcaseActive && mode === 'manual' && benchPartId === null)) && (
+            <div className="flex flex-col gap-2 items-start max-w-full">
+              {!showcaseActive && selectedModule !== undefined && mode !== 'manual' && benchPartId === null && (
+                <div className="pointer-events-auto w-56 max-w-full border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] p-3 flex flex-col gap-2">
+                  <div className="flex items-center justify-between border-b border-[var(--cae-border-hairline)] pb-1.5">
+                    <div className="flex flex-col">
+                      <span className="text-xs cae-status font-semibold text-[var(--cae-text-primary)]">
+                        MODULE M{String(selectedModule.id).padStart(2, '0')}
+                      </span>
+                      <span className="text-[10px] cae-dimension text-[var(--cae-text-secondary)]">
+                        GRID R{Math.floor(selectedModule.id / 8)} / C{selectedModule.id % 8}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectModule(null)}
+                      className="cae-detent p-1 text-[var(--cae-text-secondary)]"
+                      title="Close module inspector"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 text-[11px] cae-telemetry">
+                    <div className="bg-[var(--cae-bg-elevated)] border border-[var(--cae-border-hairline)] p-1.5">
+                      <div className="text-[9px] text-[var(--cae-text-secondary)]">TEMP</div>
+                      <div className="font-semibold" style={{ color: modTempColor }}>
+                        {selectedModule.temp_c.toFixed(1)}°C
+                      </div>
+                    </div>
+                    <div className="bg-[var(--cae-bg-elevated)] border border-[var(--cae-border-hairline)] p-1.5">
+                      <div className="text-[9px] text-[var(--cae-text-secondary)]">VOLT</div>
+                      <div className="text-[var(--cae-text-primary)] font-semibold">
+                        {selectedModule.voltage_v.toFixed(2)}V
+                      </div>
+                    </div>
+                    <div className="bg-[var(--cae-bg-elevated)] border border-[var(--cae-border-hairline)] p-1.5">
+                      <div className="text-[9px] text-[var(--cae-text-secondary)]">ESR</div>
+                      <div className="text-[var(--cae-text-primary)] font-semibold">
+                        {selectedModule.resistance_mohm.toFixed(1)}mΩ
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!showcaseActive && mode === 'manual' && benchPartId === null && (
+                <div className="pointer-events-auto border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-2 flex flex-col gap-1.5 max-w-full">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <div className="flex flex-col text-[10px] cae-status text-[var(--cae-text-secondary)] pr-2 border-r border-[var(--cae-border-hairline)]">
+                      <span className="text-[var(--cae-text-primary)] uppercase tracking-wider">
+                        LIVE DRIVE
+                      </span>
+                      <span>W / S KEYS</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-active={throttleActive ? 'true' : 'false'}
+                      data-tone="cyan"
+                      onPointerDown={() => pushPedals(true, pedalsRef.current.brake)}
+                      onPointerUp={() => pushPedals(false, pedalsRef.current.brake)}
+                      onPointerLeave={() => pushPedals(false, pedalsRef.current.brake)}
+                      onPointerCancel={() => pushPedals(false, pedalsRef.current.brake)}
+                      className="cae-detent px-2.5 py-1.5 cae-telemetry text-[10px] uppercase tracking-wider select-none"
+                    >
+                      [W] THROTTLE {throttleActive ? '100%' : '0%'}
+                    </button>
+
+                    <button
+                      type="button"
+                      data-active={brakeActive ? 'true' : 'false'}
+                      data-tone="amber"
+                      onPointerDown={() => pushPedals(pedalsRef.current.throttle, true)}
+                      onPointerUp={() => pushPedals(pedalsRef.current.throttle, false)}
+                      onPointerLeave={() => pushPedals(pedalsRef.current.throttle, false)}
+                      onPointerCancel={() => pushPedals(pedalsRef.current.throttle, false)}
+                      className="cae-detent px-2.5 py-1.5 cae-telemetry text-[10px] uppercase tracking-wider select-none"
+                    >
+                      [S] BRAKE {brakeActive ? '100%' : '0%'}
+                    </button>
+                  </div>
+                  <ToggleHint
+                    active
+                    labelPrefix="Live Drive"
+                    hint="Drive manually with W/S pedals; coasting triggers active regen braking."
+                  />
+                </div>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => onSelectModule(null)}
-              className="cae-detent p-1 text-[var(--cae-text-secondary)]"
-              title="Close module inspector"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </div>
+          )}
 
-          <div className="grid grid-cols-3 gap-1.5 text-[11px] cae-telemetry">
-            <div className="bg-[var(--cae-bg-elevated)] border border-[var(--cae-border-hairline)] p-1.5">
-              <div className="text-[9px] text-[var(--cae-text-secondary)]">TEMP</div>
-              <div className="font-semibold" style={{ color: modTempColor }}>
-                {selectedModule.temp_c.toFixed(1)}°C
-              </div>
+          {((!showcaseActive && benchPartId === null && Boolean(designOverlay)) ||
+            kioskCaption !== undefined) && (
+            <div className="flex flex-col items-center gap-2 pr-[102px]">
+              {!showcaseActive && benchPartId === null && designOverlay}
+              {kioskCaption !== undefined && (
+                <div className="w-full flex justify-center">
+                  {kioskCaption}
+                </div>
+              )}
             </div>
-            <div className="bg-[var(--cae-bg-elevated)] border border-[var(--cae-border-hairline)] p-1.5">
-              <div className="text-[9px] text-[var(--cae-text-secondary)]">VOLT</div>
-              <div className="text-[var(--cae-text-primary)] font-semibold">
-                {selectedModule.voltage_v.toFixed(2)}V
-              </div>
-            </div>
-            <div className="bg-[var(--cae-bg-elevated)] border border-[var(--cae-border-hairline)] p-1.5">
-              <div className="text-[9px] text-[var(--cae-text-secondary)]">ESR</div>
-              <div className="text-[var(--cae-text-primary)] font-semibold">
-                {selectedModule.resistance_mohm.toFixed(1)}mΩ
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {!showcaseActive && mode === 'manual' && benchPartId === null && (
-        <div
-          className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-2 flex flex-col gap-1.5 max-w-[calc(100%-24px)]`}
-        >
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="flex flex-col text-[10px] cae-status text-[var(--cae-text-secondary)] pr-2 border-r border-[var(--cae-border-hairline)]">
-              <span className="text-[var(--cae-text-primary)] uppercase tracking-wider">
-                LIVE DRIVE
-              </span>
-              <span>W / S KEYS</span>
-            </div>
-
-            <button
-              type="button"
-              data-active={throttleActive ? 'true' : 'false'}
-              data-tone="cyan"
-              onPointerDown={() => pushPedals(true, pedalsRef.current.brake)}
-              onPointerUp={() => pushPedals(false, pedalsRef.current.brake)}
-              onPointerLeave={() => pushPedals(false, pedalsRef.current.brake)}
-              onPointerCancel={() => pushPedals(false, pedalsRef.current.brake)}
-              className="cae-detent px-2.5 py-1.5 cae-telemetry text-[10px] uppercase tracking-wider select-none"
-            >
-              [W] THROTTLE {throttleActive ? '100%' : '0%'}
-            </button>
-
-            <button
-              type="button"
-              data-active={brakeActive ? 'true' : 'false'}
-              data-tone="amber"
-              onPointerDown={() => pushPedals(pedalsRef.current.throttle, true)}
-              onPointerUp={() => pushPedals(pedalsRef.current.throttle, false)}
-              onPointerLeave={() => pushPedals(pedalsRef.current.throttle, false)}
-              onPointerCancel={() => pushPedals(pedalsRef.current.throttle, false)}
-              className="cae-detent px-2.5 py-1.5 cae-telemetry text-[10px] uppercase tracking-wider select-none"
-            >
-              [S] BRAKE {brakeActive ? '100%' : '0%'}
-            </button>
-          </div>
-          <ToggleHint
-            active
-            labelPrefix="Live Drive"
-            hint="Drive manually with W/S pedals; coasting triggers active regen braking."
-          />
-        </div>
-      )}
-
-      {!showcaseActive && benchPartId === null && designOverlay}
-
-      {kioskCaption !== undefined && (
-        <div className="pointer-events-none absolute bottom-3 left-3 right-[108px] z-20 flex justify-center">
-          {kioskCaption}
+          )}
         </div>
       )}
     </section>

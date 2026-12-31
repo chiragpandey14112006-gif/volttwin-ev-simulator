@@ -287,15 +287,15 @@ export function ChargingLeftControlPanel({
   const dcPortLimitKw = profilesResp?.vehicle_dc_port_kw ?? 60.0
 
   return (
-    <div className="p-3 space-y-2.5">
-      <section className="cae-panel p-2.5 space-y-2.5">
+    <div className="p-3.5 space-y-3">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader
           icon={PlugZap}
           title="CHARGING BAY"
           tone={isCharging ? 'emerald' : 'cyan'}
           right={
             <span
-              className="text-[9px] cae-telemetry uppercase text-[var(--cae-text-secondary)] truncate max-w-[90px]"
+              className="text-[9px] cae-telemetry uppercase text-[var(--cae-text-secondary)] truncate max-w-[125px]"
               title={vehicleLabel}
             >
               {vehicleLabel}
@@ -363,11 +363,11 @@ export function ChargingLeftControlPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 space-y-2">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader
           title="EVSE HARDWARE"
           right={
-            <span className="text-[9px] cae-telemetry text-[var(--cae-text-primary)]">
+            <span className="text-[9px] cae-telemetry text-[var(--cae-text-primary)] shrink-0">
               OBC {obcLimitKw.toFixed(1)} · DC {dcPortLimitKw.toFixed(0)}kW
             </span>
           }
@@ -419,11 +419,11 @@ export function ChargingLeftControlPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 space-y-2.5">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[9px] cae-status uppercase tracking-wider">
-            <span className="text-[var(--cae-text-secondary)]">TARGET STOP SOC</span>
-            <span className="cae-telemetry text-[var(--cae-text-primary)] font-semibold">
+          <div className="flex items-center justify-between gap-2 text-[9px] cae-status uppercase tracking-wider">
+            <span className="text-[var(--cae-text-secondary)] truncate">TARGET STOP SOC</span>
+            <span className="cae-telemetry text-[var(--cae-text-primary)] font-semibold shrink-0">
               {targetSocPct.toFixed(0)}%
             </span>
           </div>
@@ -582,8 +582,8 @@ export function ChargingRightTelemetryPanel({
         : 'var(--cae-accent-cyan)'
 
   return (
-    <div className="p-3 space-y-2.5">
-      <section className="cae-panel p-2.5 space-y-2">
+    <div className="p-3.5 space-y-3">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader
           icon={BatteryCharging}
           title="LIVE CHARGE INTAKE"
@@ -597,22 +597,22 @@ export function ChargingRightTelemetryPanel({
         />
 
         <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-subtle)] cae-telemetry">
-          <div className="p-2">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">GRID</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">GRID</div>
             <div className="text-sm font-semibold text-[var(--cae-accent-cyan)] mt-0.5">
               {gridKw.toFixed(1)}
               <span className="text-[9px] font-normal">kW</span>
             </div>
           </div>
-          <div className="p-2">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">PACK NET</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">PACK NET</div>
             <div className="text-sm font-semibold text-[#10b981] mt-0.5">
               {packKw.toFixed(1)}
               <span className="text-[9px] font-normal">kW</span>
             </div>
           </div>
-          <div className="p-2">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">SOC · BUS</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">SOC · BUS</div>
             <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {socPct.toFixed(1)}%
             </div>
@@ -652,10 +652,10 @@ export function ChargingRightTelemetryPanel({
         )}
       </section>
 
-      <section className="cae-panel p-2.5 space-y-1.5">
+      <section className="cae-panel p-3.5 space-y-2">
         <CaeSectionHeader
           title="CC-CV POWER TAPER"
-          right={<span className="text-[8px] cae-telemetry text-[#10b981]">PACK vs GRID</span>}
+          right={<span className="text-[8px] cae-telemetry text-[#10b981] shrink-0">PACK vs GRID</span>}
         />
         <CcCvCurveCanvas
           curve={curvePoints}
@@ -672,29 +672,29 @@ export function ChargingRightTelemetryPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 space-y-2">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader icon={Timer} title="ETA & SESSION ENERGY" />
         <div className="grid grid-cols-2 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] cae-telemetry">
-          <div className="p-2 border-b border-r border-[var(--cae-border-subtle)]">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">ETA TO 80%</div>
+          <div className="p-2 min-w-0 border-b border-r border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">ETA TO 80%</div>
             <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {formatDurationMin(eta80)}
             </div>
           </div>
-          <div className="p-2 border-b border-[var(--cae-border-subtle)]">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">ETA TO 100%</div>
+          <div className="p-2 min-w-0 border-b border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">ETA TO 100%</div>
             <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {formatDurationMin(eta100)}
             </div>
           </div>
-          <div className="p-2 border-r border-[var(--cae-border-subtle)]">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">DELIVERED</div>
+          <div className="p-2 min-w-0 border-r border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">DELIVERED</div>
             <div className="text-xs font-semibold text-[var(--cae-accent-cyan)] mt-0.5">
               {energyKwh.toFixed(2)} kWh
             </div>
           </div>
-          <div className="p-2">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">ELAPSED</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">ELAPSED</div>
             <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {formatChargeClock(elapsedChargeS)}
             </div>
@@ -702,7 +702,7 @@ export function ChargingRightTelemetryPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 space-y-2">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader
           icon={Flame}
           title="THERMAL HARDWARE"
@@ -711,7 +711,7 @@ export function ChargingRightTelemetryPanel({
             <button
               type="button"
               onClick={() => onNavigateTab('parts')}
-              className="text-[9px] cae-status text-[var(--cae-accent-cyan)] hover:underline"
+              className="text-[9px] cae-status text-[var(--cae-accent-cyan)] hover:underline shrink-0"
             >
               Parts Tree
             </button>
@@ -719,26 +719,26 @@ export function ChargingRightTelemetryPanel({
         />
 
         <div className="grid grid-cols-2 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] cae-telemetry">
-          <div className="p-2 border-b border-r border-[var(--cae-border-subtle)]">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">CCS2 PIN</div>
+          <div className="p-2 min-w-0 border-b border-r border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">CCS2 PIN</div>
             <div className="text-xs font-semibold mt-0.5" style={{ color: pinColor }}>
               {pinTempC.toFixed(1)} °C
             </div>
           </div>
-          <div className="p-2 border-b border-[var(--cae-border-subtle)]">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">PUMP DUTY</div>
+          <div className="p-2 min-w-0 border-b border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">PUMP DUTY</div>
             <div className="text-xs font-semibold text-[var(--cae-accent-cyan)] mt-0.5">
               {pumpDutyPct.toFixed(0)} %
             </div>
           </div>
-          <div className="p-2 border-r border-[var(--cae-border-subtle)]">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">MAX CELL</div>
+          <div className="p-2 min-w-0 border-r border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">MAX CELL</div>
             <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {maxModTempC.toFixed(1)} °C
             </div>
           </div>
-          <div className="p-2">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">OBC INLET</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">OBC INLET</div>
             <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {obcTempC.toFixed(1)} °C
             </div>
@@ -746,7 +746,7 @@ export function ChargingRightTelemetryPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-2.5 space-y-2">
+      <section className="cae-panel p-3.5 space-y-2.5">
         <CaeSectionHeader
           icon={IndianRupee}
           title="CHARGING BILL (INR)"
@@ -758,27 +758,27 @@ export function ChargingRightTelemetryPanel({
           }
         />
 
-        <div className="cae-well px-2.5 py-2 flex items-baseline justify-between">
-          <span className="text-[9px] cae-status uppercase text-[var(--cae-text-muted)]">
+        <div className="cae-well px-2.5 py-2 flex items-baseline justify-between gap-2">
+          <span className="text-[9px] cae-status uppercase text-[var(--cae-text-muted)] truncate">
             SESSION TOTAL
           </span>
-          <span className="text-base cae-telemetry font-semibold text-[var(--cae-text-primary)]">
+          <span className="text-base cae-telemetry font-semibold text-[var(--cae-text-primary)] shrink-0">
             ₹ {billInr.toFixed(2)}
           </span>
         </div>
 
         <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-subtle)] text-[9px] cae-telemetry">
-          <div className="p-1.5">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">BASE</div>
-            <div className="text-[var(--cae-text-primary)]">₹{baseTariff.toFixed(1)}</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">BASE</div>
+            <div className="text-[var(--cae-text-primary)] truncate">₹{baseTariff.toFixed(1)}</div>
           </div>
-          <div className="p-1.5">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">GST</div>
-            <div className="text-[var(--cae-text-primary)]">{gstPct.toFixed(0)}%</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">GST</div>
+            <div className="text-[var(--cae-text-primary)] truncate">{gstPct.toFixed(0)}%</div>
           </div>
-          <div className="p-1.5">
-            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">NET RATE</div>
-            <div className="text-[#10b981]">₹{effTariff.toFixed(2)}/u</div>
+          <div className="p-2 min-w-0">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">NET RATE</div>
+            <div className="text-[#10b981] truncate">₹{effTariff.toFixed(2)}/u</div>
           </div>
         </div>
       </section>

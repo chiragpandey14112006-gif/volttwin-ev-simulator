@@ -1070,22 +1070,43 @@ export class ViewportEngine {
   private applyShellOpacity(opacityOverride?: number): void {
     const factor = this.isolatedPartId !== null ? 0.14 : 1.0
     const effectiveXRay = opacityOverride ?? this.xRayOpacity
+    const solidStudioShell = effectiveXRay >= 0.92 && factor === 1.0
     for (const shellGroup of this.rig.shellGroups) {
       shellGroup.visible = this.shellVisible
     }
     for (const mat of this.rig.shellMaterials) {
-      const ratio = typeof mat.userData.opacityScale === 'number' ? mat.userData.opacityScale : 1.0
-      const val = Math.min(0.92, effectiveXRay * ratio) * factor
-      mat.opacity = val
-      mat.visible = this.shellVisible && val > 0.005
+      const isGlass = mat.userData.shellLayer === 'upper'
+      if (solidStudioShell && !isGlass) {
+        if (mat.transparent) {
+          mat.transparent = false
+          mat.depthWrite = true
+          mat.needsUpdate = true
+        }
+        mat.opacity = 1.0
+        mat.visible = this.shellVisible
+      } else {
+        if (!mat.transparent) {
+          mat.transparent = true
+          mat.depthWrite = false
+          mat.needsUpdate = true
+        }
+        const ratio = typeof mat.userData.opacityScale === 'number' ? mat.userData.opacityScale : 1.0
+        const val =
+          solidStudioShell && isGlass
+            ? 0.56
+            : Math.min(0.92, effectiveXRay * ratio) * factor
+        mat.opacity = val
+        mat.visible = this.shellVisible && val > 0.005
+      }
     }
     for (const edge of this.rig.shellEdges) {
       edge.visible = this.shellVisible
       if (edge.material instanceof THREE.LineBasicMaterial) {
         if (this.isolatedPartId !== null) {
           edge.material.opacity = 0.15
-        } else if (opacityOverride !== undefined && opacityOverride <= 0.16) {
-          edge.material.opacity = 0.64
+        } else if (opacityOverride !== undefined) {
+          const ghostFactor = Math.min(Math.max((0.96 - opacityOverride) / (0.96 - 0.14), 0.0), 1.0)
+          edge.material.opacity = 0.08 + ghostFactor * 0.58
         } else {
           edge.material.opacity = 0.45
         }
@@ -1172,7 +1193,7 @@ export class ViewportEngine {
     this.openingSequence.cancel()
     this.hasResidualSequenceExplode = true
     this.sequenceHighlightSet.clear()
-    this.applyShellOpacity(this.xRayOpacity)
+    this.applyShellOpacity()
     this.visualsDirty = true
     this.refreshPartVisuals()
     if (resetCameraToHero) {
@@ -2210,7 +2231,7 @@ export class ViewportEngine {
       if (seqWasActive && seqEval) {
         // Opening sequence completed normally at t=10s -> clean handoff at hero ISO angle
         this.sequenceHighlightSet.clear()
-        this.applyShellOpacity(this.xRayOpacity)
+        this.applyShellOpacity()
         this.visualsDirty = true
         const prevDamp = this.controls.enableDamping
         this.controls.enableDamping = false

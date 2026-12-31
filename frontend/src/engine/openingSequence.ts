@@ -245,12 +245,12 @@ export class OpeningSequenceController {
     let activeStage: OpeningCalloutStage | null = null
 
     if (t < 2.0) {
-      // Phase 1 (0 - 2.0s): Low-angle metallic studio reveal arc
+      // Phase 1 (0 - 2.0s): Solid painted EV under softbox lighting on low-angle studio reveal arc
       const u = windowEase(t, 0.0, 2.0)
       phase = 'reveal'
       phaseCode = '01 / 04'
       phaseLabel = 'Studio Reveal Sweep'
-      shellOpacity = lerp(0.62, 0.54, u)
+      shellOpacity = lerp(1.0, 0.96, u)
       shellLiftFactor = 0.0
 
       const az = lerp(-0.28, 0.42, u)
@@ -264,7 +264,7 @@ export class OpeningSequenceController {
       phase = 'ghost_lift'
       phaseCode = '02 / 04'
       phaseLabel = 'Body Shell X-Ray & Canopy Lift'
-      shellOpacity = lerp(0.54, 0.14, u)
+      shellOpacity = lerp(0.96, 0.14, u)
       shellLiftFactor = u
 
       const az = lerp(0.42, 0.62, u)

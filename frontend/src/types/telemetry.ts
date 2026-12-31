@@ -321,6 +321,39 @@ export interface DesignSpecMeta {
   efficiency_delta_pct: number
 }
 
+export interface PartDimensionsMm {
+  length_mm: number
+  width_mm: number
+  height_mm: number
+}
+
+export interface OperatingTempRange {
+  min_c: number
+  max_c: number
+  nominal_c: number
+}
+
+export interface SubComponentSpec {
+  sub_id: string
+  name: string
+  material: string
+  role: string
+  inspection_check: string
+}
+
+export interface BenchBoxDimensionsMm {
+  lengthMm: number
+  widthMm: number
+  heightMm: number
+}
+
+export interface PartBenchSceneInfo {
+  partId: DesignPartId
+  partName: string
+  liveDimensionsMm: BenchBoxDimensionsMm
+  subComponentNames3D: string[]
+}
+
 export interface DesignPartCatalogItem {
   part_id: PartId
   name: string

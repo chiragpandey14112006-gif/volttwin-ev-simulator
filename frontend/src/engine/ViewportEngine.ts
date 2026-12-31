@@ -5,6 +5,7 @@ import {
   type DesignCategoryId,
   type DesignPartId,
   isLegacyPartId,
+  type PartBenchSceneInfo,
   type PartId,
   type PartStatus,
   type RoadSurfaceId,
@@ -13,6 +14,10 @@ import {
   type VehicleVisualArchitecture,
 } from '../types/telemetry'
 import { createCadGridMaterial } from './thermalShader'
+import {
+  type BenchCameraPreset,
+  PartInspectionBench,
+} from './PartInspectionBench'
 import {
   type OpeningCalloutStage,
   type OpeningPhaseId,
@@ -75,6 +80,8 @@ export interface OpeningSequenceUIState {
 }
 
 export type OpeningSequenceCallback = (state: OpeningSequenceUIState) => void
+export type BenchChangeCallback = (info: PartBenchSceneInfo | null) => void
+export type BenchOpenRequestCallback = (partId: DesignPartId) => void
 export type OpeningCalloutMoveCallback = (coords: {
   x: number
   y: number
@@ -331,6 +338,8 @@ export class ViewportEngine {
   private orthoTargetHalfHeight = 2.2
   private controls: OrbitControls | null = null
   private rig: VehicleRig
+  private stageGroup = new THREE.Group()
+  private bench = new PartInspectionBench()
   private gridMaterial: THREE.ShaderMaterial
   private studioEnvTarget: THREE.WebGLRenderTarget | null = null
   private contactShadowMesh: THREE.Mesh | null = null
@@ -425,7 +434,16 @@ export class ViewportEngine {
   private selectedPartId: DesignPartId | null = 'battery_pack'
   private calloutPinnedPartId: DesignPartId | null = null
   private hoveredPartId: DesignPartId | null = null
+  private calloutHoverLocked = false
   private isolatedPartId: DesignPartId | null = null
+  private benchPartId: DesignPartId | null = null
+  private savedVehicleCameraPose: {
+    position: THREE.Vector3
+    target: THREE.Vector3
+    orthoHalfHeight: number
+    minDistance: number
+    maxDistance: number
+  } | null = null
   private xRayOpacity = 0.18
 
   // Design Studio v2 visual states
@@ -455,6 +473,8 @@ export class ViewportEngine {
   private designPartHoverCallbacks = new Set<DesignPartHoverCallback>()
   private calloutCallbacks = new Set<CalloutCoordsCallback>()
   private bodyArchetypeCallbacks = new Set<BodyArchetypeChangeCallback>()
+  private benchChangeCallbacks = new Set<BenchChangeCallback>()
+  private benchOpenRequestCallbacks = new Set<BenchOpenRequestCallback>()
 
   private cameraLerpActive = false
   private autoOrbitEnabled = false
@@ -465,6 +485,7 @@ export class ViewportEngine {
   private readonly onPointerUpBound = (e: PointerEvent) => this.handlePointerUp(e)
   private readonly onPointerMoveBound = (e: PointerEvent) => this.handlePointerMove(e)
   private readonly onPointerLeaveBound = () => this.handlePointerLeave()
+  private readonly onDblClickBound = (e: MouseEvent) => this.handleDblClick(e)
   private readonly onVisibilityChangeBound = () => this.handleVisibilityChange()
   private readonly tickBound = (nowMs: number) => this.handleAnimationFrame(nowMs)
 
@@ -497,6 +518,8 @@ export class ViewportEngine {
 
     this.setupLighting()
     this.gridMaterial = createCadGridMaterial()
+    this.scene.add(this.stageGroup)
+    this.scene.add(this.bench.group)
     this.setupFloorGrid()
     this.setupOrientationGizmo()
     this.setupEnvironmentCues()
@@ -570,7 +593,7 @@ export class ViewportEngine {
     const turntableMesh = new THREE.Mesh(turntableGeom, turntableMat)
     turntableMesh.position.y = -0.003
     turntableMesh.receiveShadow = true
-    this.scene.add(turntableMesh)
+    this.stageGroup.add(turntableMesh)
 
     // Real-time directional shadow catcher
     const shadowGeom = new THREE.PlaneGeometry(14, 14)
@@ -582,7 +605,7 @@ export class ViewportEngine {
     const shadowMesh = new THREE.Mesh(shadowGeom, shadowMat)
     shadowMesh.position.y = -0.002
     shadowMesh.receiveShadow = true
-    this.scene.add(shadowMesh)
+    this.stageGroup.add(shadowMesh)
 
     // Soft ground contact occlusion under vehicle footprint & tire patches
     this.contactShadowTexture = createGroundContactShadowTexture()
@@ -596,14 +619,14 @@ export class ViewportEngine {
     contactGeom.rotateX(-Math.PI / 2)
     this.contactShadowMesh = new THREE.Mesh(contactGeom, this.contactShadowMaterial)
     this.contactShadowMesh.position.y = 0.0005
-    this.scene.add(this.contactShadowMesh)
+    this.stageGroup.add(this.contactShadowMesh)
 
     // Calibrated 1m / 0.5m CAD turntable grid overlay
     const gridGeom = new THREE.PlaneGeometry(24, 24)
     gridGeom.rotateX(-Math.PI / 2)
     const gridMesh = new THREE.Mesh(gridGeom, this.gridMaterial)
     gridMesh.position.y = 0.002
-    this.scene.add(gridMesh)
+    this.stageGroup.add(gridMesh)
   }
 
   private setupOrientationGizmo(): void {
@@ -736,6 +759,7 @@ export class ViewportEngine {
     renderer.domElement.addEventListener('pointerup', this.onPointerUpBound)
     renderer.domElement.addEventListener('pointermove', this.onPointerMoveBound)
     renderer.domElement.addEventListener('pointerleave', this.onPointerLeaveBound)
+    renderer.domElement.addEventListener('dblclick', this.onDblClickBound)
     document.addEventListener('visibilitychange', this.onVisibilityChangeBound)
 
     this.resizeObserver = new ResizeObserver((entries) => {
@@ -1038,6 +1062,19 @@ export class ViewportEngine {
     if (this.openingSequence.isActive()) {
       this.cancelOpeningSequence(false)
     }
+    if (this.benchPartId !== null) {
+      const aspect = this.width / Math.max(1, this.height)
+      const pose = this.bench.getFramingPose(
+        preset as BenchCameraPreset,
+        aspect,
+        this.perspectiveCamera.fov,
+      )
+      this.cameraTargetPos.copy(pose.position)
+      this.controlsTargetGoal.copy(pose.target)
+      this.orthoTargetHalfHeight = pose.orthoHalfHeight
+      this.cameraLerpActive = true
+      return
+    }
     const pose = CAMERA_PRESETS[preset]
     this.cameraTargetPos.copy(pose.position)
     this.controlsTargetGoal.copy(pose.target)
@@ -1298,6 +1335,115 @@ export class ViewportEngine {
     this.applyShellOpacity()
     this.visualsDirty = true
     this.refreshPartVisuals()
+  }
+
+  onBenchChange(cb: BenchChangeCallback): () => void {
+    this.benchChangeCallbacks.add(cb)
+    return () => {
+      this.benchChangeCallbacks.delete(cb)
+    }
+  }
+
+  onBenchOpenRequest(cb: BenchOpenRequestCallback): () => void {
+    this.benchOpenRequestCallbacks.add(cb)
+    return () => {
+      this.benchOpenRequestCallbacks.delete(cb)
+    }
+  }
+
+  setPartBench(partId: DesignPartId | null): void {
+    if (partId === this.benchPartId) return
+    if (partId !== null && this.openingSequence.isActive()) {
+      this.cancelOpeningSequence(false)
+    }
+
+    this.calloutPinnedPartId = null
+    this.hoveredPartId = null
+    this.calloutHoverLocked = false
+    if (this.lastCalloutEmitKey !== 'null') {
+      this.lastCalloutEmitKey = 'null'
+      for (const cb of this.calloutCallbacks) cb(null)
+    }
+
+    if (partId !== null) {
+      if (this.benchPartId === null && this.controls) {
+        this.savedVehicleCameraPose = {
+          position: this.activeCamera.position.clone(),
+          target: this.controls.target.clone(),
+          orthoHalfHeight: this.orthoBaseHalfHeight,
+          minDistance: this.controls.minDistance,
+          maxDistance: this.controls.maxDistance,
+        }
+      }
+
+      this.rig.root.rotation.z = 0
+      this.rig.root.position.y = 0
+      this.rig.root.updateMatrixWorld(true)
+
+      const aspect = this.width / Math.max(1, this.height)
+      const res = this.bench.enter(partId, this.rig, aspect, this.perspectiveCamera.fov)
+      this.benchPartId = partId
+
+      this.rig.root.visible = false
+      this.stageGroup.visible = false
+      this.rainLines.visible = false
+      this.windLines.visible = false
+
+      this.perspectiveCamera.near = 0.025
+      this.updateCameraProjections()
+
+      if (this.controls) {
+        this.controls.minDistance = res.framing.minDistance
+        this.controls.maxDistance = res.framing.maxDistance
+      }
+      this.cameraTargetPos.copy(res.framing.position)
+      this.controlsTargetGoal.copy(res.framing.target)
+      this.orthoTargetHalfHeight = res.framing.orthoHalfHeight
+      this.cameraLerpActive = true
+
+      for (const cb of this.benchChangeCallbacks) {
+        cb(res.info)
+      }
+    } else {
+      this.bench.clear()
+      this.benchPartId = null
+
+      this.rig.root.visible = true
+      this.stageGroup.visible = true
+
+      this.perspectiveCamera.near = 0.1
+      this.updateCameraProjections()
+
+      if (this.controls) {
+        this.controls.minDistance = this.savedVehicleCameraPose?.minDistance ?? 1.6
+        this.controls.maxDistance = this.savedVehicleCameraPose?.maxDistance ?? 16.0
+      }
+      if (this.savedVehicleCameraPose) {
+        this.cameraTargetPos.copy(this.savedVehicleCameraPose.position)
+        this.controlsTargetGoal.copy(this.savedVehicleCameraPose.target)
+        this.orthoTargetHalfHeight = this.savedVehicleCameraPose.orthoHalfHeight
+        this.cameraLerpActive = true
+        this.savedVehicleCameraPose = null
+      }
+
+      this.visualsDirty = true
+      this.refreshPartVisuals()
+      for (const cb of this.benchChangeCallbacks) {
+        cb(null)
+      }
+    }
+  }
+
+  setBenchHoveredSubComponent(query: string | null): void {
+    if (this.benchPartId === null) return
+    this.bench.setHighlightedSubComponent(query)
+  }
+
+  setCalloutHoverLock(locked: boolean): void {
+    this.calloutHoverLocked = locked
+    if (!locked) {
+      this.pointerDirty = true
+    }
   }
 
   getBodyArchetype(): VehicleArchetypeId {
@@ -1893,6 +2039,7 @@ export class ViewportEngine {
   }
 
   private handlePointerUp(e: PointerEvent): void {
+    if (this.benchPartId !== null) return
     const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
     if (dist > 5) return
     const { moduleId, partId } = this.pickTargetAtClient(e.clientX, e.clientY)
@@ -1907,7 +2054,21 @@ export class ViewportEngine {
     }
   }
 
+  private handleDblClick(e: MouseEvent): void {
+    if (this.benchPartId !== null) return
+    const { partId } = this.pickTargetAtClient(e.clientX, e.clientY)
+    if (partId === null) return
+    if (this.openingSequence.isActive()) {
+      this.cancelOpeningSequence(false)
+    }
+    this.setSelectedPart(partId, true)
+    for (const cb of this.benchOpenRequestCallbacks) {
+      cb(partId)
+    }
+  }
+
   private handlePointerMove(e: PointerEvent): void {
+    if (this.benchPartId !== null) return
     this.pendingPointerClientX = e.clientX
     this.pendingPointerClientY = e.clientY
     this.pointerDirty = true
@@ -1918,6 +2079,9 @@ export class ViewportEngine {
     const dom = this.renderer?.domElement
     if (dom) {
       dom.style.cursor = 'grab'
+    }
+    if (this.calloutHoverLocked || this.benchPartId !== null) {
+      return
     }
     if (this.hoveredPartId !== null) {
       this.hoveredPartId = null
@@ -1930,6 +2094,11 @@ export class ViewportEngine {
   private updateHoverFromPointer(): void {
     const dom = this.renderer?.domElement
     if (!dom) return
+    if (this.benchPartId !== null) {
+      if (dom.style.cursor !== 'grab') dom.style.cursor = 'grab'
+      return
+    }
+    if (this.calloutHoverLocked) return
     const { partId } = this.pickTargetAtClient(
       this.pendingPointerClientX,
       this.pendingPointerClientY,
@@ -2107,6 +2276,65 @@ export class ViewportEngine {
 
     this.simClockS += dt
     const smoothAlpha = 1.0 - Math.exp(-12.0 * dt)
+
+    if (this.benchPartId !== null) {
+      this.rainLines.visible = false
+      this.windLines.visible = false
+      if (this.cameraLerpActive) {
+        const camAlpha = 1.0 - Math.exp(-9.5 * dt)
+        this.activeCamera.position.lerp(this.cameraTargetPos, camAlpha)
+        this.controls.target.lerp(this.controlsTargetGoal, camAlpha)
+        if (this.projectionMode === 'orthographic') {
+          this.orthoBaseHalfHeight +=
+            (this.orthoTargetHalfHeight - this.orthoBaseHalfHeight) * camAlpha
+          this.orthographicCamera.zoom += (1.0 - this.orthographicCamera.zoom) * camAlpha
+          this.updateCameraProjections()
+        }
+        if (
+          this.activeCamera.position.distanceTo(this.cameraTargetPos) < 0.008 &&
+          this.controls.target.distanceTo(this.controlsTargetGoal) < 0.008 &&
+          (this.projectionMode !== 'orthographic' ||
+            (Math.abs(this.orthoBaseHalfHeight - this.orthoTargetHalfHeight) < 0.005 &&
+              Math.abs(this.orthographicCamera.zoom - 1.0) < 0.005))
+        ) {
+          this.activeCamera.position.copy(this.cameraTargetPos)
+          this.controls.target.copy(this.controlsTargetGoal)
+          if (this.projectionMode === 'orthographic') {
+            this.orthoBaseHalfHeight = this.orthoTargetHalfHeight
+            this.orthographicCamera.zoom = 1.0
+            this.updateCameraProjections()
+          }
+          this.cameraLerpActive = false
+        }
+      }
+
+      this.controls.autoRotateSpeed = 0.9
+      this.controls.autoRotate = this.autoOrbitEnabled && !this.cameraLerpActive
+      this.controls.update()
+      this.bench.update(this.activeCamera, this.controls.target)
+
+      this.renderer.setScissorTest(false)
+      this.renderer.setViewport(0, 0, this.width, this.height)
+      this.renderer.clear()
+      this.renderer.render(this.scene, this.activeCamera)
+
+      const gizmoX = Math.max(0, this.width - GIZMO_SIZE_PX - GIZMO_MARGIN_PX)
+      const gizmoY = GIZMO_MARGIN_PX
+      this.gizmoCamera.position
+        .copy(this.activeCamera.position)
+        .sub(this.controls.target)
+        .normalize()
+        .multiplyScalar(3.4)
+      this.gizmoCamera.lookAt(0, 0, 0)
+
+      this.renderer.setScissorTest(true)
+      this.renderer.setViewport(gizmoX, gizmoY, GIZMO_SIZE_PX, GIZMO_SIZE_PX)
+      this.renderer.setScissor(gizmoX, gizmoY, GIZMO_SIZE_PX, GIZMO_SIZE_PX)
+      this.renderer.clearDepth()
+      this.renderer.render(this.gizmoScene, this.gizmoCamera)
+      this.renderer.setScissorTest(false)
+      return
+    }
 
     this.displayedFaultIntensity +=
       (this.targetFaultIntensity - this.displayedFaultIntensity) * smoothAlpha
@@ -2459,9 +2687,11 @@ export class ViewportEngine {
       dom.removeEventListener('pointerup', this.onPointerUpBound)
       dom.removeEventListener('pointermove', this.onPointerMoveBound)
       dom.removeEventListener('pointerleave', this.onPointerLeaveBound)
+      dom.removeEventListener('dblclick', this.onDblClickBound)
       dom.remove()
     }
 
+    this.bench.dispose()
     this.controls?.dispose()
     this.controls = null
 
@@ -2514,5 +2744,7 @@ export class ViewportEngine {
     this.bodyArchetypeCallbacks.clear()
     this.sequenceCallbacks.clear()
     this.sequenceCalloutMoveCallbacks.clear()
+    this.benchChangeCallbacks.clear()
+    this.benchOpenRequestCallbacks.clear()
   }
 }

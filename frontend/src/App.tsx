@@ -42,38 +42,41 @@ import {
   PartsLeftTreePanel,
   PartsRightInspectorPanel,
 } from './components/PartsHealthPanels'
+import { PartBenchOverlay } from './components/PartBenchOverlay'
 import { TopCommandBar } from './components/TopCommandBar'
 import type { ViewportDisplayMode, ViewportEngine } from './engine/ViewportEngine'
 import { type ChargingPatch, type EnvironmentPatch, useVoltTwinSocket } from './hooks/useVoltTwinSocket'
-import type {
-  ChargingProfilesResponse,
-  CustomVehicleParams,
-  DesignCatalogResponse,
-  DesignCompareResponse,
-  DesignPartCatalogItem,
-  DesignPartId,
-  DesignPartTelemetry,
-  DriveMode,
-  EnvironmentOptionsResponse,
-  EnvironmentPresetId,
-  EnvironmentPresetInfo,
-  EnvironmentPresetsResponse,
-  FaultName,
-  MissionEvaluationState,
-  MissionId,
-  MissionsSnapshotResponse,
-  PartId,
-  PresetSpec,
-  PresetsResponse,
-  RegenLevel,
-  RouteId,
-  RouteSpec,
-  RoutesResponse,
-  SpeedMultiplier,
-  TcoCalculationRequest,
-  TcoCalculationResponse,
-  VehiclePresetId,
-  WorkbenchTab,
+import {
+  type ChargingProfilesResponse,
+  type CustomVehicleParams,
+  type DesignCatalogResponse,
+  type DesignCompareResponse,
+  type DesignPartCatalogItem,
+  type DesignPartId,
+  type DesignPartTelemetry,
+  type DriveMode,
+  type EnvironmentOptionsResponse,
+  type EnvironmentPresetId,
+  type EnvironmentPresetInfo,
+  type EnvironmentPresetsResponse,
+  type FaultName,
+  isLegacyPartId,
+  type MissionEvaluationState,
+  type MissionId,
+  type MissionsSnapshotResponse,
+  type PartBenchSceneInfo,
+  type PartId,
+  type PresetSpec,
+  type PresetsResponse,
+  type RegenLevel,
+  type RouteId,
+  type RouteSpec,
+  type RoutesResponse,
+  type SpeedMultiplier,
+  type TcoCalculationRequest,
+  type TcoCalculationResponse,
+  type VehiclePresetId,
+  type WorkbenchTab,
 } from './types/telemetry'
 
 interface ActiveSessionStripProps {
@@ -287,6 +290,8 @@ export function App() {
   const [selectedModuleId, setSelectedModuleId] = useState<number | null>(null)
   const [selectedPartId, setSelectedPartId] = useState<DesignPartId>('battery_pack')
   const [isolatedPartId, setIsolatedPartId] = useState<DesignPartId | null>(null)
+  const [benchPartId, setBenchPartId] = useState<DesignPartId | null>(null)
+  const [benchSceneInfo, setBenchSceneInfo] = useState<PartBenchSceneInfo | null>(null)
 
   const {
     status,
@@ -1011,6 +1016,20 @@ export function App() {
     [commands],
   )
 
+  const handleOpenPartBench = useCallback(
+    (partId: DesignPartId) => {
+      setSelectedPartId(partId)
+      commands.syncPartHistory(partId)
+      setBenchPartId(partId)
+    },
+    [commands],
+  )
+
+  const handleClosePartBench = useCallback(() => {
+    setBenchPartId(null)
+    setBenchSceneInfo(null)
+  }, [])
+
   const handleDriveInput = useCallback(
     (input: { throttle?: number; brake?: number }) => {
       commands.setDriveInput(input)
@@ -1020,6 +1039,8 @@ export function App() {
 
   const handleSelectTab = useCallback(
     (tab: WorkbenchTab) => {
+      setBenchPartId(null)
+      setBenchSceneInfo(null)
       setActiveTab(tab)
       if (tab === 'parts') {
         commands.syncPartHistory(selectedPartId)
@@ -1055,6 +1076,17 @@ export function App() {
       ? latestFrame.all_parts
       : (latestFrame?.parts ?? [])
   const selectedPartTelemetry = liveParts.find((p) => p.part_id === selectedPartId)
+  const benchLivePart =
+    benchPartId !== null ? liveParts.find((p) => p.part_id === benchPartId) : undefined
+  const benchCatalogItem =
+    benchPartId !== null
+      ? designStudio.parts.find((p) => p.part_id === benchPartId)
+      : undefined
+  const benchSelectedSpecId =
+    benchPartId !== null
+      ? (designStudio.selectedParts[benchPartId] ??
+        (isLegacyPartId(benchPartId) ? partSpecs[benchPartId] : undefined))
+      : undefined
 
   return (
     <HintsProvider>
@@ -1102,7 +1134,7 @@ export function App() {
         </div>
 
         <main className="flex-1 min-h-0 flex w-full overflow-hidden divide-x divide-[var(--cae-border-hairline)]">
-        {activeTab === 'overview' && (
+        {benchPartId === null && activeTab === 'overview' && (
           <OverviewLeftPanel
             frame={latestFrame}
             history={history}
@@ -1116,7 +1148,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'parts' && (
+        {benchPartId === null && activeTab === 'parts' && (
           <PartsLeftTreePanel
             parts={liveParts}
             selectedPartId={selectedPartId}
@@ -1125,10 +1157,11 @@ export function App() {
             onSelectPart={handleSelectPart}
             onToggleExplode={() => setExplodedFactor((prev) => (prev >= 0.5 ? 0 : 1))}
             onToggleIsolate={handleToggleIsolateSelected}
+            onInspect3D={handleOpenPartBench}
           />
         )}
 
-        {activeTab === 'environment' && (
+        {benchPartId === null && activeTab === 'environment' && (
           <EnvironmentLeftPresetsPanel
             envState={envState}
             envPresets={envPresets}
@@ -1136,7 +1169,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'faults' && (
+        {benchPartId === null && activeTab === 'faults' && (
           <FaultLabLeftSwitchesPanel
             frame={latestFrame}
             catalog={partsCatalog}
@@ -1148,7 +1181,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'charging' && (
+        {benchPartId === null && activeTab === 'charging' && (
           <ChargingLeftControlPanel
             frame={latestFrame}
             profilesResp={chargingProfilesResp}
@@ -1158,7 +1191,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'economics' && (
+        {benchPartId === null && activeTab === 'economics' && (
           <EconomicsLeftControlsPanel
             vehicleLabel={activePackSpecs.vehicleLabel}
             request={tcoRequest}
@@ -1167,7 +1200,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'compare' && (
+        {benchPartId === null && activeTab === 'compare' && (
           <CompareLeftControlsPanel
             prototypes={designStudio.prototypes}
             activePrototypeId={designStudio.activePrototypeId}
@@ -1193,7 +1226,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'design' && (
+        {benchPartId === null && activeTab === 'design' && (
           <DesignLeftBuilderPanel
             categories={designStudio.categories}
             parts={designStudio.parts}
@@ -1235,7 +1268,7 @@ export function App() {
         )}
 
         <CenterViewport
-          hidden={activeTab === 'economics' || activeTab === 'compare'}
+          hidden={benchPartId === null && (activeTab === 'economics' || activeTab === 'compare')}
           viewportRef={viewportRef}
           frame={latestFrame}
           mode={mode}
@@ -1249,6 +1282,11 @@ export function App() {
           onSelectModule={handleSelectModule}
           onSelectPart={handleSelectPart}
           onDriveInput={handleDriveInput}
+          benchPartId={benchPartId}
+          benchSceneInfo={benchSceneInfo}
+          onOpenPartBench={handleOpenPartBench}
+          onClosePartBench={handleClosePartBench}
+          onBenchSceneInfoChange={setBenchSceneInfo}
           kioskCaption={
             autoDemo.active ? (
               <AutoDemoCaptionBar
@@ -1282,7 +1320,21 @@ export function App() {
           }
         />
 
-        {activeTab === 'overview' && (
+        {benchPartId !== null && (
+          <PartBenchOverlay
+            partId={benchPartId}
+            benchInfo={benchSceneInfo}
+            livePart={benchLivePart}
+            catalogItem={benchCatalogItem}
+            selectedSpecId={benchSelectedSpecId}
+            onHoverSubComponent={(subQuery) => {
+              viewportRef.current?.setBenchHoveredSubComponent(subQuery)
+            }}
+            onReturnToFullVehicle={handleClosePartBench}
+          />
+        )}
+
+        {benchPartId === null && activeTab === 'overview' && (
           <OverviewRightPanel
             frame={latestFrame}
             routes={routes}
@@ -1294,7 +1346,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'parts' && (
+        {benchPartId === null && activeTab === 'parts' && (
           <PartsRightInspectorPanel
             part={selectedPartTelemetry}
             catalog={partsCatalog}
@@ -1302,10 +1354,11 @@ export function App() {
             apiBase={apiBase}
             sessionId={sessionId}
             onRepairPart={handleRepairPart}
+            onInspect3D={handleOpenPartBench}
           />
         )}
 
-        {activeTab === 'environment' && (
+        {benchPartId === null && activeTab === 'environment' && (
           <EnvironmentRightControlsPanel
             frame={latestFrame}
             envState={envState}
@@ -1315,7 +1368,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'faults' && (
+        {benchPartId === null && activeTab === 'faults' && (
           <FaultLabRightDiagnosticsPanel
             frame={latestFrame}
             catalog={partsCatalog}
@@ -1326,7 +1379,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'charging' && (
+        {benchPartId === null && activeTab === 'charging' && (
           <ChargingRightTelemetryPanel
             frame={latestFrame}
             profilesResp={chargingProfilesResp}
@@ -1334,7 +1387,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'economics' && (
+        {benchPartId === null && activeTab === 'economics' && (
           <EconomicsRightWorkspacePanel
             vehicleLabel={activePackSpecs.vehicleLabel}
             request={tcoRequest}
@@ -1343,7 +1396,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'compare' && (
+        {benchPartId === null && activeTab === 'compare' && (
           <CompareRightWorkspacePanel
             result={compareResult}
             catalogParts={designStudio.parts}
@@ -1360,7 +1413,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'design' && (
+        {benchPartId === null && activeTab === 'design' && (
           <DesignRightScorecardPanel
             parts={designStudio.parts}
             selectedParts={designStudio.selectedParts}

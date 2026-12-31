@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { RotateCcw, SkipForward, X } from 'lucide-react'
+import { ArrowLeft, Maximize2, RotateCcw, SkipForward, X } from 'lucide-react'
 import {
   type CameraPreset,
   type CameraProjection,
@@ -13,6 +13,7 @@ import type {
   DesignCategoryId,
   DesignPartId,
   DriveMode,
+  PartBenchSceneInfo,
   TelemetryFrame,
 } from '../types/telemetry'
 import { ToggleHint } from './ToggleHint'
@@ -63,6 +64,11 @@ interface CenterViewportProps {
   onSelectModule: (moduleId: number | null) => void
   onSelectPart: (partId: DesignPartId) => void
   onDriveInput: (input: { throttle?: number; brake?: number }) => void
+  benchPartId?: DesignPartId | null
+  benchSceneInfo?: PartBenchSceneInfo | null
+  onOpenPartBench?: (partId: DesignPartId) => void
+  onClosePartBench?: () => void
+  onBenchSceneInfoChange?: (info: PartBenchSceneInfo | null) => void
   designOverlay?: React.ReactNode
   kioskCaption?: React.ReactNode
   hidden?: boolean
@@ -119,6 +125,8 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   onCalloutMeta,
   onBodyArchetypeChange,
   onOpeningSequenceChange,
+  onOpenPartBench,
+  onBenchSceneInfoChange,
   calloutElRef,
   seqCalloutElRef,
 }: {
@@ -128,6 +136,8 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   onCalloutMeta: (meta: CalloutMeta | null) => void
   onBodyArchetypeChange: (archetype: VehicleArchetypeId) => void
   onOpeningSequenceChange: (state: OpeningSequenceUIState) => void
+  onOpenPartBench?: (partId: DesignPartId) => void
+  onBenchSceneInfoChange?: (info: PartBenchSceneInfo | null) => void
   calloutElRef: React.RefObject<HTMLDivElement | null>
   seqCalloutElRef: React.RefObject<HTMLDivElement | null>
 }) {
@@ -137,6 +147,8 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   const onCalloutMetaRef = useRef(onCalloutMeta)
   const onBodyArchetypeRef = useRef(onBodyArchetypeChange)
   const onOpeningSequenceRef = useRef(onOpeningSequenceChange)
+  const onOpenPartBenchRef = useRef(onOpenPartBench)
+  const onBenchSceneInfoRef = useRef(onBenchSceneInfoChange)
   const lastCalloutKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -158,6 +170,14 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   useEffect(() => {
     onOpeningSequenceRef.current = onOpeningSequenceChange
   }, [onOpeningSequenceChange])
+
+  useEffect(() => {
+    onOpenPartBenchRef.current = onOpenPartBench
+  }, [onOpenPartBench])
+
+  useEffect(() => {
+    onBenchSceneInfoRef.current = onBenchSceneInfoChange
+  }, [onBenchSceneInfoChange])
 
   useEffect(() => {
     const el = containerRef.current
@@ -237,6 +257,14 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       )
     })
 
+    const unsubBenchChange = engine.onBenchChange((info) => {
+      onBenchSceneInfoRef.current?.(info)
+    })
+
+    const unsubBenchOpen = engine.onBenchOpenRequest((partId) => {
+      onOpenPartBenchRef.current?.(partId)
+    })
+
     return () => {
       unsubMod()
       unsubPart()
@@ -244,6 +272,8 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       unsubCallout()
       unsubSeq()
       unsubSeqCallout()
+      unsubBenchChange()
+      unsubBenchOpen()
       engine.dispose()
       viewportRef.current = null
       if (import.meta.env.DEV) {
@@ -269,6 +299,11 @@ export function CenterViewport({
   onSelectModule,
   onSelectPart,
   onDriveInput,
+  benchPartId = null,
+  benchSceneInfo = null,
+  onOpenPartBench,
+  onClosePartBench,
+  onBenchSceneInfoChange,
   designOverlay,
   kioskCaption,
   hidden = false,
@@ -284,13 +319,34 @@ export function CenterViewport({
 
   const pedalsRef = useRef({ throttle: false, brake: false })
   const onDriveInputRef = useRef(onDriveInput)
+  const onClosePartBenchRef = useRef(onClosePartBench)
   const calloutElRef = useRef<HTMLDivElement | null>(null)
   const seqCalloutElRef = useRef<HTMLDivElement | null>(null)
   const seqActiveRef = useRef(false)
+  const benchActiveRef = useRef(false)
 
   useEffect(() => {
     seqActiveRef.current = seqState?.active ?? false
   }, [seqState])
+
+  useEffect(() => {
+    benchActiveRef.current = benchPartId !== null
+    onClosePartBenchRef.current = onClosePartBench
+  }, [benchPartId, onClosePartBench])
+
+  useEffect(() => {
+    viewportRef.current?.setPartBench(benchPartId)
+  }, [benchPartId, viewportRef])
+
+  const handleBenchSceneInfo = useCallback(
+    (info: PartBenchSceneInfo | null) => {
+      onBenchSceneInfoChange?.(info)
+      if (info !== null) {
+        setActiveView('iso')
+      }
+    },
+    [onBenchSceneInfoChange],
+  )
 
   useEffect(() => {
     onDriveInputRef.current = onDriveInput
@@ -380,6 +436,9 @@ export function CenterViewport({
       } else if (e.code === 'KeyP') {
         e.preventDefault()
         handleToggleProjection()
+      } else if (e.key === 'Escape' && benchActiveRef.current) {
+        e.preventDefault()
+        onClosePartBenchRef.current?.()
       } else if (e.key === 'Escape' && seqActiveRef.current) {
         e.preventDefault()
         handleSkipOpening()
@@ -498,6 +557,8 @@ export function CenterViewport({
         onCalloutMeta={setCalloutMeta}
         onBodyArchetypeChange={setArchetype}
         onOpeningSequenceChange={setSeqState}
+        onOpenPartBench={onOpenPartBench}
+        onBenchSceneInfoChange={handleBenchSceneInfo}
         calloutElRef={calloutElRef}
         seqCalloutElRef={seqCalloutElRef}
       />
@@ -536,110 +597,146 @@ export function CenterViewport({
             </button>
           </div>
 
-          <label className="flex items-center gap-1.5 border-l border-[var(--cae-border-hairline)] pl-1.5 text-[10px] cae-status uppercase text-[var(--cae-text-secondary)] shrink-0">
-            <span>Explode</span>
-            <input
-              type="range"
-              aria-label="Explode Slider"
-              min={0}
-              max={1}
-              step={0.05}
-              value={explodedFactor}
-              onChange={(e) => onExplodedFactorChange(Number(e.target.value))}
-              className="cae-slider w-11"
-            />
-            <span className="w-6 text-right cae-telemetry text-[var(--cae-text-primary)]">
-              {explodedFactor.toFixed(2)}
-            </span>
-          </label>
+          {benchPartId !== null ? (
+            <>
+              <div className="flex items-center gap-2 border-l border-[var(--cae-border-hairline)] pl-2 shrink-0">
+                <span className="text-[9px] cae-status uppercase tracking-widest px-1.5 py-0.5 border border-[var(--cae-accent-cyan)] text-[var(--cae-accent-cyan)] bg-[var(--cae-bg-chassis)]">
+                  PART BENCH
+                </span>
+                {benchSceneInfo && (
+                  <span className="cae-dimension text-[10px] text-[var(--cae-text-primary)] whitespace-nowrap">
+                    {benchSceneInfo.liveDimensionsMm.lengthMm} ×{' '}
+                    {benchSceneInfo.liveDimensionsMm.widthMm} ×{' '}
+                    {benchSceneInfo.liveDimensionsMm.heightMm} mm
+                  </span>
+                )}
+              </div>
 
-          <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 gap-0.5 shrink-0">
-            <button
-              type="button"
-              data-active={displayMode === 'thermal' ? 'true' : 'false'}
-              data-tone="cyan"
-              onClick={() => onDisplayModeChange('thermal')}
-              className="cae-detent cae-detent-segment h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
-            >
-              Thermal
-            </button>
-            <button
-              type="button"
-              data-active={displayMode === 'health' ? 'true' : 'false'}
-              data-tone="cyan"
-              onClick={() => onDisplayModeChange('health')}
-              className="cae-detent cae-detent-segment h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
-            >
-              Health
-            </button>
-          </div>
+              {onClosePartBench && (
+                <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
+                  <button
+                    type="button"
+                    data-active="true"
+                    data-tone="amber"
+                    onClick={onClosePartBench}
+                    title="Exit standalone part bench and return to full vehicle [Esc]"
+                    className="cae-detent h-[24px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider whitespace-nowrap"
+                  >
+                    <ArrowLeft className="h-3 w-3" />
+                    <span>Return to Full Vehicle</span>
+                    <span className="text-[9px] text-[var(--cae-text-muted)]">ESC</span>
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <label className="flex items-center gap-1.5 border-l border-[var(--cae-border-hairline)] pl-1.5 text-[10px] cae-status uppercase text-[var(--cae-text-secondary)] shrink-0">
+                <span>Explode</span>
+                <input
+                  type="range"
+                  aria-label="Explode Slider"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={explodedFactor}
+                  onChange={(e) => onExplodedFactorChange(Number(e.target.value))}
+                  className="cae-slider w-11"
+                />
+                <span className="w-6 text-right cae-telemetry text-[var(--cae-text-primary)]">
+                  {explodedFactor.toFixed(2)}
+                </span>
+              </label>
 
-          {onRoadMotionChange && (
-            <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
-              <button
-                type="button"
-                aria-pressed={roadMotionEnabled}
-                data-active={roadMotionEnabled ? 'true' : 'false'}
-                data-tone="cyan"
-                onClick={() => onRoadMotionChange(!roadMotionEnabled)}
-                className="cae-detent h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
-              >
-                Road Motion
-              </button>
-            </div>
+              <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  data-active={displayMode === 'thermal' ? 'true' : 'false'}
+                  data-tone="cyan"
+                  onClick={() => onDisplayModeChange('thermal')}
+                  className="cae-detent cae-detent-segment h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
+                >
+                  Thermal
+                </button>
+                <button
+                  type="button"
+                  data-active={displayMode === 'health' ? 'true' : 'false'}
+                  data-tone="cyan"
+                  onClick={() => onDisplayModeChange('health')}
+                  className="cae-detent cae-detent-segment h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
+                >
+                  Health
+                </button>
+              </div>
+
+              {onRoadMotionChange && (
+                <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
+                  <button
+                    type="button"
+                    aria-pressed={roadMotionEnabled}
+                    data-active={roadMotionEnabled ? 'true' : 'false'}
+                    data-tone="cyan"
+                    onClick={() => onRoadMotionChange(!roadMotionEnabled)}
+                    className="cae-detent h-[24px] px-1.5 cae-status text-[10px] uppercase whitespace-nowrap"
+                  >
+                    Road Motion
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
+                <label htmlFor="viewport-body-archetype-select" className="sr-only">
+                  3D Vehicle Body Archetype
+                </label>
+                <select
+                  id="viewport-body-archetype-select"
+                  aria-label="3D Vehicle Body Archetype"
+                  title="Switch procedural 3D EV body shell archetype"
+                  value={archetype}
+                  onChange={(e) => handleSelectArchetype(e.target.value as VehicleArchetypeId)}
+                  className="h-[24px] border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] px-1.5 cae-status text-[10px] uppercase tracking-wider text-[var(--cae-text-primary)] hover:border-[var(--cae-border-strong)] focus:border-[var(--cae-accent-cyan)] focus:outline-none"
+                >
+                  {ARCHETYPE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
+                {seqState?.active ? (
+                  <button
+                    type="button"
+                    data-active="true"
+                    data-tone="amber"
+                    onClick={handleSkipOpening}
+                    title="Skip opening CAD inspection sequence [Esc]"
+                    className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider whitespace-nowrap"
+                  >
+                    <SkipForward className="h-3 w-3" />
+                    <span>Skip</span>
+                    <span className="text-[9px] text-[var(--cae-text-muted)]">ESC</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-active="false"
+                    data-tone="cyan"
+                    onClick={handleReplayOpening}
+                    title="Replay staged CAD opening inspection sequence"
+                    className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Replay</span>
+                  </button>
+                )}
+              </div>
+            </>
           )}
-
-          <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
-            <label htmlFor="viewport-body-archetype-select" className="sr-only">
-              3D Vehicle Body Archetype
-            </label>
-            <select
-              id="viewport-body-archetype-select"
-              aria-label="3D Vehicle Body Archetype"
-              title="Switch procedural 3D EV body shell archetype"
-              value={archetype}
-              onChange={(e) => handleSelectArchetype(e.target.value as VehicleArchetypeId)}
-              className="h-[24px] border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] px-1.5 cae-status text-[10px] uppercase tracking-wider text-[var(--cae-text-primary)] hover:border-[var(--cae-border-strong)] focus:border-[var(--cae-accent-cyan)] focus:outline-none"
-            >
-              {ARCHETYPE_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center border-l border-[var(--cae-border-hairline)] pl-1.5 shrink-0">
-            {seqState?.active ? (
-              <button
-                type="button"
-                data-active="true"
-                data-tone="amber"
-                onClick={handleSkipOpening}
-                title="Skip opening CAD inspection sequence [Esc]"
-                className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider whitespace-nowrap"
-              >
-                <SkipForward className="h-3 w-3" />
-                <span>Skip</span>
-                <span className="text-[9px] text-[var(--cae-text-muted)]">ESC</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-active="false"
-                data-tone="cyan"
-                onClick={handleReplayOpening}
-                title="Replay staged CAD opening inspection sequence"
-                className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider whitespace-nowrap"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>Replay</span>
-              </button>
-            )}
-          </div>
         </div>
 
-        {seqState?.active && (
+        {benchPartId === null && seqState?.active && (
           <div
             role="status"
             aria-label="CAD Opening Inspection Sequence"
@@ -666,7 +763,8 @@ export function CenterViewport({
           </div>
         )}
 
-        {(hintsEnabled || explodedFactor > 0 || displayMode === 'health' || roadMotionEnabled) && (
+        {benchPartId === null &&
+          (hintsEnabled || explodedFactor > 0 || displayMode === 'health' || roadMotionEnabled) && (
           <div className="pointer-events-none flex flex-col gap-1 max-w-full">
             <ToggleHint
               active={displayMode === 'health' || hintsEnabled}
@@ -752,10 +850,12 @@ export function CenterViewport({
         </div>
       )}
 
-      {calloutMeta !== null && !seqState?.active && (
+      {calloutMeta !== null && !seqState?.active && benchPartId === null && (
         <div
           ref={calloutElRef}
-          className="pointer-events-none absolute top-0 left-0 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-2.5 py-1 flex items-center gap-2 transition-opacity duration-75"
+          onMouseEnter={() => viewportRef.current?.setCalloutHoverLock(true)}
+          onMouseLeave={() => viewportRef.current?.setCalloutHoverLock(false)}
+          className="pointer-events-auto absolute top-0 left-0 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-2.5 py-1 flex items-center gap-2 transition-opacity duration-75"
           style={{
             opacity: 1,
             transform: formatCalloutTransform(
@@ -780,10 +880,29 @@ export function CenterViewport({
                 : `${CATEGORY_DISPLAY_LABELS[calloutMeta.category]} | CAD HARDWARE`}
             </span>
           </div>
+          {onOpenPartBench && (
+            <button
+              type="button"
+              data-active="false"
+              data-tone="cyan"
+              onClick={() => {
+                viewportRef.current?.setCalloutHoverLock(false)
+                onOpenPartBench(calloutMeta.partId)
+              }}
+              className="cae-detent ml-1 h-[20px] px-1.5 gap-1 text-[9px] cae-status uppercase tracking-wider whitespace-nowrap"
+              title="Open part on standalone macro inspection bench (or double-click 3D part)"
+            >
+              <Maximize2 className="h-2.5 w-2.5 text-[var(--cae-accent-cyan)]" />
+              <span>Inspect Alone</span>
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => viewportRef.current?.dismissCallout()}
-            className="pointer-events-auto ml-1 text-[var(--cae-text-secondary)] hover:text-[var(--cae-text-primary)]"
+            onClick={() => {
+              viewportRef.current?.setCalloutHoverLock(false)
+              viewportRef.current?.dismissCallout()
+            }}
+            className="ml-0.5 text-[var(--cae-text-secondary)] hover:text-[var(--cae-text-primary)]"
             aria-label="Dismiss part callout"
             title="Dismiss callout"
           >
@@ -792,7 +911,7 @@ export function CenterViewport({
         </div>
       )}
 
-      {selectedModule !== undefined && mode !== 'manual' && (
+      {selectedModule !== undefined && mode !== 'manual' && benchPartId === null && (
         <div
           className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 w-56 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] p-3 flex flex-col gap-2`}
         >
@@ -838,7 +957,7 @@ export function CenterViewport({
         </div>
       )}
 
-      {mode === 'manual' && (
+      {mode === 'manual' && benchPartId === null && (
         <div
           className={`absolute ${designOverlay !== undefined ? 'bottom-14' : 'bottom-3'} left-3 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-3 py-2 flex flex-col gap-1.5 max-w-[calc(100%-24px)]`}
         >
@@ -884,7 +1003,7 @@ export function CenterViewport({
         </div>
       )}
 
-      {designOverlay}
+      {benchPartId === null && designOverlay}
 
       {kioskCaption !== undefined && (
         <div className="pointer-events-none absolute bottom-3 left-3 right-[108px] z-20 flex justify-center">

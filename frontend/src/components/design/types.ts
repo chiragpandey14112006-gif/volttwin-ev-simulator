@@ -1,6 +1,9 @@
 import type {
   DesignCategoryId,
   DesignPartId,
+  OperatingTempRange,
+  PartDimensionsMm,
+  SubComponentSpec,
   VehicleProportions,
   VehicleVisualArchitecture,
 } from '../../types/telemetry'
@@ -31,9 +34,16 @@ export interface DesignV2PartItem {
   name: string
   category_id: DesignCategoryId
   category_label: string
+  subsystem?: string
   plain_role: string
   default_spec: string
   legacy_part_id: string | null
+  dimensions_mm?: PartDimensionsMm
+  material_spec?: string
+  operating_temp_c?: OperatingTempRange
+  mount_zone?: string
+  sub_components?: SubComponentSpec[]
+  inspection_notes?: string
   options: DesignV2PartOption[]
 }
 

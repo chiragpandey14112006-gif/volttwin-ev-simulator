@@ -6,6 +6,7 @@ import {
   Filter,
   Focus,
   Layers,
+  Maximize2,
   Search,
   Thermometer,
   Wrench,
@@ -100,6 +101,7 @@ export function PartsLeftTreePanel({
   onSelectPart,
   onToggleExplode,
   onToggleIsolate,
+  onInspect3D,
 }: {
   parts: readonly DesignPartTelemetry[]
   selectedPartId: DesignPartId
@@ -108,6 +110,7 @@ export function PartsLeftTreePanel({
   onSelectPart: (partId: DesignPartId) => void
   onToggleExplode: () => void
   onToggleIsolate: () => void
+  onInspect3D?: (partId: DesignPartId) => void
 }) {
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [alertsOnly, setAlertsOnly] = useState<boolean>(false)
@@ -171,6 +174,18 @@ export function PartsLeftTreePanel({
             <span>{isIsolated ? 'SHOW ALL' : 'ISOLATE'}</span>
           </button>
         </div>
+
+        {onInspect3D && (
+          <button
+            type="button"
+            onClick={() => onInspect3D(selectedPartId)}
+            className="w-full flex items-center justify-center gap-1.5 border border-[#38BDF8] bg-[#171C24] hover:bg-[#1E2631] px-2.5 py-2 text-[10px] font-mono uppercase text-[#38BDF8] transition-colors"
+            title="Open selected part on standalone CAD macro inspection bench"
+          >
+            <Maximize2 className="h-3.5 w-3.5 shrink-0" />
+            <span>INSPECT 3D</span>
+          </button>
+        )}
 
         <ToggleHint
           active={isExploded}
@@ -382,6 +397,7 @@ export function PartsRightInspectorPanel({
   apiBase,
   sessionId,
   onRepairPart,
+  onInspect3D,
 }: {
   part: DesignPartTelemetry | undefined
   catalog: readonly DesignPartCatalogItem[]
@@ -389,6 +405,7 @@ export function PartsRightInspectorPanel({
   apiBase: string
   sessionId: string | null
   onRepairPart: (partId: PartId) => void
+  onInspect3D?: (partId: DesignPartId) => void
 }) {
   const [inspectLoadingPartId, setInspectLoadingPartId] = useState<DesignPartId | null>(null)
   const [inspectErrorByPart, setInspectErrorByPart] = useState<
@@ -494,9 +511,22 @@ export function PartsRightInspectorPanel({
         <div className="flex flex-col gap-1">
           <span className="text-[10px] font-mono uppercase text-[#8B949E]">{part.subsystem}</span>
           <span className="text-sm font-mono font-semibold text-[#E6EDF3]">{part.name}</span>
-          <span className="inline-block self-start mt-1 border border-[#222933] bg-[#171C24] px-2 py-0.5 text-[10px] font-mono text-[#38BDF8]">
-            SPEC :: {specLabel}
-          </span>
+          <div className="mt-1 flex items-center justify-between gap-2 flex-wrap">
+            <span className="inline-block border border-[#222933] bg-[#171C24] px-2 py-0.5 text-[10px] font-mono text-[#38BDF8]">
+              SPEC :: {specLabel}
+            </span>
+            {onInspect3D && (
+              <button
+                type="button"
+                onClick={() => onInspect3D(part.part_id)}
+                className="flex items-center gap-1 border border-[#38BDF8] bg-[#171C24] hover:bg-[#1E2631] px-2 py-0.5 text-[10px] font-mono uppercase text-[#38BDF8] transition-colors"
+                title="Open component on standalone CAD macro bench"
+              >
+                <Maximize2 className="h-3 w-3 shrink-0" />
+                <span>Inspect 3D</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center gap-4 py-2 border-t border-b border-[#222933]">

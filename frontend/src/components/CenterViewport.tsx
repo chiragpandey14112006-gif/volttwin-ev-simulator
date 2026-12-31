@@ -1,6 +1,9 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import {
+  AlertTriangle,
   ArrowLeft,
+  Crosshair,
+  Eye,
   Layers,
   Maximize2,
   RotateCcw,
@@ -10,10 +13,12 @@ import {
   X,
 } from 'lucide-react'
 import {
+  type CalloutCoords,
   type CameraPreset,
   type CameraProjection,
   type OpeningSequenceUIState,
   type SectionAxis,
+  type ViewportContextMenuRequest,
   type ViewportDisplayMode,
   ViewportEngine,
 } from '../engine/ViewportEngine'
@@ -33,10 +38,103 @@ interface CalloutMeta {
   partName: string
   category: DesignCategoryId
   isLegacyPart: boolean
+  isHovered: boolean
+  isPinned: boolean
+  moduleId: number | null
   x: number
   y: number
   w: number
   h: number
+}
+
+interface CalloutSvgHandles {
+  svg: SVGSVGElement | null
+  shadowLine: SVGPolylineElement | null
+  mainLine: SVGPolylineElement | null
+  outerRing: SVGCircleElement | null
+  centerDot: SVGCircleElement | null
+  endCap: SVGRectElement | null
+}
+
+function updateProjectedCalloutDom(
+  coords: CalloutCoords | null,
+  badgeEl: HTMLDivElement | null,
+  svgHandles: CalloutSvgHandles,
+): void {
+  const { svg, shadowLine, mainLine, outerRing, centerDot, endCap } = svgHandles
+  if (coords === null) {
+    if (badgeEl) badgeEl.style.opacity = '0'
+    if (svg) svg.style.opacity = '0'
+    return
+  }
+
+  const w = Math.max(coords.width, 1)
+  const h = Math.max(coords.height, 1)
+  const ax = Math.min(Math.max(coords.x, 4), w - 4)
+  const ay = Math.min(Math.max(coords.y, 4), h - 4)
+  const bw = badgeEl && badgeEl.offsetWidth > 40 ? badgeEl.offsetWidth : 254
+  const bh = badgeEl && badgeEl.offsetHeight > 24 ? badgeEl.offsetHeight : 74
+
+  const marginX = 14
+  const topSafe = 74
+  const bottomSafe = 24
+  const goLeft = ax > w - (bw + 66)
+  const dirX = goLeft ? -1 : 1
+  const rawLeft = goLeft ? ax - 46 - bw : ax + 46
+  const badgeLeft = Math.min(Math.max(rawLeft, marginX), Math.max(marginX, w - bw - marginX))
+
+  const preferAbove = ay > topSafe + bh + 44
+  const rawTop = preferAbove ? ay - 36 - bh : ay + 24
+  const badgeTop = Math.min(Math.max(rawTop, topSafe), Math.max(topSafe, h - bh - bottomSafe))
+
+  if (badgeEl) {
+    badgeEl.style.opacity = '1'
+    badgeEl.style.transform = `translate3d(${Math.round(badgeLeft)}px, ${Math.round(badgeTop)}px, 0)`
+  }
+
+  let shelfEndX: number
+  let shelfEndY: number
+  let elbowX: number
+  let elbowY: number
+  if (ax <= badgeLeft + 6) {
+    shelfEndX = badgeLeft
+    shelfEndY = badgeTop + bh * 0.5
+    const shelf = Math.min(24, Math.max(14, (shelfEndX - ax) * 0.42))
+    elbowX = shelfEndX - shelf
+    elbowY = shelfEndY
+  } else if (ax >= badgeLeft + bw - 6) {
+    shelfEndX = badgeLeft + bw
+    shelfEndY = badgeTop + bh * 0.5
+    const shelf = Math.min(24, Math.max(14, (ax - shelfEndX) * 0.42))
+    elbowX = shelfEndX + shelf
+    elbowY = shelfEndY
+  } else {
+    shelfEndX = badgeLeft + bw * 0.5
+    shelfEndY = ay <= badgeTop ? badgeTop : badgeTop + bh
+    const stepSign = ay <= badgeTop ? -1 : 1
+    elbowX = shelfEndX
+    elbowY = shelfEndY + stepSign * 14
+    if (Math.abs(elbowX - ax) < 1 && Math.abs(elbowY - ay) < 1) {
+      elbowX = ax + dirX * 12
+    }
+  }
+
+  const pts = `${ax.toFixed(1)},${ay.toFixed(1)} ${elbowX.toFixed(1)},${elbowY.toFixed(1)} ${shelfEndX.toFixed(1)},${shelfEndY.toFixed(1)}`
+  if (svg) svg.style.opacity = '1'
+  if (shadowLine) shadowLine.setAttribute('points', pts)
+  if (mainLine) mainLine.setAttribute('points', pts)
+  if (outerRing) {
+    outerRing.setAttribute('cx', ax.toFixed(1))
+    outerRing.setAttribute('cy', ay.toFixed(1))
+  }
+  if (centerDot) {
+    centerDot.setAttribute('cx', ax.toFixed(1))
+    centerDot.setAttribute('cy', ay.toFixed(1))
+  }
+  if (endCap) {
+    endCap.setAttribute('x', (shelfEndX - 2).toFixed(1))
+    endCap.setAttribute('y', (shelfEndY - 2).toFixed(1))
+  }
 }
 
 function formatCalloutTransform(x: number, y: number, w: number, h: number): string {
@@ -83,6 +181,7 @@ interface CenterViewportProps {
   onOpenPartBench?: (partId: DesignPartId) => void
   onClosePartBench?: () => void
   onBenchSceneInfoChange?: (info: PartBenchSceneInfo | null) => void
+  onOpenInFaultLab?: (partId: DesignPartId) => void
   designOverlay?: React.ReactNode
   kioskCaption?: React.ReactNode
   hidden?: boolean
@@ -142,7 +241,9 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   onOpenPartBench,
   onBenchSceneInfoChange,
   onSectionCoordChange,
+  onContextMenuRequest,
   calloutElRef,
+  calloutSvgHandlesRef,
   seqCalloutElRef,
 }: {
   viewportRef: React.RefObject<ViewportEngine | null>
@@ -154,7 +255,9 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   onOpenPartBench?: (partId: DesignPartId) => void
   onBenchSceneInfoChange?: (info: PartBenchSceneInfo | null) => void
   onSectionCoordChange: (coordMm: number) => void
+  onContextMenuRequest: (req: ViewportContextMenuRequest | null) => void
   calloutElRef: React.RefObject<HTMLDivElement | null>
+  calloutSvgHandlesRef: React.RefObject<CalloutSvgHandles>
   seqCalloutElRef: React.RefObject<HTMLDivElement | null>
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -166,6 +269,8 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   const onOpenPartBenchRef = useRef(onOpenPartBench)
   const onBenchSceneInfoRef = useRef(onBenchSceneInfoChange)
   const onSectionCoordRef = useRef(onSectionCoordChange)
+  const onContextMenuRef = useRef(onContextMenuRequest)
+  const lastCalloutCoordsRef = useRef<CalloutCoords | null>(null)
   const lastCalloutKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -201,6 +306,10 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   }, [onSectionCoordChange])
 
   useEffect(() => {
+    onContextMenuRef.current = onContextMenuRequest
+  }, [onContextMenuRequest])
+
+  useEffect(() => {
     const el = containerRef.current
     if (!el) return
 
@@ -224,38 +333,37 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       onBodyArchetypeRef.current(arch)
     })
     const unsubCallout = engine.onCalloutUpdate((coords) => {
+      lastCalloutCoordsRef.current = coords
       if (coords === null) {
-        if (calloutElRef.current) {
-          calloutElRef.current.style.opacity = '0'
-        }
+        updateProjectedCalloutDom(null, calloutElRef.current, calloutSvgHandlesRef.current)
         if (lastCalloutKeyRef.current !== null) {
           lastCalloutKeyRef.current = null
           onCalloutMetaRef.current(null)
         }
         return
       }
-      if (lastCalloutKeyRef.current !== coords.partId) {
-        lastCalloutKeyRef.current = coords.partId
+      const nextKey = `${coords.partId}:${coords.isHovered ? 1 : 0}:${coords.isPinned ? 1 : 0}:${coords.moduleId ?? 'n'}`
+      if (lastCalloutKeyRef.current !== nextKey) {
+        lastCalloutKeyRef.current = nextKey
         onCalloutMetaRef.current({
           partId: coords.partId,
           partName: coords.partName,
           category: coords.category,
           isLegacyPart: coords.isLegacyPart,
+          isHovered: coords.isHovered,
+          isPinned: coords.isPinned,
+          moduleId: coords.moduleId,
           x: coords.x,
           y: coords.y,
           w: coords.width,
           h: coords.height,
         })
       }
-      const callout = calloutElRef.current
-      if (!callout) return
-      callout.style.opacity = '1'
-      callout.style.transform = formatCalloutTransform(
-        coords.x,
-        coords.y,
-        coords.width,
-        coords.height,
-      )
+      updateProjectedCalloutDom(coords, calloutElRef.current, calloutSvgHandlesRef.current)
+    })
+
+    const unsubContextMenu = engine.onContextMenuRequest((req) => {
+      onContextMenuRef.current(req)
     })
 
     const unsubSeq = engine.onOpeningSequenceChange((nextState) => {
@@ -300,13 +408,14 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       unsubBenchChange()
       unsubBenchOpen()
       unsubSectionCoord()
+      unsubContextMenu()
       engine.dispose()
       viewportRef.current = null
       if (import.meta.env.DEV) {
         window.__VOLTTWIN_VIEWPORT__ = null
       }
     }
-  }, [viewportRef, calloutElRef, seqCalloutElRef])
+  }, [viewportRef, calloutElRef, calloutSvgHandlesRef, seqCalloutElRef])
 
   return <div ref={containerRef} className="h-full w-full" />
 })
@@ -334,6 +443,7 @@ export function CenterViewport({
   onOpenPartBench,
   onClosePartBench,
   onBenchSceneInfoChange,
+  onOpenInFaultLab,
   designOverlay,
   kioskCaption,
   hidden = false,
@@ -342,6 +452,7 @@ export function CenterViewport({
   const [projection, setProjection] = useState<CameraProjection>('perspective')
   const [archetype, setArchetype] = useState<VehicleArchetypeId>('compact_suv')
   const [calloutMeta, setCalloutMeta] = useState<CalloutMeta | null>(null)
+  const [contextMenu, setContextMenu] = useState<ViewportContextMenuRequest | null>(null)
   const [seqState, setSeqState] = useState<OpeningSequenceUIState | null>(null)
   const [throttleActive, setThrottleActive] = useState<boolean>(false)
   const [brakeActive, setBrakeActive] = useState<boolean>(false)
@@ -356,13 +467,68 @@ export function CenterViewport({
   const onDriveInputRef = useRef(onDriveInput)
   const onClosePartBenchRef = useRef(onClosePartBench)
   const calloutElRef = useRef<HTMLDivElement | null>(null)
+  const calloutSvgHandlesRef = useRef<CalloutSvgHandles>({
+    svg: null,
+    shadowLine: null,
+    mainLine: null,
+    outerRing: null,
+    centerDot: null,
+    endCap: null,
+  })
+  const contextMenuRef = useRef<HTMLDivElement | null>(null)
+  const contextMenuOpenRef = useRef(false)
   const seqCalloutElRef = useRef<HTMLDivElement | null>(null)
   const seqActiveRef = useRef(false)
   const benchActiveRef = useRef(false)
 
+  const contextMenuVisible = !hidden && contextMenu !== null
+
   useEffect(() => {
     seqActiveRef.current = seqState?.active ?? false
   }, [seqState])
+
+  useEffect(() => {
+    contextMenuOpenRef.current = contextMenuVisible
+    viewportRef.current?.setCalloutHoverLock(contextMenuVisible)
+  }, [contextMenuVisible, viewportRef])
+
+  useEffect(() => {
+    if (!contextMenuVisible) return
+    const handlePointerDownOutside = (e: PointerEvent) => {
+      if (contextMenuRef.current && e.target instanceof Node && contextMenuRef.current.contains(e.target)) {
+        return
+      }
+      setContextMenu(null)
+    }
+    const handleBlur = () => setContextMenu(null)
+    window.addEventListener('pointerdown', handlePointerDownOutside, true)
+    window.addEventListener('blur', handleBlur)
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDownOutside, true)
+      window.removeEventListener('blur', handleBlur)
+    }
+  }, [contextMenuVisible])
+
+  useEffect(() => {
+    if (calloutMeta === null || seqState?.active || benchPartId !== null) return
+    updateProjectedCalloutDom(
+      {
+        x: calloutMeta.x,
+        y: calloutMeta.y,
+        width: calloutMeta.w,
+        height: calloutMeta.h,
+        partId: calloutMeta.partId,
+        partName: calloutMeta.partName,
+        category: calloutMeta.category,
+        isLegacyPart: calloutMeta.isLegacyPart,
+        isHovered: calloutMeta.isHovered,
+        isPinned: calloutMeta.isPinned,
+        moduleId: calloutMeta.moduleId,
+      },
+      calloutElRef.current,
+      calloutSvgHandlesRef.current,
+    )
+  }, [calloutMeta, seqState?.active, benchPartId])
 
   useEffect(() => {
     benchActiveRef.current = benchPartId !== null
@@ -500,6 +666,9 @@ export function CenterViewport({
       } else if (e.code === 'KeyC') {
         e.preventDefault()
         setSectionCutEnabled((prev) => !prev)
+      } else if (e.key === 'Escape' && contextMenuOpenRef.current) {
+        e.preventDefault()
+        setContextMenu(null)
       } else if (e.key === 'Escape' && benchActiveRef.current) {
         e.preventDefault()
         onClosePartBenchRef.current?.()
@@ -583,9 +752,19 @@ export function CenterViewport({
       : undefined
 
   const calloutPartId = calloutMeta?.partId ?? null
+  const activeTelemetryParts =
+    frame !== null
+      ? frame.all_parts && frame.all_parts.length > 0
+        ? frame.all_parts
+        : frame.parts
+      : []
   const calloutPart =
-    calloutPartId !== null && frame !== null
-      ? frame.parts.find((p) => p.part_id === calloutPartId)
+    calloutPartId !== null
+      ? activeTelemetryParts.find((p) => p.part_id === calloutPartId)
+      : undefined
+  const calloutModule =
+    calloutMeta?.moduleId !== null && calloutMeta?.moduleId !== undefined && frame !== null
+      ? frame.modules.find((m) => m.id === calloutMeta.moduleId)
       : undefined
 
   const modTempColor =
@@ -603,6 +782,26 @@ export function CenterViewport({
       : calloutPart.status === 'CRITICAL'
         ? 'var(--cae-accent-crimson)'
         : calloutPart.status === 'DEGRADED' || calloutPart.status === 'ELEVATED'
+          ? 'var(--cae-accent-amber)'
+          : 'var(--cae-accent-cyan)'
+
+  const calloutStrokeHex =
+    calloutPart === undefined
+      ? '#38bdf8'
+      : calloutPart.status === 'CRITICAL'
+        ? '#ef4444'
+        : calloutPart.status === 'DEGRADED' || calloutPart.status === 'ELEVATED'
+          ? '#f59e0b'
+          : '#38bdf8'
+
+  const calloutLiveTempC = calloutModule !== undefined ? calloutModule.temp_c : calloutPart?.temp_c
+  const calloutHealthPct = calloutPart?.health_pct
+  const calloutTempColor =
+    calloutLiveTempC === undefined
+      ? 'var(--cae-text-primary)'
+      : calloutLiveTempC >= 70
+        ? 'var(--cae-accent-crimson)'
+        : calloutLiveTempC >= 46
           ? 'var(--cae-accent-amber)'
           : 'var(--cae-accent-cyan)'
 
@@ -624,7 +823,9 @@ export function CenterViewport({
         onOpenPartBench={onOpenPartBench}
         onBenchSceneInfoChange={handleBenchSceneInfo}
         onSectionCoordChange={setSectionCoordMm}
+        onContextMenuRequest={setContextMenu}
         calloutElRef={calloutElRef}
+        calloutSvgHandlesRef={calloutSvgHandlesRef}
         seqCalloutElRef={seqCalloutElRef}
       />
 
@@ -1060,63 +1261,299 @@ export function CenterViewport({
       )}
 
       {calloutMeta !== null && !seqState?.active && benchPartId === null && (
+        <>
+          <svg
+            ref={(el) => {
+              calloutSvgHandlesRef.current.svg = el
+            }}
+            className="pointer-events-none absolute inset-0 z-10 h-full w-full overflow-visible transition-opacity duration-75"
+            style={{ opacity: 1 }}
+            aria-hidden="true"
+          >
+            <polyline
+              ref={(el) => {
+                calloutSvgHandlesRef.current.shadowLine = el
+              }}
+              fill="none"
+              stroke="#0B0E11"
+              strokeWidth="3.2"
+              strokeOpacity="0.88"
+              strokeLinejoin="miter"
+              strokeLinecap="square"
+            />
+            <polyline
+              ref={(el) => {
+                calloutSvgHandlesRef.current.mainLine = el
+              }}
+              fill="none"
+              stroke={calloutStrokeHex}
+              strokeWidth="1.35"
+              strokeOpacity="0.95"
+              strokeLinejoin="miter"
+              strokeLinecap="square"
+            />
+            <circle
+              ref={(el) => {
+                calloutSvgHandlesRef.current.outerRing = el
+              }}
+              r="5.5"
+              fill="none"
+              stroke={calloutStrokeHex}
+              strokeWidth="1.15"
+              strokeOpacity="0.85"
+            />
+            <circle
+              ref={(el) => {
+                calloutSvgHandlesRef.current.centerDot = el
+              }}
+              r="2.2"
+              fill={calloutStrokeHex}
+              stroke="#0B0E11"
+              strokeWidth="1"
+            />
+            <rect
+              ref={(el) => {
+                calloutSvgHandlesRef.current.endCap = el
+              }}
+              width="4"
+              height="4"
+              fill={calloutStrokeHex}
+              stroke="#0B0E11"
+              strokeWidth="0.8"
+            />
+          </svg>
+
+          <div
+            ref={calloutElRef}
+            onMouseEnter={() => {
+              if (calloutMeta.isPinned) {
+                viewportRef.current?.setCalloutHoverLock(true)
+              }
+            }}
+            onMouseLeave={() => {
+              if (calloutMeta.isPinned) {
+                viewportRef.current?.setCalloutHoverLock(false)
+              }
+            }}
+            className={`${
+              calloutMeta.isPinned && !calloutMeta.isHovered
+                ? 'pointer-events-auto'
+                : 'pointer-events-none'
+            } absolute top-0 left-0 z-10 min-w-[238px] max-w-[292px] border border-[var(--cae-border-strong)] bg-[var(--cae-bg-surface)] px-2.5 py-1.5 flex flex-col gap-1 transition-opacity duration-75`}
+            style={{
+              borderLeftWidth: '2px',
+              borderLeftColor: calloutStrokeHex,
+              opacity: 1,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="h-1.5 w-1.5 shrink-0"
+                  style={{ backgroundColor: calloutStatusColor }}
+                />
+                <span className="text-[9px] cae-status uppercase tracking-wider text-[var(--cae-text-muted)] truncate">
+                  {CATEGORY_DISPLAY_LABELS[calloutMeta.category]}
+                  {calloutMeta.moduleId !== null
+                    ? ` · M${String(calloutMeta.moduleId).padStart(2, '0')}`
+                    : ''}
+                </span>
+              </div>
+              {calloutMeta.isPinned && (
+                <div className="pointer-events-auto flex items-center gap-1 shrink-0">
+                  {onOpenPartBench && (
+                    <button
+                      type="button"
+                      data-active="false"
+                      data-tone="cyan"
+                      onClick={() => {
+                        viewportRef.current?.setCalloutHoverLock(false)
+                        onOpenPartBench(calloutMeta.partId)
+                      }}
+                      className="cae-detent h-[18px] px-1.5 gap-1 text-[8px] cae-status uppercase tracking-wider whitespace-nowrap"
+                      title="Inspect part alone on macro bench (or double-click 3D part)"
+                    >
+                      <Maximize2 className="h-2.5 w-2.5 text-[var(--cae-accent-cyan)]" />
+                      <span>Bench</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      viewportRef.current?.setCalloutHoverLock(false)
+                      viewportRef.current?.dismissCallout()
+                    }}
+                    className="text-[var(--cae-text-secondary)] hover:text-[var(--cae-text-primary)] p-0.5"
+                    aria-label="Dismiss part callout"
+                    title="Dismiss callout"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-[11px] cae-status font-semibold uppercase tracking-wide text-[var(--cae-text-primary)] truncate">
+                {calloutPart !== undefined ? calloutPart.name : calloutMeta.partName}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0 cae-telemetry text-[10px] tabular-nums">
+                <span className="font-semibold" style={{ color: calloutTempColor }}>
+                  {calloutLiveTempC !== undefined ? `${calloutLiveTempC.toFixed(1)}°C` : '--.-°C'}
+                </span>
+                <span className="text-[var(--cae-border-strong)]">|</span>
+                <span className="text-[var(--cae-text-primary)] font-semibold">
+                  {calloutHealthPct !== undefined ? `${calloutHealthPct.toFixed(0)}%` : '--%'}
+                </span>
+              </div>
+            </div>
+
+            <div className="border-t border-[var(--cae-border-hairline)] pt-0.5 text-[8px] cae-status uppercase tracking-wider text-[var(--cae-text-muted)] whitespace-nowrap">
+              CLICK FRAME · DBL-CLICK BENCH · RIGHT-CLICK ACTIONS
+            </div>
+          </div>
+        </>
+      )}
+
+      {!hidden && contextMenu !== null && (
         <div
-          ref={calloutElRef}
-          onMouseEnter={() => viewportRef.current?.setCalloutHoverLock(true)}
-          onMouseLeave={() => viewportRef.current?.setCalloutHoverLock(false)}
-          className="pointer-events-auto absolute top-0 left-0 z-10 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-2.5 py-1 flex items-center gap-2 transition-opacity duration-75"
+          ref={contextMenuRef}
+          onContextMenu={(e) => e.preventDefault()}
+          className="absolute z-30 w-[220px] border border-[var(--cae-border-strong)] bg-[var(--cae-bg-surface)] flex flex-col"
           style={{
-            opacity: 1,
-            transform: formatCalloutTransform(
-              calloutMeta.x,
-              calloutMeta.y,
-              calloutMeta.w,
-              calloutMeta.h,
-            ),
+            left: `${Math.min(
+              Math.max(contextMenu.viewportX, 8),
+              Math.max(8, contextMenu.viewportWidth - 228),
+            )}px`,
+            top: `${Math.min(
+              Math.max(contextMenu.viewportY, 8),
+              Math.max(8, contextMenu.viewportHeight - 238),
+            )}px`,
           }}
+          role="menu"
+          aria-label="3D Viewport Actions"
         >
-          <span
-            className="h-2 w-2 shrink-0"
-            style={{ backgroundColor: calloutStatusColor }}
-          />
-          <div className="flex flex-col leading-tight">
-            <span className="text-[10px] cae-status font-semibold uppercase tracking-wide text-[var(--cae-text-primary)] whitespace-nowrap">
-              {calloutPart !== undefined ? calloutPart.name : calloutMeta.partName}
+          <div className="px-2.5 py-1.5 border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-panel)] flex flex-col">
+            <span className="text-[9px] cae-status uppercase tracking-wider text-[var(--cae-text-muted)]">
+              {contextMenu.category !== null
+                ? `${CATEGORY_DISPLAY_LABELS[contextMenu.category]}${
+                    contextMenu.moduleId !== null
+                      ? ` · M${String(contextMenu.moduleId).padStart(2, '0')}`
+                      : ''
+                  }`
+                : 'VIEWPORT STAGE'}
             </span>
-            <span className="text-[9px] cae-telemetry text-[var(--cae-text-secondary)] whitespace-nowrap">
-              {calloutPart !== undefined
-                ? `${calloutPart.status} | ${calloutPart.temp_c.toFixed(1)}°C | ${calloutPart.health_pct.toFixed(0)}%`
-                : `${CATEGORY_DISPLAY_LABELS[calloutMeta.category]} | CAD HARDWARE`}
+            <span className="text-[11px] cae-status font-semibold uppercase tracking-wide text-[var(--cae-text-primary)] truncate">
+              {contextMenu.partName ?? 'No Part Picked'}
             </span>
           </div>
-          {onOpenPartBench && (
+
+          <div className="p-1 flex flex-col gap-0.5">
             <button
               type="button"
-              data-active="false"
-              data-tone="cyan"
+              role="menuitem"
+              disabled={contextMenu.partId === null || contextMenu.inBenchMode || !onOpenPartBench}
               onClick={() => {
-                viewportRef.current?.setCalloutHoverLock(false)
-                onOpenPartBench(calloutMeta.partId)
+                const targetId = contextMenu.partId
+                setContextMenu(null)
+                if (targetId !== null) {
+                  onOpenPartBench?.(targetId)
+                }
               }}
-              className="cae-detent ml-1 h-[20px] px-1.5 gap-1 text-[9px] cae-status uppercase tracking-wider whitespace-nowrap"
-              title="Open part on standalone macro inspection bench (or double-click 3D part)"
+              className="w-full px-2 py-1.5 flex items-center justify-between text-left text-[11px] cae-status text-[var(--cae-text-primary)] hover:bg-[var(--cae-bg-elevated)] hover:text-[var(--cae-accent-cyan)] disabled:opacity-40 disabled:pointer-events-none"
             >
-              <Maximize2 className="h-2.5 w-2.5 text-[var(--cae-accent-cyan)]" />
-              <span>Inspect Alone</span>
+              <span className="flex items-center gap-2">
+                <Maximize2 className="h-3.5 w-3.5 text-[var(--cae-accent-cyan)] shrink-0" />
+                <span>Inspect Alone</span>
+              </span>
+              <span className="text-[9px] cae-telemetry text-[var(--cae-text-muted)]">DBL</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              viewportRef.current?.setCalloutHoverLock(false)
-              viewportRef.current?.dismissCallout()
-            }}
-            className="ml-0.5 text-[var(--cae-text-secondary)] hover:text-[var(--cae-text-primary)]"
-            aria-label="Dismiss part callout"
-            title="Dismiss callout"
-          >
-            <X className="h-3 w-3" />
-          </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              disabled={contextMenu.partId === null && !contextMenu.inBenchMode}
+              onClick={() => {
+                const targetId = contextMenu.partId
+                setContextMenu(null)
+                if (targetId !== null) {
+                  onSelectPart(targetId)
+                  viewportRef.current?.focusPartCamera(targetId)
+                } else {
+                  viewportRef.current?.focusPartCamera(null)
+                }
+              }}
+              className="w-full px-2 py-1.5 flex items-center justify-between text-left text-[11px] cae-status text-[var(--cae-text-primary)] hover:bg-[var(--cae-bg-elevated)] hover:text-[var(--cae-accent-cyan)] disabled:opacity-40 disabled:pointer-events-none"
+            >
+              <span className="flex items-center gap-2">
+                <Crosshair className="h-3.5 w-3.5 text-[var(--cae-accent-cyan)] shrink-0" />
+                <span>Focus Camera</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              disabled={contextMenu.inBenchMode}
+              onClick={() => {
+                viewportRef.current?.toggleBodyXRay()
+                setContextMenu(null)
+              }}
+              className="w-full px-2 py-1.5 flex items-center justify-between text-left text-[11px] cae-status text-[var(--cae-text-primary)] hover:bg-[var(--cae-bg-elevated)] hover:text-[var(--cae-accent-cyan)] disabled:opacity-40 disabled:pointer-events-none"
+            >
+              <span className="flex items-center gap-2">
+                <Eye className="h-3.5 w-3.5 text-[var(--cae-accent-cyan)] shrink-0" />
+                <span>Toggle Body X-Ray</span>
+              </span>
+              <span
+                className={`text-[9px] cae-telemetry uppercase ${
+                  contextMenu.xRayEnabled
+                    ? 'text-[var(--cae-accent-cyan)]'
+                    : 'text-[var(--cae-text-muted)]'
+                }`}
+              >
+                {contextMenu.xRayEnabled ? 'ON' : 'SOLID'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              disabled={contextMenu.partId === null || !onOpenInFaultLab}
+              onClick={() => {
+                const targetId = contextMenu.partId
+                setContextMenu(null)
+                if (targetId !== null) {
+                  onOpenInFaultLab?.(targetId)
+                }
+              }}
+              className="w-full px-2 py-1.5 flex items-center justify-between text-left text-[11px] cae-status text-[var(--cae-text-primary)] hover:bg-[var(--cae-bg-elevated)] hover:text-[var(--cae-accent-amber)] disabled:opacity-40 disabled:pointer-events-none"
+            >
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="h-3.5 w-3.5 text-[var(--cae-accent-amber)] shrink-0" />
+                <span>Open in Fault Lab</span>
+              </span>
+            </button>
+
+            <div className="my-0.5 border-t border-[var(--cae-border-hairline)]" />
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setContextMenu(null)
+                setActiveView('iso')
+                viewportRef.current?.resetCamera()
+              }}
+              className="w-full px-2 py-1.5 flex items-center justify-between text-left text-[11px] cae-status text-[var(--cae-text-primary)] hover:bg-[var(--cae-bg-elevated)] hover:text-[var(--cae-accent-cyan)]"
+            >
+              <span className="flex items-center gap-2">
+                <RotateCcw className="h-3.5 w-3.5 text-[var(--cae-text-secondary)] shrink-0" />
+                <span>Reset Camera</span>
+              </span>
+              <span className="text-[9px] cae-telemetry text-[var(--cae-text-muted)]">[1]</span>
+            </button>
+          </div>
         </div>
       )}
 

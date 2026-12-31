@@ -1034,6 +1034,21 @@ export function App() {
     setBenchSceneInfo(null)
   }, [])
 
+  const handleOpenInFaultLab = useCallback(
+    (partId: DesignPartId) => {
+      setBenchInternalExplodePct(0)
+      setBenchPartId(null)
+      setBenchSceneInfo(null)
+      setIsolatedPartId(null)
+      setActiveTab('faults')
+      setSelectedPartId(partId)
+      viewportRef.current?.setPartBench(null)
+      viewportRef.current?.selectPart(partId)
+      commands.syncPartHistory(partId)
+    },
+    [commands],
+  )
+
   const handleDisplayModeChange = useCallback((nextMode: ViewportDisplayMode) => {
     setDisplayMode(nextMode)
     if (nextMode === 'thermal') {
@@ -1186,6 +1201,7 @@ export function App() {
             frame={latestFrame}
             catalog={partsCatalog}
             envPresets={envPresets}
+            selectedPartId={selectedPartId}
             onSelectPart={handleSelectPart}
             onTriggerPartFault={handleTriggerPartFault}
             onToggleLegacyFault={handleToggleLegacyFault}
@@ -1303,6 +1319,7 @@ export function App() {
           onOpenPartBench={handleOpenPartBench}
           onClosePartBench={handleClosePartBench}
           onBenchSceneInfoChange={setBenchSceneInfo}
+          onOpenInFaultLab={handleOpenInFaultLab}
           kioskCaption={
             autoDemo.active ? (
               <AutoDemoCaptionBar

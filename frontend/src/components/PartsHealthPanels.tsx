@@ -114,8 +114,16 @@ export function PartsLeftTreePanel({
 }) {
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [alertsOnly, setAlertsOnly] = useState<boolean>(false)
+  const itemButtonRefs = useRef<Partial<Record<DesignPartId, HTMLButtonElement | null>>>({})
   const isExploded = explodedFactor >= 0.5
   const isIsolated = isolatedPartId !== null
+
+  useEffect(() => {
+    const el = itemButtonRefs.current[selectedPartId]
+    if (el) {
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }
+  }, [selectedPartId])
 
   const filteredParts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -261,6 +269,9 @@ export function PartsLeftTreePanel({
                   return (
                     <button
                       key={part.part_id}
+                      ref={(el) => {
+                        itemButtonRefs.current[part.part_id] = el
+                      }}
                       type="button"
                       onClick={() => onSelectPart(part.part_id)}
                       className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors ${

@@ -27,6 +27,7 @@ uniform float uTemp;
 uniform float uTime;
 uniform float uFaultIntensity;
 uniform float uSelected;
+uniform float uHovered;
 uniform float uHealthMode;
 uniform float uThermalOverlay;
 uniform vec3 uHealthColor;
@@ -86,7 +87,8 @@ void main() {
   float seamDarken = mix(0.76, 1.0, cellSeam);
 
   vec3 finalColor = baseColor * shade * seamDarken + rim + thermalPulse;
-  finalColor = mix(finalColor, vec3(0.902, 0.929, 0.953), 0.24 * uSelected * fresnel);
+  float rimHighlight = clamp(max(uSelected * 0.65, uHovered * 0.95), 0.0, 1.0);
+  finalColor = mix(finalColor, vec3(0.76, 0.93, 1.0), 0.34 * rimHighlight * fresnel);
 
   float alpha = mix(1.0, 0.12, clamp(uDimmed, 0.0, 1.0));
   gl_FragColor = vec4(finalColor, alpha);
@@ -347,6 +349,7 @@ export function createThermalModuleMaterial(initialTempC = 25.0): THREE.ShaderMa
       uTime: { value: 0.0 },
       uFaultIntensity: { value: 0.0 },
       uSelected: { value: 0.0 },
+      uHovered: { value: 0.0 },
       uHealthMode: { value: 0.0 },
       uThermalOverlay: { value: 1.0 },
       uHealthColor: { value: new THREE.Color(0x38bdf8) },

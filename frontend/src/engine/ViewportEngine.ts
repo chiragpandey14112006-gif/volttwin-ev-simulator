@@ -104,18 +104,41 @@ export type OpeningCalloutMoveCallback = (coords: {
   height: number
   visible: boolean
 }) => void
-export type CalloutCoordsCallback = (
-  coords: {
-    x: number
-    y: number
-    width: number
-    height: number
-    partId: DesignPartId
-    partName: string
-    category: DesignCategoryId
-    isLegacyPart: boolean
-  } | null,
-) => void
+export interface CalloutCoords {
+  x: number
+  y: number
+  width: number
+  height: number
+  partId: DesignPartId
+  partName: string
+  category: DesignCategoryId
+  isLegacyPart: boolean
+  isHovered: boolean
+  isPinned: boolean
+  moduleId: number | null
+}
+export type CalloutCoordsCallback = (coords: CalloutCoords | null) => void
+
+export interface ViewportContextMenuRequest {
+  partId: DesignPartId | null
+  partName: string | null
+  category: DesignCategoryId | null
+  moduleId: number | null
+  viewportX: number
+  viewportY: number
+  viewportWidth: number
+  viewportHeight: number
+  xRayEnabled: boolean
+  inBenchMode: boolean
+}
+export type ViewportContextMenuCallback = (req: ViewportContextMenuRequest) => void
+
+interface PickAnchorTarget {
+  partId: DesignPartId
+  moduleId: number | null
+  obj: THREE.Object3D
+  localPoint: THREE.Vector3
+}
 
 interface CameraRigPose {
   position: THREE.Vector3
@@ -211,6 +234,7 @@ const GIZMO_SIZE_PX = 84
 const GIZMO_MARGIN_PX = 14
 const SWAP_HIGHLIGHT_DURATION_S = 0.8
 const PERSPECTIVE_FOV_DEG = 40
+const HOVER_RAYCAST_INTERVAL_MS = 28
 
 function createStudioSoftboxEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const studioScene = new THREE.Scene()
@@ -372,14 +396,26 @@ export class ViewportEngine {
   private raycaster = new THREE.Raycaster()
   private pointerNdc = new THREE.Vector2()
   private pointerDownPos = new THREE.Vector2()
+  private rightPointerDownPos = new THREE.Vector2()
   private pointerDirty = false
   private pendingPointerClientX = 0
   private pendingPointerClientY = 0
+  private lastHoverRaycastMs = 0
+  private isPointerInside = false
+  private isOrbitDragging = false
   private domRectLeft = 0
   private domRectTop = 0
   private domRectWidth = 1
   private domRectHeight = 1
   private domRectDirty = true
+  private hoveredModuleId: number | null = null
+  private hoveredAnchor: PickAnchorTarget | null = null
+  private pinnedAnchor: PickAnchorTarget | null = null
+  private contextAnchor: PickAnchorTarget | null = null
+  private spinningObjectSet = new Set<THREE.Object3D>()
+  private tmpBox3 = new THREE.Box3()
+  private tmpBoundingSphere = new THREE.Sphere()
+  private tmpAnchorWorld = new THREE.Vector3()
 
   private resizeObserver: ResizeObserver | null = null
   private rafId: number | null = null
@@ -511,6 +547,7 @@ export class ViewportEngine {
   private bodyArchetypeCallbacks = new Set<BodyArchetypeChangeCallback>()
   private benchChangeCallbacks = new Set<BenchChangeCallback>()
   private benchOpenRequestCallbacks = new Set<BenchOpenRequestCallback>()
+  private contextMenuCallbacks = new Set<ViewportContextMenuCallback>()
 
   private cameraLerpActive = false
   private autoOrbitEnabled = false
@@ -520,8 +557,16 @@ export class ViewportEngine {
   private readonly onPointerDownBound = (e: PointerEvent) => this.handlePointerDown(e)
   private readonly onPointerUpBound = (e: PointerEvent) => this.handlePointerUp(e)
   private readonly onPointerMoveBound = (e: PointerEvent) => this.handlePointerMove(e)
-  private readonly onPointerLeaveBound = () => this.handlePointerLeave()
+  private readonly onPointerEnterBound = () => {
+    this.isPointerInside = true
+    this.domRectDirty = true
+  }
+  private readonly onPointerLeaveBound = () => {
+    this.isPointerInside = false
+    this.handlePointerLeave()
+  }
   private readonly onDblClickBound = (e: MouseEvent) => this.handleDblClick(e)
+  private readonly onContextMenuBound = (e: MouseEvent) => this.handleContextMenu(e)
   private readonly onVisibilityChangeBound = () => this.handleVisibilityChange()
   private readonly tickBound = (nowMs: number) => this.handleAnimationFrame(nowMs)
 
@@ -582,9 +627,23 @@ export class ViewportEngine {
     this.applySectionClipToRig()
     this.bench.setClippingPlanes([this.sectionClipPlane])
     this.cachedPartIds = Object.keys(this.rig.parts) as DesignPartId[]
+    this.rebuildSpinningObjectSet()
     this.scene.add(this.rig.root)
     this.visualsDirty = true
     this.refreshPartVisuals()
+  }
+
+  private rebuildSpinningObjectSet(): void {
+    this.spinningObjectSet.clear()
+    for (const grp of this.rig.wheelSpinGroups) {
+      this.spinningObjectSet.add(grp)
+    }
+    for (const spin of this.rig.specHooks.eduSpinBindings) {
+      this.spinningObjectSet.add(spin.obj)
+    }
+    for (const rotor of this.rig.specHooks.radiatorFanRotors) {
+      this.spinningObjectSet.add(rotor)
+    }
   }
 
   private setupSectionReticle(): void {
@@ -823,7 +882,7 @@ export class ViewportEngine {
     controls.rotateSpeed = 0.72
     controls.zoomSpeed = 0.9
     controls.panSpeed = 0.75
-    controls.minDistance = 1.6
+    controls.minDistance = 0.85
     controls.maxDistance = 16.0
     controls.minZoom = 0.35
     controls.maxZoom = 4.5
@@ -834,17 +893,33 @@ export class ViewportEngine {
       if (this.openingSequence.isActive()) {
         this.cancelOpeningSequence(false)
       }
+      if (this.isOrbitDragging) {
+        renderer.domElement.style.cursor = 'grabbing'
+      }
+    })
+    controls.addEventListener('end', () => {
+      this.isOrbitDragging = false
+      if (this.isPointerInside && this.benchPartId === null) {
+        this.pointerDirty = true
+        this.lastHoverRaycastMs = 0
+        this.updateHoverFromPointer(performance.now())
+      } else {
+        renderer.domElement.style.cursor = 'grab'
+      }
     })
     controls.update()
     this.controls = controls
 
     this.startOpeningSequenceInternal(false)
 
+    renderer.domElement.style.cursor = 'grab'
     renderer.domElement.addEventListener('pointerdown', this.onPointerDownBound)
     renderer.domElement.addEventListener('pointerup', this.onPointerUpBound)
     renderer.domElement.addEventListener('pointermove', this.onPointerMoveBound)
+    renderer.domElement.addEventListener('pointerenter', this.onPointerEnterBound)
     renderer.domElement.addEventListener('pointerleave', this.onPointerLeaveBound)
     renderer.domElement.addEventListener('dblclick', this.onDblClickBound)
+    renderer.domElement.addEventListener('contextmenu', this.onContextMenuBound)
     document.addEventListener('visibilitychange', this.onVisibilityChangeBound)
 
     this.resizeObserver = new ResizeObserver((entries) => {
@@ -998,6 +1073,7 @@ export class ViewportEngine {
       hooks.brakeRotorMat.color.setHex(0x1f242d)
       hooks.brakeRotorMat.metalness = 0.35
       hooks.brakeRotorMat.roughness = 0.72
+      hooks.brakeRotorMat.userData.baseRoughness = 0.72
       hooks.brakeCaliperMat.userData.baseColorHex = 0xb45309
       hooks.brakeCaliperMat.color.setHex(0xb45309)
     } else {
@@ -1005,6 +1081,7 @@ export class ViewportEngine {
       hooks.brakeRotorMat.color.setHex(0x64748b)
       hooks.brakeRotorMat.metalness = 0.91
       hooks.brakeRotorMat.roughness = 0.23
+      hooks.brakeRotorMat.userData.baseRoughness = 0.23
       hooks.brakeCaliperMat.userData.baseColorHex = 0x334155
       hooks.brakeCaliperMat.color.setHex(0x334155)
     }
@@ -1200,11 +1277,49 @@ export class ViewportEngine {
   }
 
   setXRayOpacity(val: number): void {
-    const clamped = Math.min(Math.max(val, 0.0), 0.7)
+    const clamped = Math.min(Math.max(val, 0.0), 1.0)
     this.xRayOpacity = clamped
     if (!this.openingSequence.isActive()) {
       this.applyShellOpacity()
     }
+  }
+
+  isBodyXRayEnabled(): boolean {
+    return this.shellVisible && this.xRayOpacity < 0.55
+  }
+
+  toggleBodyXRay(): boolean {
+    if (!this.shellVisible) {
+      this.shellVisible = true
+      this.setXRayOpacity(0.18)
+      return true
+    }
+    const nextEnabled = !this.isBodyXRayEnabled()
+    this.setXRayOpacity(nextEnabled ? 0.18 : 1.0)
+    return nextEnabled
+  }
+
+  resetCamera(): void {
+    this.setCameraView('iso')
+  }
+
+  focusPartCamera(partId: DesignPartId | null): void {
+    if (this.openingSequence.isActive()) {
+      this.cancelOpeningSequence(false)
+    }
+    if (this.benchPartId !== null || partId === null) {
+      this.setCameraView('iso')
+      return
+    }
+    const matchingAnchor =
+      this.contextAnchor?.partId === partId
+        ? this.contextAnchor
+        : this.pinnedAnchor?.partId === partId
+          ? this.pinnedAnchor
+          : this.hoveredAnchor?.partId === partId
+            ? this.hoveredAnchor
+            : null
+    this.setSelectedPart(partId, true, matchingAnchor, true)
   }
 
   private applyShellOpacity(opacityOverride?: number): void {
@@ -1586,6 +1701,10 @@ export class ViewportEngine {
 
     this.calloutPinnedPartId = null
     this.hoveredPartId = null
+    this.hoveredModuleId = null
+    this.hoveredAnchor = null
+    this.pinnedAnchor = null
+    this.contextAnchor = null
     this.calloutHoverLocked = false
     if (this.lastCalloutEmitKey !== 'null') {
       this.lastCalloutEmitKey = 'null'
@@ -1644,7 +1763,7 @@ export class ViewportEngine {
       this.updateCameraProjections()
 
       if (this.controls) {
-        this.controls.minDistance = this.savedVehicleCameraPose?.minDistance ?? 1.6
+        this.controls.minDistance = this.savedVehicleCameraPose?.minDistance ?? 0.85
         this.controls.maxDistance = this.savedVehicleCameraPose?.maxDistance ?? 16.0
       }
       if (this.savedVehicleCameraPose) {
@@ -1696,6 +1815,10 @@ export class ViewportEngine {
     const arch = ARCHETYPE_DEFAULT_ARCHITECTURES[resolved]
     const rebuilt = swapRigVisualArchitecture(this.rig, arch)
     if (rebuilt) {
+      this.hoveredAnchor = null
+      this.pinnedAnchor = null
+      this.contextAnchor = null
+      this.rebuildSpinningObjectSet()
       this.applySectionClipToRig()
       this.applyShellOpacity()
       this.visualsDirty = true
@@ -1718,6 +1841,10 @@ export class ViewportEngine {
     const prevArchetype = this.rig.archetype
     const rebuilt = swapRigVisualArchitecture(this.rig, resolvedArch)
     if (rebuilt) {
+      this.hoveredAnchor = null
+      this.pinnedAnchor = null
+      this.contextAnchor = null
+      this.rebuildSpinningObjectSet()
       this.applySectionClipToRig()
       this.applyShellOpacity()
       this.visualsDirty = true
@@ -1754,6 +1881,10 @@ export class ViewportEngine {
     const resolvedArch = resolveVisualArchitectureFromProportions(nextProps)
     const prevArchetype = this.rig.archetype
     if (swapRigVisualArchitecture(this.rig, resolvedArch)) {
+      this.hoveredAnchor = null
+      this.pinnedAnchor = null
+      this.contextAnchor = null
+      this.rebuildSpinningObjectSet()
       this.applySectionClipToRig()
       this.applyShellOpacity()
       this.visualsDirty = true
@@ -1849,6 +1980,13 @@ export class ViewportEngine {
     }
   }
 
+  onContextMenuRequest(cb: ViewportContextMenuCallback): () => void {
+    this.contextMenuCallbacks.add(cb)
+    return () => {
+      this.contextMenuCallbacks.delete(cb)
+    }
+  }
+
   getSelectedModuleId(): number | null {
     return this.selectedModuleId
   }
@@ -1862,25 +2000,116 @@ export class ViewportEngine {
   }
 
   selectPart(partId: DesignPartId | null): void {
-    this.setSelectedPart(partId, false)
+    this.setSelectedPart(partId, false, null, false)
   }
 
   dismissCallout(): void {
     this.calloutPinnedPartId = null
+    this.pinnedAnchor = null
     this.emitCalloutPosition()
+  }
+
+  private resolveNonSpinningAncestor(obj: THREE.Object3D): THREE.Object3D {
+    let cur: THREE.Object3D | null = obj
+    while (cur !== null && cur !== this.rig.root) {
+      if (this.spinningObjectSet.has(cur) && cur.parent !== null) {
+        return cur.parent
+      }
+      cur = cur.parent
+    }
+    return obj
+  }
+
+  private buildAnchorTarget(
+    partId: DesignPartId,
+    moduleId: number | null,
+    hitObject: THREE.Object3D,
+    hitPoint: THREE.Vector3,
+  ): PickAnchorTarget {
+    if (moduleId !== null && hitObject instanceof THREE.Mesh) {
+      if (hitObject.geometry.boundingBox === null) {
+        hitObject.geometry.computeBoundingBox()
+      }
+      const box = hitObject.geometry.boundingBox
+      if (box) {
+        const localCenter = new THREE.Vector3()
+        box.getCenter(localCenter)
+        localCenter.y = box.max.y
+        return {
+          partId,
+          moduleId,
+          obj: hitObject,
+          localPoint: localCenter,
+        }
+      }
+    }
+    const carrier = this.resolveNonSpinningAncestor(hitObject)
+    carrier.updateMatrixWorld(true)
+    const localPoint = carrier.worldToLocal(hitPoint.clone())
+    return {
+      partId,
+      moduleId,
+      obj: carrier,
+      localPoint,
+    }
+  }
+
+  private computePartBoundsRadius(
+    partId: DesignPartId,
+    preferredObj: THREE.Object3D | null = null,
+  ): number {
+    this.tmpBox3.makeEmpty()
+    if (preferredObj !== null && preferredObj !== this.rig.root && isObjectChainVisible(preferredObj)) {
+      this.tmpBox3.setFromObject(preferredObj)
+    }
+    if (this.tmpBox3.isEmpty()) {
+      const binding = this.rig.parts[partId]
+      for (const mesh of binding.pickMeshes) {
+        if (isObjectChainVisible(mesh)) {
+          this.tmpBox3.expandByObject(mesh)
+        }
+      }
+    }
+    if (this.tmpBox3.isEmpty()) return 0.75
+    this.tmpBox3.getBoundingSphere(this.tmpBoundingSphere)
+    return Math.min(Math.max(this.tmpBoundingSphere.radius, 0.25), 2.2)
   }
 
   private computePartWorldAnchor(
     partId: DesignPartId,
     out: THREE.Vector3,
     useTargetExplode = false,
+    anchorOverride?: PickAnchorTarget | null,
   ): THREE.Vector3 {
+    if (
+      !useTargetExplode &&
+      anchorOverride &&
+      anchorOverride.partId === partId &&
+      isObjectChainVisible(anchorOverride.obj)
+    ) {
+      this.rig.root.updateMatrixWorld(true)
+      return out.copy(anchorOverride.localPoint).applyMatrix4(anchorOverride.obj.matrixWorld)
+    }
     const binding = this.rig.parts[partId]
     const entry =
       binding.movableEntries.find((e) => e.anchorMode !== 'sub_local' && e.obj.visible) ??
       binding.movableEntries[0]
     if (!entry) {
-      return out.copy(binding.anchorLocal)
+      this.rig.root.updateMatrixWorld()
+      return out.copy(binding.anchorLocal).applyMatrix4(this.rig.root.matrixWorld)
+    }
+    if (anchorOverride && anchorOverride.partId === partId) {
+      this.rig.root.updateMatrixWorld(true)
+      out.copy(anchorOverride.localPoint).applyMatrix4(anchorOverride.obj.matrixWorld)
+      if (useTargetExplode) {
+        this.tmpLerpVec.lerpVectors(
+          entry.assembledPosition,
+          entry.explodedPosition,
+          this.targetExplodeFactor,
+        )
+        out.add(this.tmpLerpVec).sub(entry.obj.position)
+      }
+      return out
     }
     if (useTargetExplode) {
       this.tmpLerpVec.lerpVectors(
@@ -1896,13 +2125,31 @@ export class ViewportEngine {
     return out.applyMatrix4(this.rig.root.matrixWorld)
   }
 
-  private focusCameraOnPart(partId: DesignPartId): void {
-    const focusPoint = this.computePartWorldAnchor(partId, new THREE.Vector3(), true)
+  private focusCameraOnPart(
+    partId: DesignPartId,
+    tight = false,
+    anchorOverride?: PickAnchorTarget | null,
+  ): void {
+    const focusPoint = this.computePartWorldAnchor(
+      partId,
+      new THREE.Vector3(),
+      true,
+      anchorOverride,
+    )
     this.controlsTargetGoal.copy(focusPoint)
     if (this.controls) {
       const offset = this.activeCamera.position.clone().sub(this.controls.target)
-      this.cameraTargetPos.copy(focusPoint).add(offset)
-      this.orthoTargetHalfHeight = this.orthoBaseHalfHeight
+      const curDist = Math.max(offset.length(), this.controls.minDistance)
+      const dir = offset.lengthSq() > 1e-6 ? offset.normalize() : new THREE.Vector3(0.7, 0.35, 0.62).normalize()
+      const partRadius = this.computePartBoundsRadius(partId, anchorOverride?.obj ?? null)
+      const idealTightDist = Math.min(Math.max(partRadius * 2.85, 1.35), 4.8)
+      const nextDist = tight
+        ? idealTightDist
+        : Math.min(curDist, Math.max(partRadius * 4.4, 2.65))
+      const clampedDist = Math.max(nextDist, this.controls.minDistance)
+      this.cameraTargetPos.copy(focusPoint).addScaledVector(dir, clampedDist)
+      this.orthoTargetHalfHeight =
+        Math.tan(THREE.MathUtils.degToRad(this.perspectiveCamera.fov * 0.5)) * clampedDist
       this.cameraLerpActive = true
     }
   }
@@ -1928,11 +2175,21 @@ export class ViewportEngine {
     }
   }
 
-  private setSelectedPart(partId: DesignPartId | null, notify = true): void {
+  private setSelectedPart(
+    partId: DesignPartId | null,
+    notify = true,
+    anchorOverride: PickAnchorTarget | null = null,
+    tightFocus = false,
+  ): void {
+    const alreadySelectedSameFromExternal =
+      !notify && !tightFocus && partId !== null && this.selectedPartId === partId
     this.selectedPartId = partId
     this.calloutPinnedPartId = partId
-    if (partId !== null) {
-      this.focusCameraOnPart(partId)
+    if (!alreadySelectedSameFromExternal) {
+      this.pinnedAnchor = anchorOverride
+      if (partId !== null) {
+        this.focusCameraOnPart(partId, tightFocus, anchorOverride)
+      }
     }
     this.visualsDirty = true
     this.refreshPartVisuals()
@@ -1959,8 +2216,11 @@ export class ViewportEngine {
     const packCategoryDimmed =
       this.focusedCategory !== null && this.focusedCategory !== 'energy_charging'
     const packSwapPulse = swapActive && this.swapHighlightPartId === 'battery_pack'
+    const packHoveredAll =
+      this.hoveredPartId === 'battery_pack' && this.hoveredModuleId === null
 
-    for (const mat of this.rig.moduleMaterials) {
+    for (let i = 0; i < this.rig.moduleMaterials.length; i++) {
+      const mat = this.rig.moduleMaterials[i]
       if (mat.uniforms.uHealthColor) {
         (mat.uniforms.uHealthColor.value as THREE.Color).setHex(HEALTH_COLORS_HEX[packStatus])
       }
@@ -1975,12 +2235,17 @@ export class ViewportEngine {
           ? Math.min(1.0, swapEnvelope * 1.4)
           : seqPackPulse
       }
+      if (mat.uniforms.uHovered) {
+        mat.uniforms.uHovered.value =
+          this.hoveredModuleId === i ? 1.0 : packHoveredAll ? 0.45 : 0.0
+      }
     }
     for (let i = 0; i < this.rig.moduleHighlightEdges.length; i++) {
       const modEdge = this.rig.moduleHighlightEdges[i]
       modEdge.visible = packVisible && (!isolating || this.isolatedPartId === 'battery_pack')
       if (modEdge.material instanceof THREE.LineBasicMaterial) {
         const isModSelected = this.selectedModuleId === i
+        const isModHovered = this.hoveredModuleId === i || packHoveredAll
         const isSeqPack = this.sequenceHighlightSet.has('battery_pack')
         if (packSwapPulse) {
           modEdge.material.color.setHex(0x38bdf8)
@@ -1988,6 +2253,9 @@ export class ViewportEngine {
         } else if (packCategoryDimmed) {
           modEdge.material.color.setHex(isModSelected ? 0x38bdf8 : 0xe6edf3)
           modEdge.material.opacity = 0.14
+        } else if (isModHovered) {
+          modEdge.material.color.setHex(0x7dd3fc)
+          modEdge.material.opacity = this.hoveredModuleId === i ? 1.0 : 0.85
         } else if (isModSelected || isSeqPack) {
           modEdge.material.color.setHex(0x38bdf8)
           modEdge.material.opacity = isModSelected ? 0.95 : 0.84
@@ -2039,8 +2307,9 @@ export class ViewportEngine {
       }
     }
 
-    const edgeHex =
-      isSwapTarget || isSelected || isHovered || isSeqHighlight || isCategoryHighlighted
+    const edgeHex = isHovered
+      ? 0x7dd3fc
+      : isSwapTarget || isSelected || isSeqHighlight || isCategoryHighlighted
         ? 0x38bdf8
         : HEALTH_COLORS_HEX[status]
     const edgeOpacity = !meshVisible
@@ -2049,13 +2318,15 @@ export class ViewportEngine {
         ? 0.14
         : isSwapTarget
           ? 0.55 + 0.45 * swapEnvelope
-          : isSelected || isHovered || isSeqHighlight
-            ? 0.96
-            : isCategoryHighlighted
-              ? 0.85
-              : status === 'NOMINAL'
-                ? 0.52
-                : 0.88
+          : isHovered
+            ? 1.0
+            : isSelected || isSeqHighlight
+              ? 0.96
+              : isCategoryHighlighted
+                ? 0.85
+                : status === 'NOMINAL'
+                  ? 0.52
+                  : 0.88
     for (const edge of binding.edges) {
       edge.visible = meshVisible
       if (edge.material instanceof THREE.LineBasicMaterial) {
@@ -2092,7 +2363,7 @@ export class ViewportEngine {
       this.thermalOverlayEnabled &&
       !isCategoryDimmed &&
       isIsolatedTarget &&
-      !(isSwapTarget || isSelected || isHovered || isSeqHighlight || status === 'CRITICAL')
+      !(isSwapTarget || status === 'CRITICAL')
 
     const emissiveHex =
       isSwapTarget || isSelected || isHovered || isSeqHighlight
@@ -2114,20 +2385,33 @@ export class ViewportEngine {
               ? 0.28
               : status === 'ELEVATED'
                 ? 0.18
-                : isSelected || isHovered || isSeqHighlight
-                  ? 0.24
-                  : 0.08
+                : isHovered
+                  ? 0.06
+                  : isSelected || isSeqHighlight
+                    ? 0.08
+                    : 0.04
           : partId === 'brake_system' && !inHealthMode && !this.thermalOverlayEnabled && brakeGlowFactor > 0.05
             ? 0.18 + 0.62 * brakeGlowFactor
             : status === 'CRITICAL'
               ? 0.24 + 0.20 * pulseWave
-              : isSelected || isHovered || isSeqHighlight
-                ? 0.24
-                : isCategoryHighlighted
-                  ? 0.12
-                  : stress * 0.10
+              : isHovered
+                ? 0.035
+                : isSelected || isSeqHighlight
+                  ? 0.045
+                  : isCategoryHighlighted
+                    ? 0.08
+                    : stress * 0.09
 
     for (const mat of binding.solidMaterials) {
+      if (typeof mat.userData.baseRoughness !== 'number') {
+        mat.userData.baseRoughness = mat.roughness
+      }
+      if (typeof mat.userData.baseEnvMapIntensity !== 'number') {
+        mat.userData.baseEnvMapIntensity = mat.envMapIntensity
+      }
+      const baseRoughness = mat.userData.baseRoughness as number
+      const baseEnvIntensity = mat.userData.baseEnvMapIntensity as number
+
       if (inHealthMode && binding.isLegacyPart && isIsolatedTarget && partId !== 'hv_busbar_harness') {
         mat.color.setHex(HEALTH_SOLID_HEX[status])
       } else {
@@ -2142,6 +2426,18 @@ export class ViewportEngine {
         mat.emissive.setHex(emissiveHex)
       }
       mat.emissiveIntensity = emissiveStrength
+
+      if (!isCategoryDimmed && (isHovered || isSelected || isSeqHighlight)) {
+        mat.roughness = isHovered
+          ? Math.max(0.14, baseRoughness * 0.62)
+          : Math.max(0.18, baseRoughness * 0.78)
+        mat.envMapIntensity = isHovered
+          ? Math.min(2.6, Math.max(baseEnvIntensity * 1.45, baseEnvIntensity + 0.55))
+          : Math.min(2.1, Math.max(baseEnvIntensity * 1.25, baseEnvIntensity + 0.3))
+      } else {
+        mat.roughness = baseRoughness
+        mat.envMapIntensity = baseEnvIntensity
+      }
 
       if (isThermalHighlightTarget) {
         const role = mat.userData.thermalRole
@@ -2308,8 +2604,14 @@ export class ViewportEngine {
   private pickTargetAtClient(
     clientX: number,
     clientY: number,
-  ): { moduleId: number | null; partId: DesignPartId | null } {
-    if (!this.syncDomRectCache()) return { moduleId: null, partId: null }
+  ): {
+    moduleId: number | null
+    partId: DesignPartId | null
+    anchor: PickAnchorTarget | null
+  } {
+    if (!this.syncDomRectCache()) {
+      return { moduleId: null, partId: null, anchor: null }
+    }
     this.pointerNdc.x = ((clientX - this.domRectLeft) / this.domRectWidth) * 2 - 1
     this.pointerNdc.y = -((clientY - this.domRectTop) / this.domRectHeight) * 2 + 1
     this.raycaster.setFromCamera(this.pointerNdc, this.activeCamera)
@@ -2320,57 +2622,187 @@ export class ViewportEngine {
         (!this.sectionCutState.enabled ||
           this.sectionClipPlane.distanceToPoint(hit.point) >= -1e-4),
     )
-    if (!first) return { moduleId: null, partId: null }
+    if (!first) return { moduleId: null, partId: null, anchor: null }
     const rawMod = first.object.userData.moduleId
     const rawPart = first.object.userData.partId
-    return {
-      moduleId: typeof rawMod === 'number' ? rawMod : null,
-      partId: typeof rawPart === 'string' ? (rawPart as DesignPartId) : null,
-    }
+    const moduleId = typeof rawMod === 'number' ? rawMod : null
+    const partId = typeof rawPart === 'string' ? (rawPart as DesignPartId) : null
+    const anchor =
+      partId !== null ? this.buildAnchorTarget(partId, moduleId, first.object, first.point) : null
+    return { moduleId, partId, anchor }
   }
 
   private handlePointerDown(e: PointerEvent): void {
-    this.pointerDownPos.set(e.clientX, e.clientY)
+    const dom = this.renderer?.domElement
+    if (e.button === 0) {
+      this.pointerDownPos.set(e.clientX, e.clientY)
+      this.isOrbitDragging = true
+      if (dom) dom.style.cursor = 'grabbing'
+    } else if (e.button === 2) {
+      this.rightPointerDownPos.set(e.clientX, e.clientY)
+      this.isOrbitDragging = true
+      if (dom) dom.style.cursor = 'grabbing'
+    } else if (e.button === 1) {
+      this.isOrbitDragging = true
+      if (dom) dom.style.cursor = 'grabbing'
+    }
   }
 
   private handlePointerUp(e: PointerEvent): void {
-    if (this.benchPartId !== null) return
+    this.isOrbitDragging = false
+    if (e.button !== 0) {
+      if (this.benchPartId === null && this.isPointerInside) {
+        this.pendingPointerClientX = e.clientX
+        this.pendingPointerClientY = e.clientY
+        this.updateHoverFromPointer(performance.now())
+      } else {
+        const dom = this.renderer?.domElement
+        if (dom) dom.style.cursor = 'grab'
+      }
+      return
+    }
+    if (this.benchPartId !== null) {
+      const dom = this.renderer?.domElement
+      if (dom) dom.style.cursor = 'grab'
+      return
+    }
     const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
-    if (dist > 5) return
-    const { moduleId, partId } = this.pickTargetAtClient(e.clientX, e.clientY)
+    if (dist > 5) {
+      this.pendingPointerClientX = e.clientX
+      this.pendingPointerClientY = e.clientY
+      this.updateHoverFromPointer(performance.now())
+      return
+    }
+    const { moduleId, partId, anchor } = this.pickTargetAtClient(e.clientX, e.clientY)
     if (this.openingSequence.isActive() && (moduleId !== null || partId !== null)) {
       this.cancelOpeningSequence(false)
     }
     this.setSelectedModule(moduleId, true)
     if (partId !== null) {
-      this.setSelectedPart(partId, true)
+      this.setSelectedPart(partId, true, anchor, false)
     } else if (this.calloutPinnedPartId !== null) {
       this.dismissCallout()
     }
+    const dom = this.renderer?.domElement
+    if (dom) dom.style.cursor = partId !== null ? 'pointer' : 'grab'
   }
 
   private handleDblClick(e: MouseEvent): void {
     if (this.benchPartId !== null) return
-    const { partId } = this.pickTargetAtClient(e.clientX, e.clientY)
+    const { partId, anchor } = this.pickTargetAtClient(e.clientX, e.clientY)
     if (partId === null) return
     if (this.openingSequence.isActive()) {
       this.cancelOpeningSequence(false)
     }
-    this.setSelectedPart(partId, true)
+    this.pinnedAnchor = anchor
+    this.selectedPartId = partId
+    this.visualsDirty = true
+    this.refreshPartVisuals()
+    for (const cb of this.designPartSelectCallbacks) cb(partId)
+    const legacyTarget = isLegacyPartId(partId) ? partId : null
+    for (const cb of this.partSelectCallbacks) cb(legacyTarget)
     for (const cb of this.benchOpenRequestCallbacks) {
       cb(partId)
     }
   }
 
+  private handleContextMenu(e: MouseEvent): void {
+    e.preventDefault()
+    if (!this.syncDomRectCache() || this.contextMenuCallbacks.size === 0) return
+
+    const panDist = Math.hypot(
+      e.clientX - this.rightPointerDownPos.x,
+      e.clientY - this.rightPointerDownPos.y,
+    )
+    if (panDist > 5) return
+
+    const viewportX = e.clientX - this.domRectLeft
+    const viewportY = e.clientY - this.domRectTop
+
+    if (this.benchPartId !== null) {
+      const binding = this.rig.parts[this.benchPartId]
+      const req: ViewportContextMenuRequest = {
+        partId: this.benchPartId,
+        partName: binding?.name ?? this.benchPartId,
+        category: binding?.category ?? null,
+        moduleId: null,
+        viewportX,
+        viewportY,
+        viewportWidth: this.width,
+        viewportHeight: this.height,
+        xRayEnabled: this.isBodyXRayEnabled(),
+        inBenchMode: true,
+      }
+      for (const cb of this.contextMenuCallbacks) cb(req)
+      return
+    }
+
+    const { partId, moduleId, anchor } = this.pickTargetAtClient(e.clientX, e.clientY)
+    this.contextAnchor = anchor
+    if (partId !== null) {
+      if (this.openingSequence.isActive()) {
+        this.cancelOpeningSequence(false)
+      }
+      if (this.hoveredPartId !== partId || this.hoveredModuleId !== moduleId) {
+        this.hoveredPartId = partId
+        this.hoveredModuleId = moduleId
+        this.hoveredAnchor = anchor
+        this.visualsDirty = true
+        this.refreshPartVisuals()
+      }
+    }
+    const binding = partId !== null ? this.rig.parts[partId] : null
+    const req: ViewportContextMenuRequest = {
+      partId,
+      partName: binding ? binding.name : null,
+      category: binding ? binding.category : null,
+      moduleId,
+      viewportX,
+      viewportY,
+      viewportWidth: this.width,
+      viewportHeight: this.height,
+      xRayEnabled: this.isBodyXRayEnabled(),
+      inBenchMode: false,
+    }
+    for (const cb of this.contextMenuCallbacks) cb(req)
+  }
+
   private handlePointerMove(e: PointerEvent): void {
-    if (this.benchPartId !== null) return
+    const dom = this.renderer?.domElement
+    if ((e.buttons & 7) !== 0) {
+      this.isOrbitDragging = true
+      this.pointerDirty = false
+      if (dom && dom.style.cursor !== 'grabbing') {
+        dom.style.cursor = 'grabbing'
+      }
+      return
+    }
+    if (this.isOrbitDragging) {
+      this.isOrbitDragging = false
+    }
+    if (this.benchPartId !== null) {
+      if (dom && dom.style.cursor !== 'grab') {
+        dom.style.cursor = 'grab'
+      }
+      return
+    }
     this.pendingPointerClientX = e.clientX
     this.pendingPointerClientY = e.clientY
-    this.pointerDirty = true
+    const nowMs = performance.now()
+    if (
+      !this.calloutHoverLocked &&
+      nowMs - this.lastHoverRaycastMs >= HOVER_RAYCAST_INTERVAL_MS
+    ) {
+      this.pointerDirty = false
+      this.updateHoverFromPointer(nowMs)
+    } else {
+      this.pointerDirty = true
+    }
   }
 
   private handlePointerLeave(): void {
     this.pointerDirty = false
+    this.isOrbitDragging = false
     const dom = this.renderer?.domElement
     if (dom) {
       dom.style.cursor = 'grab'
@@ -2378,23 +2810,30 @@ export class ViewportEngine {
     if (this.calloutHoverLocked || this.benchPartId !== null) {
       return
     }
-    if (this.hoveredPartId !== null) {
+    if (this.hoveredPartId !== null || this.hoveredModuleId !== null) {
       this.hoveredPartId = null
+      this.hoveredModuleId = null
+      this.hoveredAnchor = null
       this.visualsDirty = true
       for (const cb of this.designPartHoverCallbacks) cb(null)
       for (const cb of this.partHoverCallbacks) cb(null)
     }
   }
 
-  private updateHoverFromPointer(): void {
+  private updateHoverFromPointer(nowMs = performance.now()): void {
+    this.lastHoverRaycastMs = nowMs
     const dom = this.renderer?.domElement
     if (!dom) return
+    if (this.isOrbitDragging) {
+      if (dom.style.cursor !== 'grabbing') dom.style.cursor = 'grabbing'
+      return
+    }
     if (this.benchPartId !== null) {
       if (dom.style.cursor !== 'grab') dom.style.cursor = 'grab'
       return
     }
     if (this.calloutHoverLocked) return
-    const { partId } = this.pickTargetAtClient(
+    const { partId, moduleId, anchor } = this.pickTargetAtClient(
       this.pendingPointerClientX,
       this.pendingPointerClientY,
     )
@@ -2402,15 +2841,21 @@ export class ViewportEngine {
     if (dom.style.cursor !== nextCursor) {
       dom.style.cursor = nextCursor
     }
-    if (partId !== this.hoveredPartId) {
+    this.hoveredAnchor = anchor
+    const partChanged = partId !== this.hoveredPartId
+    const moduleChanged = moduleId !== this.hoveredModuleId
+    if (partChanged || moduleChanged) {
       this.hoveredPartId = partId
+      this.hoveredModuleId = moduleId
       this.visualsDirty = true
-      for (const cb of this.designPartHoverCallbacks) {
-        cb(partId)
-      }
-      const legacyTarget = partId !== null && isLegacyPartId(partId) ? partId : null
-      for (const cb of this.partHoverCallbacks) {
-        cb(legacyTarget)
+      if (partChanged) {
+        for (const cb of this.designPartHoverCallbacks) {
+          cb(partId)
+        }
+        const legacyTarget = partId !== null && isLegacyPartId(partId) ? partId : null
+        for (const cb of this.partHoverCallbacks) {
+          cb(legacyTarget)
+        }
       }
     }
   }
@@ -2457,6 +2902,7 @@ export class ViewportEngine {
 
   private emitCalloutPosition(): void {
     if (this.calloutCallbacks.size === 0 || this.width <= 0 || this.height <= 0) return
+    const isHovered = this.hoveredPartId !== null
     const targetPartId = this.hoveredPartId ?? this.calloutPinnedPartId
     if (targetPartId === null || this.partVisibilityOverrides.get(targetPartId) === false) {
       if (this.lastCalloutEmitKey !== 'null') {
@@ -2465,9 +2911,23 @@ export class ViewportEngine {
       }
       return
     }
+    const isPinned = this.calloutPinnedPartId === targetPartId
+    const activeAnchor = isHovered
+      ? this.hoveredAnchor?.partId === targetPartId
+        ? this.hoveredAnchor
+        : null
+      : this.pinnedAnchor?.partId === targetPartId
+        ? this.pinnedAnchor
+        : null
+    const moduleId = isHovered
+      ? this.hoveredModuleId
+      : targetPartId === 'battery_pack'
+        ? this.selectedModuleId
+        : null
+
     const binding = this.rig.parts[targetPartId]
-    this.computePartWorldAnchor(targetPartId, this.tmpProjectVec, false)
-    this.tmpProjectVec.project(this.activeCamera)
+    this.computePartWorldAnchor(targetPartId, this.tmpAnchorWorld, false, activeAnchor)
+    this.tmpProjectVec.copy(this.tmpAnchorWorld).project(this.activeCamera)
     if (this.tmpProjectVec.z > 1.0) {
       if (this.lastCalloutEmitKey !== 'null') {
         this.lastCalloutEmitKey = 'null'
@@ -2477,7 +2937,7 @@ export class ViewportEngine {
     }
     const x = (this.tmpProjectVec.x * 0.5 + 0.5) * this.width
     const y = (-this.tmpProjectVec.y * 0.5 + 0.5) * this.height
-    const emitKey = `${targetPartId}:${Math.round(x)}:${Math.round(y)}:${this.width}:${this.height}`
+    const emitKey = `${targetPartId}:${isHovered ? 1 : 0}:${isPinned ? 1 : 0}:${moduleId ?? 'n'}:${Math.round(x)}:${Math.round(y)}:${this.width}:${this.height}`
     if (emitKey === this.lastCalloutEmitKey) return
     this.lastCalloutEmitKey = emitKey
     for (const cb of this.calloutCallbacks) {
@@ -2490,6 +2950,9 @@ export class ViewportEngine {
         partName: binding.name,
         category: binding.category,
         isLegacyPart: binding.isLegacyPart,
+        isHovered,
+        isPinned,
+        moduleId,
       })
     }
   }
@@ -2722,9 +3185,12 @@ export class ViewportEngine {
       }
     }
 
-    if (this.pointerDirty) {
-      this.pointerDirty = false
-      this.updateHoverFromPointer()
+    if (this.pointerDirty && !this.isOrbitDragging) {
+      const nowMs = performance.now()
+      if (nowMs - this.lastHoverRaycastMs >= HOVER_RAYCAST_INTERVAL_MS) {
+        this.pointerDirty = false
+        this.updateHoverFromPointer(nowMs)
+      }
     }
 
     const morphed = this.stepProportionsMorph(dt)
@@ -3023,8 +3489,10 @@ export class ViewportEngine {
       dom.removeEventListener('pointerdown', this.onPointerDownBound)
       dom.removeEventListener('pointerup', this.onPointerUpBound)
       dom.removeEventListener('pointermove', this.onPointerMoveBound)
+      dom.removeEventListener('pointerenter', this.onPointerEnterBound)
       dom.removeEventListener('pointerleave', this.onPointerLeaveBound)
       dom.removeEventListener('dblclick', this.onDblClickBound)
+      dom.removeEventListener('contextmenu', this.onContextMenuBound)
       dom.remove()
     }
 
@@ -3083,6 +3551,7 @@ export class ViewportEngine {
     this.sequenceCalloutMoveCallbacks.clear()
     this.benchChangeCallbacks.clear()
     this.benchOpenRequestCallbacks.clear()
+    this.contextMenuCallbacks.clear()
     this.sectionCoordCallbacks.clear()
   }
 }

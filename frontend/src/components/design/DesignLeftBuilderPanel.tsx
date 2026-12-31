@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -102,6 +102,16 @@ export function DesignLeftBuilderPanel({
   const normalizedQuery = searchQuery.trim().toLowerCase()
   const allExpanded =
     categories.length > 0 && categories.every((c) => expandedCategories.has(c.category_id))
+
+  const partCardRefs = useRef<Partial<Record<DesignPartId, HTMLDivElement | null>>>({})
+
+  useEffect(() => {
+    if (!selectedPartId) return
+    const el = partCardRefs.current[selectedPartId]
+    if (el) {
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }
+  }, [selectedPartId, expandedCategories])
 
   const visiblePartsByCategory = useMemo(() => {
     const out = new Map<DesignCategoryId, DesignV2PartItem[]>()
@@ -391,6 +401,9 @@ export function DesignLeftBuilderPanel({
                       return (
                         <div
                           key={part.part_id}
+                          ref={(el) => {
+                            partCardRefs.current[part.part_id] = el
+                          }}
                           className={`border transition-colors ${
                             isPartOpen
                               ? 'border-[#38BDF8] bg-[#12161C]'

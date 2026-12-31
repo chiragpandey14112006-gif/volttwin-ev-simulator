@@ -1,16 +1,39 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Flame, ShieldAlert, Terminal, Wrench } from 'lucide-react'
-import type {
-  DesignPartCatalogItem,
-  EnvironmentPresetId,
-  EnvironmentPresetInfo,
-  EventLogEntry,
-  FaultName,
-  PartId,
-  SubsystemGroup,
-  TelemetryFrame,
+import {
+  type DesignPartCatalogItem,
+  type DesignPartId,
+  type EnvironmentPresetId,
+  type EnvironmentPresetInfo,
+  type EventLogEntry,
+  type FaultName,
+  isLegacyPartId,
+  type PartId,
+  type SubsystemGroup,
+  type TelemetryFrame,
 } from '../types/telemetry'
 import { ComplexControlCard, ToggleHint } from './ToggleHint'
+
+const EXTENDED_FAULT_PART_MAP: Record<Exclude<DesignPartId, PartId>, PartId> = {
+  ccs2_charge_port: 'obc_charger',
+  reduction_gearbox: 'pmsm_motor',
+  vcu_controller: 'traction_inverter',
+  hv_pdu_junction: 'hv_busbar_harness',
+  aux_12v_battery: 'dcdc_converter',
+  radiator_fan_module: 'cooling_loop',
+  battery_thermal_plate: 'battery_pack',
+  abs_esp_module: 'brake_system',
+  body_safety_cage: 'suspension_struts',
+  underbody_skid_plate: 'battery_pack',
+  eps_steering_rack: 'suspension_struts',
+  adas_tcu_suite: 'bms_controller',
+}
+
+function resolveFaultTargetPartId(selectedPartId: DesignPartId | null | undefined): PartId | null {
+  if (!selectedPartId) return null
+  if (isLegacyPartId(selectedPartId)) return selectedPartId
+  return EXTENDED_FAULT_PART_MAP[selectedPartId]
+}
 
 interface ScenarioShortcut {
   id: string
@@ -74,6 +97,7 @@ export function FaultLabLeftSwitchesPanel({
   frame,
   catalog,
   envPresets,
+  selectedPartId,
   onSelectPart,
   onTriggerPartFault,
   onToggleLegacyFault,
@@ -82,6 +106,7 @@ export function FaultLabLeftSwitchesPanel({
   frame: TelemetryFrame | null
   catalog: readonly DesignPartCatalogItem[]
   envPresets: readonly EnvironmentPresetInfo[]
+  selectedPartId?: DesignPartId | null
   onSelectPart: (partId: PartId) => void
   onTriggerPartFault: (partId: PartId, enabled: boolean) => void
   onToggleLegacyFault: (fault: FaultName, enabled: boolean) => void
@@ -92,6 +117,17 @@ export function FaultLabLeftSwitchesPanel({
   ) => void
 }) {
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null)
+  const switchRowRefs = useRef<Partial<Record<PartId, HTMLDivElement | null>>>({})
+  const focusedFaultPartId = resolveFaultTargetPartId(selectedPartId)
+
+  useEffect(() => {
+    if (!focusedFaultPartId) return
+    const el = switchRowRefs.current[focusedFaultPartId]
+    if (el) {
+      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }
+  }, [focusedFaultPartId])
+
   const parts = frame?.parts ?? []
   const partMap = new Map(parts.map((p) => [p.part_id, p]))
   const activeFaultSet = new Set(frame?.active_faults ?? [])
@@ -195,11 +231,19 @@ export function FaultLabLeftSwitchesPanel({
                     (entry.part_id === 'battery_pack' && activeFaultSet.has('hot_cell_mod04')) ||
                     (entry.part_id === 'cooling_loop' && activeFaultSet.has('coolant_pump_failure'))
                   const hasAutoDtc = (live?.dtc_codes.length ?? 0) > 0 && !active
+                  const isFocused = focusedFaultPartId === entry.part_id
                   return (
                     <div
                       key={entry.part_id}
+                      ref={(el) => {
+                        switchRowRefs.current[entry.part_id] = el
+                      }}
                       onClick={() => onSelectPart(entry.part_id)}
-                      className="px-3 py-2.5 flex flex-col gap-1.5 cursor-pointer hover:bg-[#171C24] transition-colors"
+                      className={`px-3 py-2.5 flex flex-col gap-1.5 cursor-pointer transition-colors border-l-2 ${
+                        isFocused
+                          ? 'bg-[#171C24] border-[#38BDF8]'
+                          : 'border-transparent hover:bg-[#171C24]'
+                      }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">

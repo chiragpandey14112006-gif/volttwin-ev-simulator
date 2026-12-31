@@ -18,6 +18,8 @@ export function makePartMat(
     userData: {
       baseColorHex: color,
       baseEmissiveHex: emissive,
+      baseRoughness: roughness,
+      baseEnvMapIntensity: envMapIntensity,
       baseOpacity: 1.0,
       baseTransparent: false,
       baseDepthWrite: true,
@@ -47,6 +49,8 @@ export function makeGlazingPartMat(
     userData: {
       baseColorHex: color,
       baseEmissiveHex: emissive,
+      baseRoughness: 0.08,
+      baseEnvMapIntensity: 1.6,
       baseOpacity: opacity,
       baseTransparent: true,
       baseDepthWrite: false,

@@ -316,6 +316,37 @@ export interface EduSpinBinding {
   ratio: number
 }
 
+export interface ChassisCornerKinematics {
+  signX: number
+  side: number
+  baseArmSpan: number
+  baseUpperSpan: number
+  baseCoiloverLen: number
+  baseTieRodSpan: number
+  armPivotGroup: THREE.Group
+  upperArmPivotGroup: THREE.Group | null
+  coiloverGroup: THREE.Group
+  tieRodPivotGroup: THREE.Group | null
+}
+
+export interface HalfShaftKinematics {
+  isFront: boolean
+  side: number
+  baseSpanZ: number
+  pivotGroup: THREE.Group
+}
+
+export interface ChassisKinematicsHooks {
+  frontSubframe: THREE.Group | null
+  rearSubframe: THREE.Group | null
+  swayBarFront: THREE.Group | null
+  swayBarRear: THREE.Group | null
+  steeringRackGroup: THREE.Group | null
+  steeringRackBody: THREE.Group | null
+  corners: ChassisCornerKinematics[]
+  halfShafts: HalfShaftKinematics[]
+}
+
 export interface SpecVisualHooks {
   bmsLedMat: THREE.MeshStandardMaterial
   ccs2LedMat: THREE.MeshStandardMaterial
@@ -330,6 +361,7 @@ export interface SpecVisualHooks {
   strutDynamicGroups: Array<{ group: THREE.Group; baseY: number }>
   tireMat: THREE.MeshStandardMaterial
   alloyMat: THREE.MeshStandardMaterial
+  wheelAccentMat: THREE.MeshStandardMaterial
   inverterBodyMat: THREE.MeshStandardMaterial
   batteryRailMat: THREE.MeshStandardMaterial
   chargeStationGroup: THREE.Group
@@ -343,6 +375,7 @@ export interface SpecVisualHooks {
   frontGearboxGroup: THREE.Group
   rearGearboxGroup: THREE.Group
   eduSpinBindings: EduSpinBinding[]
+  chassisKinematics: ChassisKinematicsHooks
 }
 
 export interface ShellBuildResult {

@@ -13,6 +13,26 @@ export interface StructuredPartUserData {
   skipPick?: boolean
 }
 
+export function createPleatedBootGeometry(
+  minRadius = 0.024,
+  maxRadius = 0.044,
+  halfLength = 0.055,
+): THREE.LatheGeometry {
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(minRadius, -halfLength),
+    new THREE.Vector2(maxRadius, -halfLength * 0.8),
+    new THREE.Vector2(minRadius * 1.28, -halfLength * 0.5),
+    new THREE.Vector2(maxRadius * 0.92, -halfLength * 0.2),
+    new THREE.Vector2(minRadius * 1.2, halfLength * 0.12),
+    new THREE.Vector2(maxRadius * 0.84, halfLength * 0.44),
+    new THREE.Vector2(minRadius * 1.05, halfLength * 0.72),
+    new THREE.Vector2(minRadius * 0.92, halfLength),
+  ]
+  const geom = new THREE.LatheGeometry(pts, 18)
+  geom.rotateX(Math.PI / 2)
+  return geom
+}
+
 export function addWireframeOverlay(
   parent: THREE.Object3D,
   geometry: THREE.BufferGeometry,

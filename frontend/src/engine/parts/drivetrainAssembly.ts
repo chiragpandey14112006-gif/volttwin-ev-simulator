@@ -4,6 +4,7 @@ import {
   appendSubLocalExplode,
   createInstancedHexFasteners,
   createPartBinding,
+  createPleatedBootGeometry,
   registerPartGroup,
   tagSubAssembly,
 } from '../vehicle/geometryUtils'
@@ -11,6 +12,7 @@ import { makeGlazingPartMat, makePartMat } from '../vehicle/materials'
 import {
   BASE_AXLE_HALF_X,
   type EduSpinBinding,
+  type HalfShaftKinematics,
   type PartVisualBinding,
   type ProportionAnchorMode,
   WHEEL_RADIUS_M,
@@ -24,25 +26,10 @@ export interface DrivetrainAssemblyBuildResult {
   frontGearboxGroup: THREE.Group
   rearGearboxGroup: THREE.Group
   eduSpinBindings: EduSpinBinding[]
+  halfShafts: HalfShaftKinematics[]
 }
 
 const EDU_SUBSYSTEM = 'Electric Drive Unit (EDU)'
-
-function createPleatedBootGeometry(): THREE.LatheGeometry {
-  const pts: THREE.Vector2[] = [
-    new THREE.Vector2(0.024, -0.055),
-    new THREE.Vector2(0.044, -0.044),
-    new THREE.Vector2(0.031, -0.028),
-    new THREE.Vector2(0.041, -0.012),
-    new THREE.Vector2(0.029, 0.006),
-    new THREE.Vector2(0.037, 0.024),
-    new THREE.Vector2(0.025, 0.04),
-    new THREE.Vector2(0.022, 0.055),
-  ]
-  const geom = new THREE.LatheGeometry(pts, 18)
-  geom.rotateX(Math.PI / 2)
-  return geom
-}
 
 function buildHelicalGearMesh(
   pitchRadius: number,
@@ -93,8 +80,9 @@ function buildSingleAxleEdu(params: {
   motorBinding: PartVisualBinding
   gearboxBinding: PartVisualBinding
   spinBindings: EduSpinBinding[]
+  halfShafts: HalfShaftKinematics[]
 }): { eduGroup: THREE.Group; gearboxGroup: THREE.Group } {
-  const { root, axleX, isFront, motorBinding, gearboxBinding, spinBindings } = params
+  const { root, axleX, isFront, motorBinding, gearboxBinding, spinBindings, halfShafts } = params
   const prefix = isFront ? 'Front' : 'Rear'
   const anchorMode: ProportionAnchorMode = isFront ? 'front_axle' : 'rear_axle'
   const explodeSignX = isFront ? 0.2 : -0.22
@@ -421,31 +409,38 @@ function buildSingleAxleEdu(params: {
 
   const shaftRotors: THREE.Group[] = []
   for (const side of [-1, 1] as const) {
+    // Non-spinning articulation pivot seated at differential stub (z = side * 0.11)
+    const plungePivot = new THREE.Group()
+    plungePivot.position.set(0, 0, side * 0.11)
     const sideShaftRotor = new THREE.Group()
 
-    // Solid forged axle bar running from differential out to wheel hub flange
     const shaftBar = new THREE.Mesh(halfShaftGeom, gbAxleSteelMat)
-    shaftBar.position.z = side * 0.42
+    shaftBar.position.z = side * 0.31
     sideShaftRotor.add(shaftBar)
 
-    // Inner differential tripod tulip + inner pleated CV boot
     const innerBoot = new THREE.Mesh(bootGeom, gbBootRubberMat)
-    innerBoot.position.z = side * 0.21
+    innerBoot.position.z = side * 0.1
     if (side < 0) innerBoot.scale.z = -1
     sideShaftRotor.add(innerBoot)
 
-    // Outer wheel-hub Rzeppa bell cup + outer pleated CV boot
     const outerBoot = new THREE.Mesh(bootGeom, gbBootRubberMat)
-    outerBoot.position.z = side * 0.62
+    outerBoot.position.z = side * 0.51
     if (side > 0) outerBoot.scale.z = -1
     sideShaftRotor.add(outerBoot)
 
     const outerCup = new THREE.Mesh(rzeppaCupGeom, gbCaseMat)
-    outerCup.position.z = side * 0.69
+    outerCup.position.z = side * 0.58
     sideShaftRotor.add(outerCup)
 
-    halfShaftsSubGroup.add(sideShaftRotor)
+    plungePivot.add(sideShaftRotor)
+    halfShaftsSubGroup.add(plungePivot)
     shaftRotors.push(sideShaftRotor)
+    halfShafts.push({
+      isFront,
+      side,
+      baseSpanZ: 0.62,
+      pivotGroup: plungePivot,
+    })
   }
   gearboxGroup.add(halfShaftsSubGroup)
 
@@ -535,6 +530,7 @@ export function buildDrivetrainAssembly(root: THREE.Group): DrivetrainAssemblyBu
   )
 
   const eduSpinBindings: EduSpinBinding[] = []
+  const halfShafts: HalfShaftKinematics[] = []
 
   const frontBuilt = buildSingleAxleEdu({
     root,
@@ -543,6 +539,7 @@ export function buildDrivetrainAssembly(root: THREE.Group): DrivetrainAssemblyBu
     motorBinding,
     gearboxBinding,
     spinBindings: eduSpinBindings,
+    halfShafts,
   })
 
   const rearBuilt = buildSingleAxleEdu({
@@ -552,6 +549,7 @@ export function buildDrivetrainAssembly(root: THREE.Group): DrivetrainAssemblyBu
     motorBinding,
     gearboxBinding,
     spinBindings: eduSpinBindings,
+    halfShafts,
   })
 
   // Default to FWD until ViewportEngine syncs vehicle archetype / motor spec (RWD or Dual AWD)
@@ -566,5 +564,6 @@ export function buildDrivetrainAssembly(root: THREE.Group): DrivetrainAssemblyBu
     frontGearboxGroup: frontBuilt.gearboxGroup,
     rearGearboxGroup: rearBuilt.gearboxGroup,
     eduSpinBindings,
+    halfShafts,
   }
 }

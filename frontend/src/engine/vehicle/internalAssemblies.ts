@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import type { DesignPartId } from '../../types/telemetry'
 import { buildBatteryAssembly } from '../parts/batteryAssembly'
+import { buildBrakesAndWheelsAssembly } from '../parts/brakesAndWheels'
+import { buildChassisAndSuspensionAssembly } from '../parts/chassisSuspension'
 import { buildDrivetrainAssembly } from '../parts/drivetrainAssembly'
 import { buildPowerElectronicsAssembly } from '../parts/powerElectronics'
 import { buildThermalAssembly } from '../parts/thermalAssembly'
@@ -11,11 +13,9 @@ import {
   registerPartGroup,
 } from './geometryUtils'
 import { makePartMat } from './materials'
-import { buildWheelSpokesForStyle } from './wheels'
 import {
   type PartVisualBinding,
   type SpecVisualHooks,
-  WHEEL_RADIUS_M,
 } from './types'
 
 export interface InternalAssembliesResult {
@@ -31,11 +31,13 @@ export interface InternalAssembliesResult {
 
 export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssembliesResult {
   // =========================================================================
-  // MODULAR HIGH-DETAIL BATTERY, POWER ELECTRONICS, EDU & THERMAL ASSEMBLIES
+  // MODULAR HIGH-DETAIL EV HARDWARE ASSEMBLIES
   // =========================================================================
   const batteryBuild = buildBatteryAssembly(root)
   const peBuild = buildPowerElectronicsAssembly(root)
   const eduBuild = buildDrivetrainAssembly(root)
+  const chassisBuild = buildChassisAndSuspensionAssembly(root)
+  const brakesWheelsBuild = buildBrakesAndWheelsAssembly(root)
 
   const {
     batteryBinding,
@@ -68,8 +70,38 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     rearEduGroup,
     frontGearboxGroup,
     rearGearboxGroup,
-    eduSpinBindings,
+    eduSpinBindings: eduCoreSpinBindings,
+    halfShafts,
   } = eduBuild
+
+  const {
+    cageBinding,
+    strutBinding,
+    epsBinding,
+    strutSpringMat,
+    strutDynamicGroups,
+    frontSubframe,
+    rearSubframe,
+    swayBarFront,
+    swayBarRear,
+    steeringRackGroup,
+    steeringRackBody,
+    corners,
+  } = chassisBuild
+
+  const {
+    brakeBinding,
+    wheelBinding,
+    brakeRotorMat,
+    brakeCaliperMat,
+    tireMat,
+    alloyMat,
+    wheelAccentMat,
+    wheelSpinGroups,
+    rotorSpinBindings,
+  } = brakesWheelsBuild
+
+  const eduSpinBindings = [...eduCoreSpinBindings, ...rotorSpinBindings]
 
   const {
     coolingBinding,
@@ -82,158 +114,8 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     radiatorFanRotors,
   } = thermalBuild
 
-  // 10. Regen + Hydraulic Brakes, 11. Suspension Struts + Control Arms, 12. Tyres & Hubs
-  const brakeRotorMat = makePartMat(0x64748b, 0.91, 0.23, 0xef4444, 1.5)
-  const brakeCaliperMat = makePartMat(0x334155, 0.60, 0.36, 0xf59e0b, 1.25)
-  const strutDamperMat = makePartMat(0x232b38, 0.76, 0.38, 0x000000, 1.2)
-  const strutSpringMat = makePartMat(0x38bdf8, 0.68, 0.32, 0x38bdf8, 1.3)
-  const tireMat = makePartMat(0x15181f, 0.04, 0.87, 0xf59e0b, 0.42)
-  const alloyMat = makePartMat(0x7c8798, 0.92, 0.20, 0x38bdf8, 1.55)
-
-  const cornerSpecs: Array<{ x: number; z: number; signX: number; side: number }> = [
-    { x: 1.29, z: 0.79, signX: 1, side: 1 },
-    { x: 1.29, z: -0.79, signX: 1, side: -1 },
-    { x: -1.29, z: 0.79, signX: -1, side: 1 },
-    { x: -1.29, z: -0.79, signX: -1, side: -1 },
-  ]
-
-  const brakeBinding = createPartBinding(
-    'brake_system',
-    'Regen + Hydraulic Brakes',
-    'chassis_brakes',
-    true,
-    new THREE.Vector3(1.29, WHEEL_RADIUS_M, 0.72),
-  )
-  brakeBinding.solidMaterials.push(brakeRotorMat, brakeCaliperMat)
-
-  const strutBinding = createPartBinding(
-    'suspension_struts',
-    'MacPherson / Multi-Link Struts',
-    'chassis_brakes',
-    true,
-    new THREE.Vector3(1.29, 0.56, 0.62),
-  )
-  strutBinding.solidMaterials.push(strutDamperMat, strutSpringMat)
-
-  const wheelBinding = createPartBinding(
-    'tyres_hubs',
-    'Tyres & Wheel Hubs',
-    'chassis_brakes',
-    true,
-    new THREE.Vector3(1.29, WHEEL_RADIUS_M, 0.79),
-  )
-  wheelBinding.solidMaterials.push(tireMat, alloyMat)
-
-  const wheelSpinGroups: THREE.Group[] = []
-  const strutDynamicGroups: Array<{ group: THREE.Group; baseY: number }> = []
-
-  const tireProfile = [
-    new THREE.Vector2(0.215, -0.105),
-    new THREE.Vector2(0.305, -0.11),
-    new THREE.Vector2(0.345, -0.088),
-    new THREE.Vector2(0.345, 0.088),
-    new THREE.Vector2(0.305, 0.11),
-    new THREE.Vector2(0.215, 0.105),
-    new THREE.Vector2(0.215, -0.105),
-  ]
-  const tireGeom = new THREE.LatheGeometry(tireProfile, 36)
-  tireGeom.rotateX(Math.PI / 2)
-  const rimGeom = new THREE.CylinderGeometry(0.215, 0.215, 0.18, 28, 1, true)
-  rimGeom.rotateX(Math.PI / 2)
-  const hubGeom = new THREE.CylinderGeometry(0.055, 0.06, 0.12, 18)
-  hubGeom.rotateX(Math.PI / 2)
-
-  const rotorGeom = new THREE.CylinderGeometry(0.165, 0.165, 0.024, 24)
-  rotorGeom.rotateX(Math.PI / 2)
-  const caliperGeom = new THREE.BoxGeometry(0.085, 0.11, 0.055)
-  const damperRodGeom = new THREE.CylinderGeometry(0.018, 0.018, 0.40, 12)
-  const coilRingGeom = new THREE.TorusGeometry(0.044, 0.009, 8, 20)
-  coilRingGeom.rotateX(Math.PI / 2)
-  const controlArmGeom = new THREE.BoxGeometry(0.14, 0.024, 0.34)
-  const strutWireGeom = new THREE.CylinderGeometry(0.052, 0.052, 0.28, 12)
-
-  for (const spec of cornerSpecs) {
-    // 10. Brake disc & caliper
-    const cornerBrake = new THREE.Group()
-    cornerBrake.position.set(spec.x, WHEEL_RADIUS_M, spec.z - spec.side * 0.05)
-    const rotorMesh = new THREE.Mesh(rotorGeom, brakeRotorMat)
-    cornerBrake.add(rotorMesh)
-    addWireframeOverlay(rotorMesh, rotorGeom, 0x64748b, 0.45, 22)
-    const caliperMesh = new THREE.Mesh(caliperGeom, brakeCaliperMat)
-    caliperMesh.position.set(0.11, 0.08, spec.side * 0.01)
-    cornerBrake.add(caliperMesh)
-    addWireframeOverlay(caliperMesh, caliperGeom, 0x94a3b8, 0.6, 20)
-    root.add(cornerBrake)
-    registerPartGroup(
-      brakeBinding,
-      cornerBrake,
-      new THREE.Vector3(0, 0, spec.side * 0.18),
-      'corner_wheel',
-      spec.signX,
-      spec.side,
-    )
-
-    // 11. Suspension strut + coil spring + control arm
-    const cornerStrutWrap = new THREE.Group()
-    cornerStrutWrap.position.set(spec.x, 0.56, spec.z - spec.side * 0.16)
-    const oscGroup = new THREE.Group()
-    oscGroup.rotation.z = spec.x > 0 ? 0.12 : -0.08
-    oscGroup.add(new THREE.Mesh(damperRodGeom, strutDamperMat))
-    for (let c = 0; c < 6; c++) {
-      const coil = new THREE.Mesh(coilRingGeom, strutSpringMat)
-      coil.position.y = -0.09 + c * 0.040
-      coil.userData.skipPick = true
-      oscGroup.add(coil)
-    }
-    const armMesh = new THREE.Mesh(controlArmGeom, strutDamperMat)
-    armMesh.position.set(0, -0.20, -spec.side * 0.14)
-    oscGroup.add(armMesh)
-    addWireframeOverlay(
-      oscGroup,
-      strutWireGeom,
-      0x475569,
-      0.42,
-      24,
-    )
-    cornerStrutWrap.add(oscGroup)
-    root.add(cornerStrutWrap)
-    strutDynamicGroups.push({ group: oscGroup, baseY: 0 })
-    registerPartGroup(
-      strutBinding,
-      cornerStrutWrap,
-      new THREE.Vector3(0, 0.14, spec.side * 0.10),
-      'corner_strut',
-      spec.signX,
-      spec.side,
-    )
-
-    // 12. Tyre & Alloy Hub
-    const cornerWheelMount = new THREE.Group()
-    cornerWheelMount.position.set(spec.x, WHEEL_RADIUS_M, spec.z)
-    const spinGroup = new THREE.Group()
-    spinGroup.add(new THREE.Mesh(tireGeom, tireMat))
-    spinGroup.add(new THREE.Mesh(rimGeom, alloyMat))
-    const hubMesh = new THREE.Mesh(hubGeom, alloyMat)
-    hubMesh.position.z = spec.side * 0.03
-    spinGroup.add(hubMesh)
-    spinGroup.add(buildWheelSpokesForStyle('aero_turbine_5', alloyMat, brakeCaliperMat, spec.side))
-    addWireframeOverlay(spinGroup, tireGeom, 0x334155, 0.38, 28)
-    cornerWheelMount.add(spinGroup)
-    root.add(cornerWheelMount)
-    wheelSpinGroups.push(spinGroup)
-    registerPartGroup(
-      wheelBinding,
-      cornerWheelMount,
-      new THREE.Vector3(0, 0, spec.side * 0.36),
-      'corner_wheel',
-      spec.signX,
-      spec.side,
-    )
-  }
-  strutWireGeom.dispose()
-
   // =========================================================================
-  // NEW 12 INDIAN EV DESIGN STUDIO HARDWARE ASSEMBLIES (ZERO OVERLAP)
+  // AUXILIARY & ADAS HARDWARE MODULES
   // =========================================================================
 
   // 13. CCS2 DC / Type-2 AC Charge Inlet (Front nose/fender charging socket + LED ring)
@@ -487,52 +369,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   espBinding.solidMaterials.push(espBlockMat, espMotorMat)
   registerPartGroup(espBinding, espGroup, new THREE.Vector3(0.0, 0.30, 0.28), 'bulkhead')
 
-  // 21. Body Safety Cage (Internal high-tensile A/B/C-pillars + sills + roof rails)
-  const cageGroup = new THREE.Group()
-  root.add(cageGroup)
-  const cageMat = makePartMat(0x334155, 0.82, 0.32, 0x38bdf8)
-  const addStrutBeam = (p1: THREE.Vector3, p2: THREE.Vector3, radius = 0.022): void => {
-    const dir = new THREE.Vector3().subVectors(p2, p1)
-    const len = dir.length()
-    const geom = new THREE.CylinderGeometry(radius, radius, len, 10)
-    const mesh = new THREE.Mesh(geom, cageMat)
-    mesh.position.copy(p1).addScaledVector(dir, 0.5)
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize())
-    cageGroup.add(mesh)
-    addWireframeOverlay(mesh, geom, 0x64748b, 0.45, 22)
-  }
-
-  for (const side of [-1, 1]) {
-    const sillZ = side * 0.72
-    const roofZ = side * 0.60
-    const waistZ = side * 0.68
-    // Rocker sill & upper cant rail
-    addStrutBeam(new THREE.Vector3(-1.08, 0.27, sillZ), new THREE.Vector3(1.08, 0.27, sillZ), 0.028)
-    addStrutBeam(new THREE.Vector3(0.28, 1.50, roofZ), new THREE.Vector3(-1.18, 1.49, roofZ), 0.022)
-    // A, B, C pillars
-    addStrutBeam(new THREE.Vector3(1.00, 0.94, waistZ), new THREE.Vector3(0.28, 1.50, roofZ), 0.022)
-    addStrutBeam(new THREE.Vector3(-0.32, 0.28, sillZ), new THREE.Vector3(-0.32, 1.50, roofZ), 0.024)
-    addStrutBeam(new THREE.Vector3(-1.18, 1.49, roofZ), new THREE.Vector3(-1.68, 0.98, waistZ), 0.022)
-    // Front shotgun & rear crash rails
-    addStrutBeam(new THREE.Vector3(1.06, 0.56, side * 0.56), new THREE.Vector3(1.94, 0.56, side * 0.50), 0.022)
-    addStrutBeam(new THREE.Vector3(-1.06, 0.54, side * 0.56), new THREE.Vector3(-1.90, 0.56, side * 0.52), 0.022)
-  }
-  // Roof crossbows + front/rear crash crossmembers
-  addStrutBeam(new THREE.Vector3(0.28, 1.50, -0.60), new THREE.Vector3(0.28, 1.50, 0.60), 0.02)
-  addStrutBeam(new THREE.Vector3(-0.32, 1.50, -0.60), new THREE.Vector3(-0.32, 1.50, 0.60), 0.02)
-  addStrutBeam(new THREE.Vector3(-1.18, 1.49, -0.60), new THREE.Vector3(-1.18, 1.49, 0.60), 0.02)
-  addStrutBeam(new THREE.Vector3(1.94, 0.56, -0.52), new THREE.Vector3(1.94, 0.56, 0.52), 0.026)
-  addStrutBeam(new THREE.Vector3(-1.90, 0.56, -0.54), new THREE.Vector3(-1.90, 0.56, 0.54), 0.026)
-
-  const cageBinding = createPartBinding(
-    'body_safety_cage',
-    'High-Tensile Safety Cage',
-    'body_safety',
-    false,
-    new THREE.Vector3(-0.32, 1.25, 0.62),
-  )
-  cageBinding.solidMaterials.push(cageMat)
-  registerPartGroup(cageBinding, cageGroup, new THREE.Vector3(0, 0.24, 0), 'cage')
+  // 21. Body safety cage & subframes handled cleanly in buildChassisAndSuspensionAssembly
 
   // 22. Underbody IP67 Battery Armor Skid Plate (Seated cleanly under cold plate)
   const skidGroup = new THREE.Group()
@@ -566,59 +403,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   skidBinding.solidMaterials.push(skidMat, skidRibMat)
   registerPartGroup(skidBinding, skidGroup, new THREE.Vector3(0, -0.46, 0), 'floor_pack')
 
-  // 23. Electric Power Steering Rack (Rack tube, tie rods, assist motor & RHD steering column)
-  const epsGroup = new THREE.Group()
-  epsGroup.position.set(1.10, 0.455, 0.0)
-  root.add(epsGroup)
-  const epsRackMat = makePartMat(0x475569, 0.85, 0.28, 0x38bdf8)
-  const epsMotorMat = makePartMat(0x232c3a, 0.74, 0.34)
-
-  const rackGeom = new THREE.CylinderGeometry(0.022, 0.022, 0.92, 14)
-  rackGeom.rotateX(Math.PI / 2)
-  epsGroup.add(new THREE.Mesh(rackGeom, epsRackMat))
-  addWireframeOverlay(epsGroup, rackGeom, 0x94a3b8, 0.5, 20)
-
-  const assistGeom = new THREE.CylinderGeometry(0.038, 0.038, 0.14, 16)
-  assistGeom.rotateX(Math.PI / 2)
-  const assistMesh = new THREE.Mesh(assistGeom, epsMotorMat)
-  assistMesh.position.set(0.02, 0.0, -0.22)
-  epsGroup.add(assistMesh)
-
-  for (const side of [-1, 1]) {
-    const tieGeom = new THREE.CylinderGeometry(0.011, 0.011, 0.28, 10)
-    tieGeom.rotateX(Math.PI / 2)
-    const tie = new THREE.Mesh(tieGeom, epsRackMat)
-    tie.position.set(0.09, -0.055, side * 0.54)
-    tie.rotation.y = side * -0.58
-    tie.rotation.x = side * 0.36
-    epsGroup.add(tie)
-  }
-
-  const colStart = new THREE.Vector3(0.0, 0.01, 0.38)
-  const colEnd = new THREE.Vector3(-0.50, 0.46, 0.38)
-  const colDir = new THREE.Vector3().subVectors(colEnd, colStart)
-  const colGeom = new THREE.CylinderGeometry(0.018, 0.018, colDir.length(), 12)
-  const colMesh = new THREE.Mesh(colGeom, epsRackMat)
-  colMesh.position.copy(colStart).addScaledVector(colDir, 0.5)
-  colMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), colDir.clone().normalize())
-  epsGroup.add(colMesh)
-
-  const wheelRimGeom = new THREE.TorusGeometry(0.145, 0.016, 10, 24)
-  const steeringWheel = new THREE.Mesh(wheelRimGeom, epsMotorMat)
-  steeringWheel.position.copy(colEnd)
-  steeringWheel.rotation.y = Math.PI / 2
-  steeringWheel.rotation.x = -0.35
-  epsGroup.add(steeringWheel)
-
-  const epsBinding = createPartBinding(
-    'eps_steering_rack',
-    'EPS Steering Rack & Column',
-    'body_safety',
-    false,
-    epsGroup.position.clone(),
-  )
-  epsBinding.solidMaterials.push(epsRackMat, epsMotorMat)
-  registerPartGroup(epsBinding, epsGroup, new THREE.Vector3(0.14, 0.16, 0.0), 'front_axle')
+  // 23. EPS Steering Rack & Tie Rods handled cleanly in buildChassisAndSuspensionAssembly
 
   // 24. Level 2 ADAS + Connected TCU Suite (Front radar + windshield camera + shark-fin TCU)
   const adasMat = makePartMat(0x1b2430, 0.70, 0.32, 0x38bdf8)
@@ -729,6 +514,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
       strutDynamicGroups,
       tireMat,
       alloyMat,
+      wheelAccentMat,
       inverterBodyMat,
       batteryRailMat,
       chargeStationGroup,
@@ -742,6 +528,16 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
       frontGearboxGroup,
       rearGearboxGroup,
       eduSpinBindings,
+      chassisKinematics: {
+        frontSubframe,
+        rearSubframe,
+        swayBarFront,
+        swayBarRear,
+        steeringRackGroup,
+        steeringRackBody,
+        corners,
+        halfShafts,
+      },
     },
   }
 }

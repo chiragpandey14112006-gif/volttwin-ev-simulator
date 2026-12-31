@@ -107,8 +107,6 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
       }
       case 'corner_strut': {
         dx = (entry.signX ?? 0) * t.axleDeltaX
-        dz = (entry.signZ ?? 0) * effectiveTrackDeltaZ
-        dy = t.rideHeightDelta * 0.65
         break
       }
       case 'front_axle': {
@@ -164,6 +162,92 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
       applyEntry(entry)
     }
   }
+
+  // Dynamically align subframes, control arms, coilovers, sway bars, steering tie-rods, and CV half-shafts
+  // to the active vehicle's wheelbase_mm, track_width_mm, and ground_clearance_mm.
+  const kin = rig.specHooks.chassisKinematics
+  const halfTrackM = (t.rawTrackWidthMm / 1000.0) * 0.5
+  const trackRatio = Math.max(0.75, halfTrackM / BASE_TRACK_HALF_Z)
+
+  kin.frontSubframe?.scale.set(1.0, 1.0, trackRatio)
+  kin.rearSubframe?.scale.set(1.0, 1.0, trackRatio)
+  kin.swayBarFront?.scale.set(1.0, 1.0, trackRatio)
+  kin.swayBarRear?.scale.set(1.0, 1.0, trackRatio)
+  kin.steeringRackBody?.scale.set(1.0, 1.0, trackRatio)
+
+  const syncStrutEntryPositions = (targetObj: THREE.Object3D, newX: number, newY: number, newZ: number) => {
+    for (const entry of rig.parts.suspension_struts.movableEntries) {
+      if (entry.obj === targetObj) {
+        const expDeltaX = entry.baseExplodedPosition.x - entry.baseAssembledPosition.x
+        const expDeltaY = entry.baseExplodedPosition.y - entry.baseAssembledPosition.y
+        const expDeltaZ = entry.baseExplodedPosition.z - entry.baseAssembledPosition.z
+        entry.assembledPosition.set(newX, newY, newZ)
+        entry.explodedPosition.set(newX + expDeltaX, newY + expDeltaY, newZ + expDeltaZ)
+      }
+    }
+  }
+
+  for (const c of kin.corners) {
+    const s = c.side
+    const subDy = c.signX > 0 ? t.rideHeightDelta * 0.4 : t.rideHeightDelta * 0.75
+
+    // Lower wishbone / multi-link arm spanning from subframe pivot to wheel hub knuckle ball-joint
+    const armInZ = s * 0.295 * trackRatio
+    const armInY = 0.29 + subDy
+    const armOutZ = s * (halfTrackM - 0.095)
+    const armOutY = WHEEL_RADIUS_M - 0.068
+    const dzArm = Math.abs(armOutZ - armInZ)
+    const dyArm = armOutY - armInY
+    c.armPivotGroup.position.set(0, armInY, armInZ)
+    c.armPivotGroup.rotation.x = s * Math.atan2(-dyArm, dzArm)
+    c.armPivotGroup.scale.z = Math.hypot(dzArm, dyArm) / c.baseArmSpan
+    syncStrutEntryPositions(c.armPivotGroup, 0, armInY, armInZ)
+
+    // Upper wishbone / camber arm
+    if (c.upperArmPivotGroup) {
+      const upInZ = s * 0.34 * trackRatio
+      const upInY = 0.42 + subDy
+      const upOutY = WHEEL_RADIUS_M + 0.075
+      const dzUp = Math.abs(armOutZ - upInZ)
+      const dyUp = upOutY - upInY
+      c.upperArmPivotGroup.position.set(c.signX > 0 ? -0.01 : 0.02, upInY, upInZ)
+      c.upperArmPivotGroup.rotation.x = s * Math.atan2(-dyUp, dzUp)
+      c.upperArmPivotGroup.scale.z = Math.hypot(dzUp, dyUp) / c.baseUpperSpan
+    }
+
+    // Helical coilover spring & damper strut spanning knuckle clevis to shock tower dome
+    const cBotZ = s * (halfTrackM - 0.135)
+    const cBotY = WHEEL_RADIUS_M + 0.04
+    const cTopZ = s * 0.52 * trackRatio
+    const cTopY = 0.7 + t.rideHeightDelta * 0.9
+    const dzCoil = cTopZ - cBotZ
+    const dyCoil = cTopY - cBotY
+    c.coiloverGroup.position.set(0, cBotY, cBotZ)
+    c.coiloverGroup.rotation.x = Math.atan2(dzCoil, dyCoil)
+    c.coiloverGroup.scale.y = Math.hypot(dzCoil, dyCoil) / c.baseCoiloverLen
+    syncStrutEntryPositions(c.coiloverGroup, 0, cBotY, cBotZ)
+
+    // Front steering tie rod spanning from rack bellows to steering knuckle arm
+    if (c.tieRodPivotGroup) {
+      const tieInZ = s * 0.46 * trackRatio
+      const tieOutZ = s * (halfTrackM - 0.09)
+      const dzTie = Math.abs(tieOutZ - tieInZ)
+      const dyTie = WHEEL_RADIUS_M - 0.02 - (0.34 + t.rideHeightDelta * 0.4)
+      c.tieRodPivotGroup.position.set(0.02, 0, tieInZ)
+      c.tieRodPivotGroup.rotation.x = s * Math.atan2(-dyTie, dzTie)
+      c.tieRodPivotGroup.scale.z = Math.hypot(dzTie, dyTie) / c.baseTieRodSpan
+    }
+  }
+
+  for (const hs of kin.halfShafts) {
+    const subDy = hs.isFront ? t.rideHeightDelta * 0.4 : t.rideHeightDelta * 0.75
+    const outerZ = Math.abs(halfTrackM - 0.06)
+    const dzShaft = Math.max(0.25, outerZ - 0.11)
+    const dyShaft = -subDy
+    hs.pivotGroup.rotation.x = hs.side * Math.atan2(-dyShaft, dzShaft)
+    hs.pivotGroup.scale.z = Math.hypot(dzShaft, dyShaft) / hs.baseSpanZ
+  }
+
   rig.specHooks.chargeGunGroup.position.set(t.overhangDeltaX, t.rideHeightDelta, 0)
 }
 

@@ -104,9 +104,9 @@ export function PartBenchOverlay({
   ).length
 
   return (
-    <aside
+    <div
       aria-label="Standalone Mechanical Part Bench Datasheet"
-      className="w-[380px] shrink-0 h-full overflow-y-auto bg-[var(--cae-bg-chassis)] border-l border-[var(--cae-border-hairline)] p-4 space-y-3"
+      className="p-3 space-y-2.5"
     >
       {/* Top Return Action + Component Identity Header */}
       <section className="border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] p-3.5 flex flex-col gap-3">
@@ -519,6 +519,6 @@ export function PartBenchOverlay({
           </div>
         </section>
       )}
-    </aside>
+    </div>
   )
 }

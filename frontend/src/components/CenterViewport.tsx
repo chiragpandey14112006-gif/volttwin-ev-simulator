@@ -173,6 +173,7 @@ interface CenterViewportProps {
   onRoadMotionChange?: (enabled: boolean) => void
   onSelectModule: (moduleId: number | null) => void
   onSelectPart: (partId: DesignPartId) => void
+  onHoverPart?: (partId: DesignPartId | null) => void
   onDriveInput: (input: { throttle?: number; brake?: number }) => void
   benchPartId?: DesignPartId | null
   benchSceneInfo?: PartBenchSceneInfo | null
@@ -235,6 +236,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   viewportRef,
   onSelectModule,
   onSelectPart,
+  onHoverPart,
   onCalloutMeta,
   onBodyArchetypeChange,
   onOpeningSequenceChange,
@@ -249,6 +251,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   viewportRef: React.RefObject<ViewportEngine | null>
   onSelectModule: (moduleId: number | null) => void
   onSelectPart: (partId: DesignPartId) => void
+  onHoverPart?: (partId: DesignPartId | null) => void
   onCalloutMeta: (meta: CalloutMeta | null) => void
   onBodyArchetypeChange: (archetype: VehicleArchetypeId) => void
   onOpeningSequenceChange: (state: OpeningSequenceUIState) => void
@@ -263,6 +266,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const onSelectModuleRef = useRef(onSelectModule)
   const onSelectPartRef = useRef(onSelectPart)
+  const onHoverPartRef = useRef(onHoverPart)
   const onCalloutMetaRef = useRef(onCalloutMeta)
   const onBodyArchetypeRef = useRef(onBodyArchetypeChange)
   const onOpeningSequenceRef = useRef(onOpeningSequenceChange)
@@ -280,6 +284,10 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
   useEffect(() => {
     onSelectPartRef.current = onSelectPart
   }, [onSelectPart])
+
+  useEffect(() => {
+    onHoverPartRef.current = onHoverPart
+  }, [onHoverPart])
 
   useEffect(() => {
     onCalloutMetaRef.current = onCalloutMeta
@@ -328,6 +336,9 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
       if (partId !== null) {
         onSelectPartRef.current(partId)
       }
+    })
+    const unsubHover = engine.onDesignPartHover((partId) => {
+      onHoverPartRef.current?.(partId)
     })
     const unsubArch = engine.onBodyArchetypeChange((arch) => {
       onBodyArchetypeRef.current(arch)
@@ -401,6 +412,7 @@ const ThreeCanvasMount = memo(function ThreeCanvasMount({
     return () => {
       unsubMod()
       unsubPart()
+      unsubHover()
       unsubArch()
       unsubCallout()
       unsubSeq()
@@ -435,6 +447,7 @@ export function CenterViewport({
   onRoadMotionChange,
   onSelectModule,
   onSelectPart,
+  onHoverPart,
   onDriveInput,
   benchPartId = null,
   benchSceneInfo = null,
@@ -817,6 +830,7 @@ export function CenterViewport({
         viewportRef={viewportRef}
         onSelectModule={onSelectModule}
         onSelectPart={onSelectPart}
+        onHoverPart={onHoverPart}
         onCalloutMeta={setCalloutMeta}
         onBodyArchetypeChange={setArchetype}
         onOpeningSequenceChange={setSeqState}

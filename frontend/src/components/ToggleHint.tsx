@@ -4,29 +4,29 @@ export type HintTone = 'nominal' | 'emerald' | 'warn' | 'critical' | 'neutral'
 
 const TONE_STYLES: Record<HintTone, { border: string; accent: string; bg: string }> = {
   nominal: {
-    border: 'border-[#38BDF8]',
-    accent: 'text-[#38BDF8]',
-    bg: 'bg-[#0E151D]',
+    border: 'border-[var(--cae-accent-cyan-border)]',
+    accent: 'text-[var(--cae-accent-cyan)]',
+    bg: 'bg-[var(--cae-bg-chassis)]',
   },
   emerald: {
-    border: 'border-[#10B981]',
-    accent: 'text-[#10B981]',
-    bg: 'bg-[#0B1713]',
+    border: 'border-[#10b981]',
+    accent: 'text-[#10b981]',
+    bg: 'bg-[var(--cae-bg-chassis)]',
   },
   warn: {
-    border: 'border-[#F59E0B]',
-    accent: 'text-[#F59E0B]',
-    bg: 'bg-[#17130C]',
+    border: 'border-[var(--cae-accent-amber-border)]',
+    accent: 'text-[var(--cae-accent-amber)]',
+    bg: 'bg-[var(--cae-bg-chassis)]',
   },
   critical: {
-    border: 'border-[#EF4444]',
-    accent: 'text-[#EF4444]',
-    bg: 'bg-[#1A0F12]',
+    border: 'border-[var(--cae-accent-crimson-border)]',
+    accent: 'text-[var(--cae-accent-crimson)]',
+    bg: 'bg-[var(--cae-bg-chassis)]',
   },
   neutral: {
-    border: 'border-[#334155]',
-    accent: 'text-[#8B949E]',
-    bg: 'bg-[#0B0E11]',
+    border: 'border-[var(--cae-border-strong)]',
+    accent: 'text-[var(--cae-text-secondary)]',
+    bg: 'bg-[var(--cae-bg-chassis)]',
   },
 }
 
@@ -49,10 +49,10 @@ export function ToggleHint({
   const style = TONE_STYLES[tone]
   return (
     <div
-      className={`border-l-2 ${style.border} ${style.bg} px-2.5 py-1.5 text-[10px] leading-snug text-[#9FB0C3] ${className}`}
+      className={`border border-[var(--cae-border-hairline)] border-l-2 ${style.border} ${style.bg} px-2 py-1 text-[10px] leading-snug text-[var(--cae-text-secondary)] ${className}`}
     >
       {labelPrefix !== undefined && (
-        <span className={`font-mono font-semibold uppercase tracking-wide mr-1.5 ${style.accent}`}>
+        <span className={`cae-status font-semibold uppercase tracking-wide mr-1.5 ${style.accent}`}>
           {labelPrefix}
         </span>
       )}
@@ -120,20 +120,20 @@ export function SegmentedHintStrip({
   if (hintsEnabled) {
     return (
       <div
-        className={`border border-[#222933] bg-[#0B0E11] divide-y divide-[#171C24] ${className}`}
+        className={`border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-y divide-[var(--cae-border-subtle)] ${className}`}
       >
         {options.map((opt) => {
           const isCurrent = opt.id === activeId
           return (
             <div
               key={String(opt.id)}
-              className={`px-2.5 py-1.5 flex items-baseline gap-2 text-[10px] leading-snug ${
-                isCurrent ? 'bg-[#121923] text-[#E6EDF3]' : 'text-[#8B949E]'
+              className={`px-2 py-1.5 flex items-baseline gap-2 text-[10px] leading-snug ${
+                isCurrent ? 'bg-[var(--cae-bg-elevated)] text-[var(--cae-text-primary)]' : 'text-[var(--cae-text-secondary)]'
               }`}
             >
               <span
-                className={`font-mono font-semibold uppercase shrink-0 ${
-                  isCurrent ? style.accent : 'text-[#8B949E]'
+                className={`cae-status font-semibold uppercase shrink-0 ${
+                  isCurrent ? style.accent : 'text-[var(--cae-text-muted)]'
                 }`}
               >
                 {opt.label}

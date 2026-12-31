@@ -233,6 +233,7 @@ const WIND_STREAM_COUNT = 42
 const GIZMO_SIZE_PX = 84
 const GIZMO_MARGIN_PX = 14
 const SWAP_HIGHLIGHT_DURATION_S = 0.8
+const FAULT_PULSE_DURATION_S = 2.0
 const PERSPECTIVE_FOV_DEG = 40
 const HOVER_RAYCAST_INTERVAL_MS = 28
 
@@ -506,6 +507,7 @@ export class ViewportEngine {
   private selectedPartId: DesignPartId | null = 'battery_pack'
   private calloutPinnedPartId: DesignPartId | null = null
   private hoveredPartId: DesignPartId | null = null
+  private externalHoveredPartId: DesignPartId | null = null
   private calloutHoverLocked = false
   private isolatedPartId: DesignPartId | null = null
   private benchPartId: DesignPartId | null = null
@@ -533,6 +535,8 @@ export class ViewportEngine {
   private designAutoFocus = false
   private swapHighlightPartId: DesignPartId | null = null
   private swapHighlightRemainingS = 0.0
+  private faultPulsePartId: DesignPartId | null = null
+  private faultPulseRemainingS = 0.0
   private focusedCategory: DesignCategoryId | null = null
   private shellVisible = true
   private partVisibilityOverrides = new Map<DesignPartId, boolean>()
@@ -1915,6 +1919,39 @@ export class ViewportEngine {
     this.refreshPartVisuals()
   }
 
+  setHoveredPart(partId: DesignPartId | null): void {
+    const resolved = partId !== null && partId in this.rig.parts ? partId : null
+    if (this.externalHoveredPartId === resolved) return
+    this.externalHoveredPartId = resolved
+    this.visualsDirty = true
+    this.refreshPartVisuals()
+    this.emitCalloutPosition()
+  }
+
+  pulseFaultPart(
+    partId: DesignPartId,
+    options?: { isolate?: boolean; focusCamera?: boolean },
+  ): void {
+    if (!(partId in this.rig.parts) || this.benchPartId !== null) return
+    if (this.openingSequence.isActive()) {
+      this.cancelOpeningSequence(false)
+    }
+    this.selectedPartId = partId
+    this.calloutPinnedPartId = partId
+    this.pinnedAnchor = null
+    if (options?.isolate) {
+      this.isolatedPartId = partId
+      this.applyShellOpacity()
+    }
+    this.faultPulsePartId = partId
+    this.faultPulseRemainingS = FAULT_PULSE_DURATION_S
+    if (options?.focusCamera ?? true) {
+      this.focusCameraOnPart(partId, true, null)
+    }
+    this.visualsDirty = true
+    this.refreshPartVisuals()
+  }
+
   setCategoryFocus(categoryId: string | null): void {
     if (categoryId === null || categoryId.trim() === '') {
       this.focusedCategory = null
@@ -2210,19 +2247,25 @@ export class ViewportEngine {
     isolating: boolean,
     swapActive: boolean,
     swapEnvelope: number,
+    faultActive: boolean,
+    faultEnvelope: number,
   ): void {
     const packStatus = this.partStatuses.battery_pack ?? 'NOMINAL'
     const packVisible = this.partVisibilityOverrides.get('battery_pack') !== false
     const packCategoryDimmed =
       this.focusedCategory !== null && this.focusedCategory !== 'energy_charging'
     const packSwapPulse = swapActive && this.swapHighlightPartId === 'battery_pack'
+    const packFaultPulse = faultActive && this.faultPulsePartId === 'battery_pack'
+    const effectiveHover = this.hoveredPartId ?? this.externalHoveredPartId
     const packHoveredAll =
-      this.hoveredPartId === 'battery_pack' && this.hoveredModuleId === null
+      effectiveHover === 'battery_pack' && this.hoveredModuleId === null
 
     for (let i = 0; i < this.rig.moduleMaterials.length; i++) {
       const mat = this.rig.moduleMaterials[i]
       if (mat.uniforms.uHealthColor) {
-        (mat.uniforms.uHealthColor.value as THREE.Color).setHex(HEALTH_COLORS_HEX[packStatus])
+        (mat.uniforms.uHealthColor.value as THREE.Color).setHex(
+          packFaultPulse ? 0xef4444 : HEALTH_COLORS_HEX[packStatus],
+        )
       }
       if (mat.uniforms.uDimmed) {
         const isolatedDim = isolating && this.isolatedPartId !== 'battery_pack' ? 1.0 : 0.0
@@ -2231,13 +2274,15 @@ export class ViewportEngine {
       }
       if (mat.uniforms.uSelected && this.selectedModuleId === null) {
         const seqPackPulse = this.sequenceHighlightSet.has('battery_pack') ? 0.65 : 0.0
-        mat.uniforms.uSelected.value = packSwapPulse
-          ? Math.min(1.0, swapEnvelope * 1.4)
-          : seqPackPulse
+        mat.uniforms.uSelected.value = packFaultPulse
+          ? Math.min(1.0, faultEnvelope * 1.45)
+          : packSwapPulse
+            ? Math.min(1.0, swapEnvelope * 1.4)
+            : seqPackPulse
       }
       if (mat.uniforms.uHovered) {
         mat.uniforms.uHovered.value =
-          this.hoveredModuleId === i ? 1.0 : packHoveredAll ? 0.45 : 0.0
+          this.hoveredModuleId === i ? 1.0 : packHoveredAll ? 0.65 : 0.0
       }
     }
     for (let i = 0; i < this.rig.moduleHighlightEdges.length; i++) {
@@ -2247,7 +2292,10 @@ export class ViewportEngine {
         const isModSelected = this.selectedModuleId === i
         const isModHovered = this.hoveredModuleId === i || packHoveredAll
         const isSeqPack = this.sequenceHighlightSet.has('battery_pack')
-        if (packSwapPulse) {
+        if (packFaultPulse) {
+          modEdge.material.color.setHex(0xef4444)
+          modEdge.material.opacity = 0.55 + 0.45 * faultEnvelope
+        } else if (packSwapPulse) {
           modEdge.material.color.setHex(0x38bdf8)
           modEdge.material.opacity = 0.4 + 0.6 * swapEnvelope
         } else if (packCategoryDimmed) {
@@ -2273,14 +2321,18 @@ export class ViewportEngine {
     inHealthMode: boolean,
     swapActive: boolean,
     swapEnvelope: number,
+    faultActive: boolean,
+    faultEnvelope: number,
     pulseWave: number,
     brakeGlowFactor: number,
   ): boolean {
     const binding = this.rig.parts[partId]
+    const effectiveHover = this.hoveredPartId ?? this.externalHoveredPartId
     const isSelected = this.selectedPartId === partId
-    const isHovered = this.hoveredPartId === partId
+    const isHovered = effectiveHover === partId
     const isSeqHighlight = this.sequenceHighlightSet.has(partId)
     const isSwapTarget = swapActive && this.swapHighlightPartId === partId
+    const isFaultTarget = faultActive && this.faultPulsePartId === partId
     const isIsolatedTarget = !isolating || this.isolatedPartId === partId
     const isUserVisible = this.partVisibilityOverrides.get(partId) !== false
     const isCategoryDimmed =
@@ -2307,26 +2359,30 @@ export class ViewportEngine {
       }
     }
 
-    const edgeHex = isHovered
-      ? 0x7dd3fc
-      : isSwapTarget || isSelected || isSeqHighlight || isCategoryHighlighted
-        ? 0x38bdf8
-        : HEALTH_COLORS_HEX[status]
+    const edgeHex = isFaultTarget
+      ? 0xef4444
+      : isHovered
+        ? 0x7dd3fc
+        : isSwapTarget || isSelected || isSeqHighlight || isCategoryHighlighted
+          ? 0x38bdf8
+          : HEALTH_COLORS_HEX[status]
     const edgeOpacity = !meshVisible
       ? 0.0
       : !isIsolatedTarget || isCategoryDimmed
         ? 0.14
-        : isSwapTarget
-          ? 0.55 + 0.45 * swapEnvelope
-          : isHovered
-            ? 1.0
-            : isSelected || isSeqHighlight
-              ? 0.96
-              : isCategoryHighlighted
-                ? 0.85
-                : status === 'NOMINAL'
-                  ? 0.52
-                  : 0.88
+        : isFaultTarget
+          ? 0.6 + 0.4 * faultEnvelope
+          : isSwapTarget
+            ? 0.55 + 0.45 * swapEnvelope
+            : isHovered
+              ? 1.0
+              : isSelected || isSeqHighlight
+                ? 0.96
+                : isCategoryHighlighted
+                  ? 0.85
+                  : status === 'NOMINAL'
+                    ? 0.52
+                    : 0.88
     for (const edge of binding.edges) {
       edge.visible = meshVisible
       if (edge.material instanceof THREE.LineBasicMaterial) {
@@ -2363,10 +2419,11 @@ export class ViewportEngine {
       this.thermalOverlayEnabled &&
       !isCategoryDimmed &&
       isIsolatedTarget &&
-      !(isSwapTarget || status === 'CRITICAL')
+      !(isFaultTarget || isSwapTarget || status === 'CRITICAL')
 
-    const emissiveHex =
-      isSwapTarget || isSelected || isHovered || isSeqHighlight
+    const emissiveHex = isFaultTarget
+      ? 0xef4444
+      : isSwapTarget || isSelected || isHovered || isSeqHighlight
         ? 0x38bdf8
         : partId === 'brake_system' && !inHealthMode && brakeGlowFactor > 0.05
           ? brakeGlowFactor > 0.55
@@ -2376,31 +2433,33 @@ export class ViewportEngine {
 
     const emissiveStrength = !meshVisible || isCategoryDimmed
       ? 0.0
-      : isSwapTarget
-        ? 0.25 + 0.65 * swapEnvelope
-        : inHealthMode && binding.isLegacyPart
-          ? status === 'CRITICAL'
-            ? 0.35 + 0.35 * pulseWave
-            : status === 'DEGRADED'
-              ? 0.28
-              : status === 'ELEVATED'
-                ? 0.18
+      : isFaultTarget
+        ? 0.28 + 0.52 * faultEnvelope
+        : isSwapTarget
+          ? 0.25 + 0.65 * swapEnvelope
+          : inHealthMode && binding.isLegacyPart
+            ? status === 'CRITICAL'
+              ? 0.35 + 0.35 * pulseWave
+              : status === 'DEGRADED'
+                ? 0.28
+                : status === 'ELEVATED'
+                  ? 0.18
+                  : isHovered
+                    ? 0.06
+                    : isSelected || isSeqHighlight
+                      ? 0.08
+                      : 0.04
+            : partId === 'brake_system' && !inHealthMode && !this.thermalOverlayEnabled && brakeGlowFactor > 0.05
+              ? 0.18 + 0.62 * brakeGlowFactor
+              : status === 'CRITICAL'
+                ? 0.24 + 0.20 * pulseWave
                 : isHovered
-                  ? 0.06
+                  ? 0.035
                   : isSelected || isSeqHighlight
-                    ? 0.08
-                    : 0.04
-          : partId === 'brake_system' && !inHealthMode && !this.thermalOverlayEnabled && brakeGlowFactor > 0.05
-            ? 0.18 + 0.62 * brakeGlowFactor
-            : status === 'CRITICAL'
-              ? 0.24 + 0.20 * pulseWave
-              : isHovered
-                ? 0.035
-                : isSelected || isSeqHighlight
-                  ? 0.045
-                  : isCategoryHighlighted
-                    ? 0.08
-                    : stress * 0.09
+                    ? 0.045
+                    : isCategoryHighlighted
+                      ? 0.08
+                      : stress * 0.09
 
     for (const mat of binding.solidMaterials) {
       if (typeof mat.userData.baseRoughness !== 'number') {
@@ -2503,6 +2562,7 @@ export class ViewportEngine {
     }
 
     return (
+      isFaultTarget ||
       isSwapTarget ||
       status === 'CRITICAL' ||
       (partId === 'ccs2_charge_port' && this.targetIsCharging) ||
@@ -2521,6 +2581,14 @@ export class ViewportEngine {
     )
   }
 
+  private getFaultPulseEnvelope(faultActive: boolean): number {
+    if (!faultActive) return 0.0
+    const progress = 1.0 - this.faultPulseRemainingS / FAULT_PULSE_DURATION_S
+    const decay = Math.sin(progress * Math.PI)
+    const beat = 0.55 + 0.45 * Math.sin(progress * Math.PI * 6.0)
+    return Math.min(1.0, Math.max(0.0, decay * beat * 1.15))
+  }
+
   private refreshPartVisuals(): void {
     const isolating = this.isolatedPartId !== null
     const inHealthMode = this.displayMode === 'health'
@@ -2532,11 +2600,16 @@ export class ViewportEngine {
     const swapActive =
       this.swapHighlightPartId !== null && this.swapHighlightRemainingS > 0.0
     const swapEnvelope = this.getSwapEnvelope(swapActive)
+    const faultActive =
+      this.faultPulsePartId !== null && this.faultPulseRemainingS > 0.0
+    const faultEnvelope = this.getFaultPulseEnvelope(faultActive)
     const pulseWave = 0.5 + 0.5 * Math.sin(this.simClockS * 6.0)
     const brakeGlowFactor = Math.min(Math.max((this.displayedBrakeTempC - 65.0) / 140.0, 0.0), 1.0)
 
-    this.hasAnimatedModulePulse = swapActive && this.swapHighlightPartId === 'battery_pack'
-    this.refreshModuleVisuals(isolating, swapActive, swapEnvelope)
+    this.hasAnimatedModulePulse =
+      (swapActive && this.swapHighlightPartId === 'battery_pack') ||
+      (faultActive && this.faultPulsePartId === 'battery_pack')
+    this.refreshModuleVisuals(isolating, swapActive, swapEnvelope, faultActive, faultEnvelope)
 
     this.animatedPartIds.length = 0
     for (let i = 0; i < this.cachedPartIds.length; i++) {
@@ -2548,6 +2621,8 @@ export class ViewportEngine {
           inHealthMode,
           swapActive,
           swapEnvelope,
+          faultActive,
+          faultEnvelope,
           pulseWave,
           brakeGlowFactor,
         )
@@ -2568,11 +2643,14 @@ export class ViewportEngine {
     const swapActive =
       this.swapHighlightPartId !== null && this.swapHighlightRemainingS > 0.0
     const swapEnvelope = this.getSwapEnvelope(swapActive)
+    const faultActive =
+      this.faultPulsePartId !== null && this.faultPulseRemainingS > 0.0
+    const faultEnvelope = this.getFaultPulseEnvelope(faultActive)
     const pulseWave = 0.5 + 0.5 * Math.sin(this.simClockS * 6.0)
     const brakeGlowFactor = Math.min(Math.max((this.displayedBrakeTempC - 65.0) / 140.0, 0.0), 1.0)
 
     if (this.hasAnimatedModulePulse) {
-      this.refreshModuleVisuals(isolating, swapActive, swapEnvelope)
+      this.refreshModuleVisuals(isolating, swapActive, swapEnvelope, faultActive, faultEnvelope)
     }
     for (let i = 0; i < this.animatedPartIds.length; i++) {
       this.applySinglePartVisual(
@@ -2581,6 +2659,8 @@ export class ViewportEngine {
         inHealthMode,
         swapActive,
         swapEnvelope,
+        faultActive,
+        faultEnvelope,
         pulseWave,
         brakeGlowFactor,
       )
@@ -2902,8 +2982,9 @@ export class ViewportEngine {
 
   private emitCalloutPosition(): void {
     if (this.calloutCallbacks.size === 0 || this.width <= 0 || this.height <= 0) return
-    const isHovered = this.hoveredPartId !== null
-    const targetPartId = this.hoveredPartId ?? this.calloutPinnedPartId
+    const effectiveHoverPartId = this.hoveredPartId ?? this.externalHoveredPartId
+    const isHovered = effectiveHoverPartId !== null
+    const targetPartId = effectiveHoverPartId ?? this.calloutPinnedPartId
     if (targetPartId === null || this.partVisibilityOverrides.get(targetPartId) === false) {
       if (this.lastCalloutEmitKey !== 'null') {
         this.lastCalloutEmitKey = 'null'
@@ -2912,18 +2993,18 @@ export class ViewportEngine {
       return
     }
     const isPinned = this.calloutPinnedPartId === targetPartId
-    const activeAnchor = isHovered
-      ? this.hoveredAnchor?.partId === targetPartId
+    const activeAnchor =
+      this.hoveredPartId === targetPartId && this.hoveredAnchor?.partId === targetPartId
         ? this.hoveredAnchor
-        : null
-      : this.pinnedAnchor?.partId === targetPartId
-        ? this.pinnedAnchor
-        : null
-    const moduleId = isHovered
-      ? this.hoveredModuleId
-      : targetPartId === 'battery_pack'
-        ? this.selectedModuleId
-        : null
+        : !isHovered && this.pinnedAnchor?.partId === targetPartId
+          ? this.pinnedAnchor
+          : null
+    const moduleId =
+      this.hoveredPartId === targetPartId
+        ? this.hoveredModuleId
+        : targetPartId === 'battery_pack'
+          ? this.selectedModuleId
+          : null
 
     const binding = this.rig.parts[targetPartId]
     this.computePartWorldAnchor(targetPartId, this.tmpAnchorWorld, false, activeAnchor)
@@ -3181,6 +3262,14 @@ export class ViewportEngine {
       this.swapHighlightRemainingS = Math.max(0.0, this.swapHighlightRemainingS - dt)
       if (this.swapHighlightRemainingS === 0.0) {
         this.swapHighlightPartId = null
+        this.visualsDirty = true
+      }
+    }
+
+    if (this.faultPulseRemainingS > 0.0) {
+      this.faultPulseRemainingS = Math.max(0.0, this.faultPulseRemainingS - dt)
+      if (this.faultPulseRemainingS === 0.0) {
+        this.faultPulsePartId = null
         this.visualsDirty = true
       }
     }

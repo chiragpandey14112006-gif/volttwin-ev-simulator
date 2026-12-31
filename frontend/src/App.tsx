@@ -3,6 +3,7 @@ import { HelpCircle, MonitorPlay, Pause, Play, Radio, Square, Target } from 'luc
 import { AskVoltTwinDrawer } from './components/AskVoltTwinDrawer'
 import { AutoDemoCaptionBar } from './components/AutoDemoCaptionBar'
 import { CenterViewport } from './components/CenterViewport'
+import { CollapsibleSideDrawer } from './components/CollapsibleSideDrawer'
 import { LabMissionsModal } from './components/LabMissionsModal'
 import { useAutoDemo } from './hooks/useAutoDemo'
 import {
@@ -290,10 +291,38 @@ export function App() {
   const [roadMotionEnabled, setRoadMotionEnabled] = useState<boolean>(true)
   const [selectedModuleId, setSelectedModuleId] = useState<number | null>(null)
   const [selectedPartId, setSelectedPartId] = useState<DesignPartId>('battery_pack')
+  const [hoveredPartId, setHoveredPartId] = useState<DesignPartId | null>(null)
   const [isolatedPartId, setIsolatedPartId] = useState<DesignPartId | null>(null)
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState<boolean>(() =>
+    typeof window === 'undefined' ? true : window.innerWidth >= 1225,
+  )
+  const [rightDrawerOpen, setRightDrawerOpen] = useState<boolean>(true)
   const [benchPartId, setBenchPartId] = useState<DesignPartId | null>(null)
   const [benchSceneInfo, setBenchSceneInfo] = useState<PartBenchSceneInfo | null>(null)
   const [benchInternalExplodePct, setBenchInternalExplodePct] = useState<number>(0)
+
+  const handleToggleLeftDrawer = useCallback(() => {
+    const next = !leftDrawerOpen
+    if (
+      next &&
+      typeof window !== 'undefined' &&
+      window.innerWidth < 1225 &&
+      benchPartId === null &&
+      activeTab !== 'economics' &&
+      activeTab !== 'compare'
+    ) {
+      setRightDrawerOpen(false)
+    }
+    setLeftDrawerOpen(next)
+  }, [activeTab, benchPartId, leftDrawerOpen])
+
+  const handleToggleRightDrawer = useCallback(() => {
+    const next = !rightDrawerOpen
+    if (next && typeof window !== 'undefined' && window.innerWidth < 1225 && benchPartId === null) {
+      setLeftDrawerOpen(false)
+    }
+    setRightDrawerOpen(next)
+  }, [benchPartId, rightDrawerOpen])
 
   const {
     status,
@@ -450,6 +479,45 @@ export function App() {
   useEffect(() => {
     viewportRef.current?.setIsolatedPart(isolatedPartId)
   }, [isolatedPartId])
+
+  useEffect(() => {
+    const handleDrawerHotkey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      if (e.key === '[' && benchPartId === null) {
+        e.preventDefault()
+        handleToggleLeftDrawer()
+      } else if (e.key === ']') {
+        e.preventDefault()
+        handleToggleRightDrawer()
+      }
+    }
+    const handleResizeViewportFloor = () => {
+      if (
+        window.innerWidth < 1225 &&
+        benchPartId === null &&
+        activeTab !== 'economics' &&
+        activeTab !== 'compare'
+      ) {
+        setLeftDrawerOpen((prevLeft) => (prevLeft && rightDrawerOpen ? false : prevLeft))
+      }
+    }
+    window.addEventListener('keydown', handleDrawerHotkey)
+    window.addEventListener('resize', handleResizeViewportFloor)
+    return () => {
+      window.removeEventListener('keydown', handleDrawerHotkey)
+      window.removeEventListener('resize', handleResizeViewportFloor)
+    }
+  }, [activeTab, benchPartId, handleToggleLeftDrawer, handleToggleRightDrawer, rightDrawerOpen])
 
   useEffect(() => {
     if (status === 'RECONNECTING') {
@@ -1003,6 +1071,28 @@ export function App() {
     [commands],
   )
 
+  const handleHoverPartFromPanel = useCallback((partId: DesignPartId | null) => {
+    setHoveredPartId(partId)
+    viewportRef.current?.setHoveredPart(partId)
+  }, [])
+
+  const handleInspectFaultPart = useCallback(
+    (partId: DesignPartId) => {
+      setBenchInternalExplodePct(0)
+      setBenchPartId(null)
+      setBenchSceneInfo(null)
+      setSelectedPartId(partId)
+      setIsolatedPartId(partId)
+      viewportRef.current?.pulseFaultPart(partId, { isolate: true, focusCamera: true })
+      commands.syncPartHistory(partId)
+    },
+    [commands],
+  )
+
+  const handleClearIsolation = useCallback(() => {
+    setIsolatedPartId(null)
+  }, [])
+
   const handleToggleIsolateSelected = useCallback(() => {
     setIsolatedPartId((prev) => (prev !== null ? null : selectedPartId))
   }, [selectedPartId])
@@ -1013,6 +1103,9 @@ export function App() {
       viewportRef.current?.selectPart(partId)
       commands.syncPartHistory(partId)
       setExplodedFactor(0.75)
+      const wideScreen = typeof window === 'undefined' || window.innerWidth >= 1225
+      setLeftDrawerOpen(wideScreen)
+      setRightDrawerOpen(true)
       setActiveTab('parts')
     },
     [commands],
@@ -1021,8 +1114,11 @@ export function App() {
   const handleOpenPartBench = useCallback(
     (partId: DesignPartId) => {
       setSelectedPartId(partId)
+      setHoveredPartId(null)
+      viewportRef.current?.setHoveredPart(null)
       commands.syncPartHistory(partId)
       setBenchInternalExplodePct(0)
+      setRightDrawerOpen(true)
       setBenchPartId(partId)
     },
     [commands],
@@ -1039,11 +1135,14 @@ export function App() {
       setBenchInternalExplodePct(0)
       setBenchPartId(null)
       setBenchSceneInfo(null)
-      setIsolatedPartId(null)
+      const wideScreen = typeof window === 'undefined' || window.innerWidth >= 1225
+      setLeftDrawerOpen(wideScreen)
+      setRightDrawerOpen(true)
       setActiveTab('faults')
       setSelectedPartId(partId)
+      setIsolatedPartId(partId)
       viewportRef.current?.setPartBench(null)
-      viewportRef.current?.selectPart(partId)
+      viewportRef.current?.pulseFaultPart(partId, { isolate: true, focusCamera: true })
       commands.syncPartHistory(partId)
     },
     [commands],
@@ -1068,6 +1167,8 @@ export function App() {
       setBenchInternalExplodePct(0)
       setBenchPartId(null)
       setBenchSceneInfo(null)
+      setHoveredPartId(null)
+      viewportRef.current?.setHoveredPart(null)
       setActiveTab(tab)
       if (tab === 'parts') {
         commands.syncPartHistory(selectedPartId)
@@ -1160,343 +1261,446 @@ export function App() {
           />
         </div>
 
-        <main className="flex-1 min-h-0 flex w-full overflow-hidden divide-x divide-[var(--cae-border-hairline)]">
-        {benchPartId === null && activeTab === 'overview' && (
-          <OverviewLeftPanel
-            frame={latestFrame}
-            history={history}
-            vehicleLabel={activePackSpecs.vehicleLabel}
-            packCapacityKwh={activePackSpecs.packCapacityKwh}
-            nominalVoltageV={activePackSpecs.nominalVoltageV}
-            peakPowerKw={activePackSpecs.peakPowerKw}
-            claimedRangeKm={activePackSpecs.claimedRangeKm}
-            regenLevel={regenLevel}
-            onRegenChange={handleRegenChange}
-          />
-        )}
+        <main className="flex-1 min-h-0 flex w-full overflow-hidden">
+          {benchPartId === null && (
+            <CollapsibleSideDrawer
+              side="left"
+              open={leftDrawerOpen}
+              onToggle={handleToggleLeftDrawer}
+              openWidthCss={
+                activeTab === 'economics' || activeTab === 'compare'
+                  ? 'clamp(224px, 19vw, 286px)'
+                  : undefined
+              }
+              title={
+                activeTab === 'overview'
+                  ? 'TELEMETRY SUMMARY'
+                  : activeTab === 'parts'
+                    ? 'ASSEMBLY TREE'
+                    : activeTab === 'environment'
+                      ? 'CLIMATE PRESETS'
+                      : activeTab === 'faults'
+                        ? 'FAULT INJECTION'
+                        : activeTab === 'charging'
+                          ? 'CHARGING BAY'
+                          : activeTab === 'economics'
+                            ? 'TCO INPUTS'
+                            : activeTab === 'compare'
+                              ? 'MATCHUP SETUP'
+                              : 'DESIGN BUILDER'
+              }
+              badge={
+                activeTab === 'parts'
+                  ? `${liveParts.length}`
+                  : activeTab === 'faults' && (latestFrame?.active_faults.length ?? 0) > 0
+                    ? `${latestFrame?.active_faults.length} ON`
+                    : activeTab === 'design'
+                      ? `${designStudio.validation?.bom.installed_parts_count ?? Object.keys(designStudio.selectedParts).length}/24`
+                      : undefined
+              }
+              badgeTone={
+                activeTab === 'faults' && (latestFrame?.active_faults.length ?? 0) > 0
+                  ? 'crimson'
+                  : 'cyan'
+              }
+            >
+              {activeTab === 'overview' && (
+                <OverviewLeftPanel
+                  frame={latestFrame}
+                  history={history}
+                  vehicleLabel={activePackSpecs.vehicleLabel}
+                  packCapacityKwh={activePackSpecs.packCapacityKwh}
+                  nominalVoltageV={activePackSpecs.nominalVoltageV}
+                  peakPowerKw={activePackSpecs.peakPowerKw}
+                  claimedRangeKm={activePackSpecs.claimedRangeKm}
+                  regenLevel={regenLevel}
+                  onRegenChange={handleRegenChange}
+                />
+              )}
 
-        {benchPartId === null && activeTab === 'parts' && (
-          <PartsLeftTreePanel
-            parts={liveParts}
-            selectedPartId={selectedPartId}
+              {activeTab === 'parts' && (
+                <PartsLeftTreePanel
+                  parts={liveParts}
+                  selectedPartId={selectedPartId}
+                  hoveredPartId={hoveredPartId}
+                  explodedFactor={explodedFactor}
+                  isolatedPartId={isolatedPartId}
+                  onSelectPart={handleSelectPart}
+                  onHoverPart={handleHoverPartFromPanel}
+                  onToggleExplode={() => setExplodedFactor((prev) => (prev >= 0.5 ? 0 : 1))}
+                  onToggleIsolate={handleToggleIsolateSelected}
+                  onInspect3D={handleOpenPartBench}
+                />
+              )}
+
+              {activeTab === 'environment' && (
+                <EnvironmentLeftPresetsPanel
+                  envState={envState}
+                  envPresets={envPresets}
+                  onApplyPreset={handleApplyEnvPreset}
+                />
+              )}
+
+              {activeTab === 'faults' && (
+                <FaultLabLeftSwitchesPanel
+                  frame={latestFrame}
+                  catalog={partsCatalog}
+                  envPresets={envPresets}
+                  selectedPartId={selectedPartId}
+                  hoveredPartId={hoveredPartId}
+                  isolatedPartId={isolatedPartId}
+                  onSelectPart={handleSelectPart}
+                  onHoverPart={handleHoverPartFromPanel}
+                  onInspectFaultPart={handleInspectFaultPart}
+                  onClearIsolation={handleClearIsolation}
+                  onTriggerPartFault={handleTriggerPartFault}
+                  onToggleLegacyFault={handleToggleLegacyFault}
+                  onApplyStressScenario={handleApplyStressScenario}
+                />
+              )}
+
+              {activeTab === 'charging' && (
+                <ChargingLeftControlPanel
+                  frame={latestFrame}
+                  profilesResp={chargingProfilesResp}
+                  vehicleLabel={activePackSpecs.vehicleLabel}
+                  onTogglePlug={handleToggleChargingPlug}
+                  onUpdateCharging={handleUpdateCharging}
+                />
+              )}
+
+              {activeTab === 'economics' && (
+                <EconomicsLeftControlsPanel
+                  vehicleLabel={activePackSpecs.vehicleLabel}
+                  request={tcoRequest}
+                  onChangeRequest={handleChangeTcoRequest}
+                  onSyncFromLiveTwin={handleSyncTcoFromLiveTwin}
+                />
+              )}
+
+              {activeTab === 'compare' && (
+                <CompareLeftControlsPanel
+                  prototypes={designStudio.prototypes}
+                  activePrototypeId={designStudio.activePrototypeId}
+                  sourceA={compareSourceA}
+                  sourceB={compareSourceB}
+                  homeChargeSharePct={compareHomeSharePct}
+                  solarDiscount={compareSolarDiscount}
+                  comparing={compareLoading}
+                  onSelectSourceA={handleSelectCompareA}
+                  onSelectSourceB={handleSelectCompareB}
+                  onChangeHomeShare={(pct) => {
+                    setCompareHomeSharePct(pct)
+                    setCompareLoading(true)
+                    setCompareLoadedSlot(null)
+                  }}
+                  onToggleSolarDiscount={() => {
+                    setCompareSolarDiscount((prev) => !prev)
+                    setCompareLoading(true)
+                    setCompareLoadedSlot(null)
+                  }}
+                  onApplyQuickPair={handleApplyCompareQuickPair}
+                  onRunCompare={triggerCompareRun}
+                />
+              )}
+
+              {activeTab === 'design' && (
+                <DesignLeftBuilderPanel
+                  categories={designStudio.categories}
+                  parts={designStudio.parts}
+                  prototypes={designStudio.prototypes}
+                  activePrototypeId={designStudio.activePrototypeId}
+                  bodyStyle={designStudio.bodyStyle}
+                  selectedParts={designStudio.selectedParts}
+                  expandedCategories={designStudio.expandedCategories}
+                  focusedCategory={designStudio.focusedCategory}
+                  selectedPartId={designStudio.selectedPartId}
+                  simpleMode={designStudio.simpleMode}
+                  validation={designStudio.validation}
+                  loading={designStudio.loading}
+                  onToggleMode={designStudio.setSimpleMode}
+                  onSelectPrototype={(pid) => {
+                    void designStudio.selectPrototype(pid)
+                  }}
+                  onStartCustomFromScratch={() => {
+                    void designStudio.startCustomFromScratch()
+                  }}
+                  onChangeBodyStyle={(style) => {
+                    void designStudio.setCustomBodyStyle(style)
+                  }}
+                  onFillMissingDefaults={() => {
+                    void designStudio.autoFixMismatch()
+                  }}
+                  onToggleCategory={designStudio.toggleCategory}
+                  onExpandAllCategories={designStudio.expandAllCategories}
+                  onCollapseAllCategories={designStudio.collapseAllCategories}
+                  onToggleCategoryFocus={designStudio.toggleCategoryFocus}
+                  onSelectPart={designStudio.selectPart}
+                  onSwapOption={(partId, specId) => {
+                    void designStudio.swapPartOption(partId, specId)
+                  }}
+                  onRemovePart={(partId) => {
+                    void designStudio.removePartOption(partId)
+                  }}
+                />
+              )}
+            </CollapsibleSideDrawer>
+          )}
+
+          <CenterViewport
+            hidden={benchPartId === null && (activeTab === 'economics' || activeTab === 'compare')}
+            viewportRef={viewportRef}
+            frame={latestFrame}
+            mode={mode}
             explodedFactor={explodedFactor}
-            isolatedPartId={isolatedPartId}
-            onSelectPart={handleSelectPart}
-            onToggleExplode={() => setExplodedFactor((prev) => (prev >= 0.5 ? 0 : 1))}
-            onToggleIsolate={handleToggleIsolateSelected}
-            onInspect3D={handleOpenPartBench}
-          />
-        )}
-
-        {benchPartId === null && activeTab === 'environment' && (
-          <EnvironmentLeftPresetsPanel
-            envState={envState}
-            envPresets={envPresets}
-            onApplyPreset={handleApplyEnvPreset}
-          />
-        )}
-
-        {benchPartId === null && activeTab === 'faults' && (
-          <FaultLabLeftSwitchesPanel
-            frame={latestFrame}
-            catalog={partsCatalog}
-            envPresets={envPresets}
-            selectedPartId={selectedPartId}
-            onSelectPart={handleSelectPart}
-            onTriggerPartFault={handleTriggerPartFault}
-            onToggleLegacyFault={handleToggleLegacyFault}
-            onApplyStressScenario={handleApplyStressScenario}
-          />
-        )}
-
-        {benchPartId === null && activeTab === 'charging' && (
-          <ChargingLeftControlPanel
-            frame={latestFrame}
-            profilesResp={chargingProfilesResp}
-            vehicleLabel={activePackSpecs.vehicleLabel}
-            onTogglePlug={handleToggleChargingPlug}
-            onUpdateCharging={handleUpdateCharging}
-          />
-        )}
-
-        {benchPartId === null && activeTab === 'economics' && (
-          <EconomicsLeftControlsPanel
-            vehicleLabel={activePackSpecs.vehicleLabel}
-            request={tcoRequest}
-            onChangeRequest={handleChangeTcoRequest}
-            onSyncFromLiveTwin={handleSyncTcoFromLiveTwin}
-          />
-        )}
-
-        {benchPartId === null && activeTab === 'compare' && (
-          <CompareLeftControlsPanel
-            prototypes={designStudio.prototypes}
-            activePrototypeId={designStudio.activePrototypeId}
-            sourceA={compareSourceA}
-            sourceB={compareSourceB}
-            homeChargeSharePct={compareHomeSharePct}
-            solarDiscount={compareSolarDiscount}
-            comparing={compareLoading}
-            onSelectSourceA={handleSelectCompareA}
-            onSelectSourceB={handleSelectCompareB}
-            onChangeHomeShare={(pct) => {
-              setCompareHomeSharePct(pct)
-              setCompareLoading(true)
-              setCompareLoadedSlot(null)
-            }}
-            onToggleSolarDiscount={() => {
-              setCompareSolarDiscount((prev) => !prev)
-              setCompareLoading(true)
-              setCompareLoadedSlot(null)
-            }}
-            onApplyQuickPair={handleApplyCompareQuickPair}
-            onRunCompare={triggerCompareRun}
-          />
-        )}
-
-        {benchPartId === null && activeTab === 'design' && (
-          <DesignLeftBuilderPanel
-            categories={designStudio.categories}
-            parts={designStudio.parts}
-            prototypes={designStudio.prototypes}
-            activePrototypeId={designStudio.activePrototypeId}
-            bodyStyle={designStudio.bodyStyle}
-            selectedParts={designStudio.selectedParts}
-            expandedCategories={designStudio.expandedCategories}
-            focusedCategory={designStudio.focusedCategory}
-            selectedPartId={designStudio.selectedPartId}
-            simpleMode={designStudio.simpleMode}
-            validation={designStudio.validation}
-            loading={designStudio.loading}
-            onToggleMode={designStudio.setSimpleMode}
-            onSelectPrototype={(pid) => {
-              void designStudio.selectPrototype(pid)
-            }}
-            onStartCustomFromScratch={() => {
-              void designStudio.startCustomFromScratch()
-            }}
-            onChangeBodyStyle={(style) => {
-              void designStudio.setCustomBodyStyle(style)
-            }}
-            onFillMissingDefaults={() => {
-              void designStudio.autoFixMismatch()
-            }}
-            onToggleCategory={designStudio.toggleCategory}
-            onExpandAllCategories={designStudio.expandAllCategories}
-            onCollapseAllCategories={designStudio.collapseAllCategories}
-            onToggleCategoryFocus={designStudio.toggleCategoryFocus}
-            onSelectPart={designStudio.selectPart}
-            onSwapOption={(partId, specId) => {
-              void designStudio.swapPartOption(partId, specId)
-            }}
-            onRemovePart={(partId) => {
-              void designStudio.removePartOption(partId)
-            }}
-          />
-        )}
-
-        <CenterViewport
-          hidden={benchPartId === null && (activeTab === 'economics' || activeTab === 'compare')}
-          viewportRef={viewportRef}
-          frame={latestFrame}
-          mode={mode}
-          explodedFactor={explodedFactor}
-          displayMode={displayMode}
-          thermalOverlayEnabled={thermalOverlayEnabled}
-          roadMotionEnabled={roadMotionEnabled}
-          selectedModuleId={selectedModuleId}
-          onExplodedFactorChange={setExplodedFactor}
-          onDisplayModeChange={handleDisplayModeChange}
-          onThermalOverlayChange={setThermalOverlayEnabled}
-          onRoadMotionChange={setRoadMotionEnabled}
-          onSelectModule={handleSelectModule}
-          onSelectPart={handleSelectPart}
-          onDriveInput={handleDriveInput}
-          benchPartId={benchPartId}
-          benchSceneInfo={benchSceneInfo}
-          benchInternalExplodePct={benchInternalExplodePct}
-          onBenchInternalExplodePctChange={setBenchInternalExplodePct}
-          onOpenPartBench={handleOpenPartBench}
-          onClosePartBench={handleClosePartBench}
-          onBenchSceneInfoChange={setBenchSceneInfo}
-          onOpenInFaultLab={handleOpenInFaultLab}
-          kioskCaption={
-            autoDemo.active ? (
-              <AutoDemoCaptionBar
-                step={autoDemo.currentStep}
-                progressPct={autoDemo.progressPct}
-              />
-            ) : undefined
-          }
-          designOverlay={
-            activeTab === 'design' ? (
-              <DesignViewportOverlay
-                prototypeLabel={
-                  designStudio.activePrototypeId === 'custom'
-                    ? 'My Custom EV'
-                    : (designStudio.prototypes.find(
-                        (p) => p.prototype_id === designStudio.activePrototypeId,
-                      )?.name ?? 'Custom Starter EV')
-                }
-                installedCount={
-                  designStudio.validation?.bom.installed_parts_count ??
-                  Object.keys(designStudio.selectedParts).length
-                }
-                totalCount={designStudio.validation?.bom.total_parts_count ?? 24}
-                showBodyShell={designStudio.showBodyShell}
-                explodedFactor={explodedFactor}
-                onToggleBodyShell={designStudio.toggleBodyShell}
-                onExplodedFactorChange={setExplodedFactor}
-                onResetCamera={designStudio.resetCamera}
-              />
-            ) : undefined
-          }
-        />
-
-        {benchPartId !== null && (
-          <PartBenchOverlay
-            partId={benchPartId}
-            benchInfo={benchSceneInfo}
-            livePart={benchLivePart}
-            catalogItem={benchCatalogItem}
-            selectedSpecId={benchSelectedSpecId}
-            internalExplodePct={benchInternalExplodePct}
-            onInternalExplodePctChange={setBenchInternalExplodePct}
+            displayMode={displayMode}
             thermalOverlayEnabled={thermalOverlayEnabled}
-            onToggleThermalOverlay={() => setThermalOverlayEnabled((prev) => !prev)}
-            onHoverSubComponent={(subQuery) => {
-              viewportRef.current?.setBenchHoveredSubComponent(subQuery)
-            }}
-            onReturnToFullVehicle={handleClosePartBench}
+            roadMotionEnabled={roadMotionEnabled}
+            selectedModuleId={selectedModuleId}
+            onExplodedFactorChange={setExplodedFactor}
+            onDisplayModeChange={handleDisplayModeChange}
+            onThermalOverlayChange={setThermalOverlayEnabled}
+            onRoadMotionChange={setRoadMotionEnabled}
+            onSelectModule={handleSelectModule}
+            onSelectPart={handleSelectPart}
+            onHoverPart={setHoveredPartId}
+            onDriveInput={handleDriveInput}
+            benchPartId={benchPartId}
+            benchSceneInfo={benchSceneInfo}
+            benchInternalExplodePct={benchInternalExplodePct}
+            onBenchInternalExplodePctChange={setBenchInternalExplodePct}
+            onOpenPartBench={handleOpenPartBench}
+            onClosePartBench={handleClosePartBench}
+            onBenchSceneInfoChange={setBenchSceneInfo}
+            onOpenInFaultLab={handleOpenInFaultLab}
+            kioskCaption={
+              autoDemo.active ? (
+                <AutoDemoCaptionBar
+                  step={autoDemo.currentStep}
+                  progressPct={autoDemo.progressPct}
+                />
+              ) : undefined
+            }
+            designOverlay={
+              activeTab === 'design' ? (
+                <DesignViewportOverlay
+                  prototypeLabel={
+                    designStudio.activePrototypeId === 'custom'
+                      ? 'My Custom EV'
+                      : (designStudio.prototypes.find(
+                          (p) => p.prototype_id === designStudio.activePrototypeId,
+                        )?.name ?? 'Custom Starter EV')
+                  }
+                  installedCount={
+                    designStudio.validation?.bom.installed_parts_count ??
+                    Object.keys(designStudio.selectedParts).length
+                  }
+                  totalCount={designStudio.validation?.bom.total_parts_count ?? 24}
+                  showBodyShell={designStudio.showBodyShell}
+                  explodedFactor={explodedFactor}
+                  onToggleBodyShell={designStudio.toggleBodyShell}
+                  onExplodedFactorChange={setExplodedFactor}
+                  onResetCamera={designStudio.resetCamera}
+                />
+              ) : undefined
+            }
           />
-        )}
 
-        {benchPartId === null && activeTab === 'overview' && (
-          <OverviewRightPanel
-            frame={latestFrame}
-            routes={routes}
-            activeRouteId={routeId}
-            distanceM={distanceM}
-            highlightRisk={autoDemo.highlightThermalRisk}
-            onRouteChange={handleRouteChange}
-            onNavigateTab={handleSelectTab}
-          />
-        )}
+          {(benchPartId !== null || (activeTab !== 'economics' && activeTab !== 'compare')) && (
+            <CollapsibleSideDrawer
+              side="right"
+              open={rightDrawerOpen}
+              onToggle={handleToggleRightDrawer}
+              openWidthCss={benchPartId !== null ? 'clamp(288px, 24vw, 368px)' : undefined}
+              title={
+                benchPartId !== null
+                  ? 'BENCH DATASHEET'
+                  : activeTab === 'overview'
+                    ? 'ROUTE & HEALTH'
+                    : activeTab === 'parts'
+                      ? 'PART INSPECTOR'
+                      : activeTab === 'environment'
+                        ? 'BOUNDARY CTRL'
+                        : activeTab === 'faults'
+                          ? 'DIAGNOSTICS'
+                          : activeTab === 'charging'
+                            ? 'CHARGE TELEMETRY'
+                            : 'BUILD SCORECARD'
+              }
+              badge={
+                benchPartId !== null
+                  ? benchLivePart?.status ?? 'BENCH'
+                  : activeTab === 'faults' && (latestFrame?.active_dtc_alerts.length ?? 0) > 0
+                    ? `${latestFrame?.active_dtc_alerts.length} DTC`
+                    : activeTab === 'parts'
+                      ? selectedPartTelemetry?.status
+                      : undefined
+              }
+              badgeTone={
+                (benchPartId !== null && benchLivePart?.status === 'CRITICAL') ||
+                (activeTab === 'faults' && (latestFrame?.active_dtc_alerts.length ?? 0) > 0) ||
+                (activeTab === 'parts' && selectedPartTelemetry?.status === 'CRITICAL')
+                  ? 'crimson'
+                  : (benchPartId !== null &&
+                        (benchLivePart?.status === 'ELEVATED' ||
+                          benchLivePart?.status === 'DEGRADED')) ||
+                      (activeTab === 'parts' &&
+                        (selectedPartTelemetry?.status === 'ELEVATED' ||
+                          selectedPartTelemetry?.status === 'DEGRADED'))
+                    ? 'amber'
+                    : 'cyan'
+              }
+            >
+              {benchPartId !== null && (
+                <PartBenchOverlay
+                  partId={benchPartId}
+                  benchInfo={benchSceneInfo}
+                  livePart={benchLivePart}
+                  catalogItem={benchCatalogItem}
+                  selectedSpecId={benchSelectedSpecId}
+                  internalExplodePct={benchInternalExplodePct}
+                  onInternalExplodePctChange={setBenchInternalExplodePct}
+                  thermalOverlayEnabled={thermalOverlayEnabled}
+                  onToggleThermalOverlay={() => setThermalOverlayEnabled((prev) => !prev)}
+                  onHoverSubComponent={(subQuery) => {
+                    viewportRef.current?.setBenchHoveredSubComponent(subQuery)
+                  }}
+                  onReturnToFullVehicle={handleClosePartBench}
+                />
+              )}
 
-        {benchPartId === null && activeTab === 'parts' && (
-          <PartsRightInspectorPanel
-            part={selectedPartTelemetry}
-            catalog={partsCatalog}
-            tempHistory={partTempHistory[selectedPartId] ?? []}
-            apiBase={apiBase}
-            sessionId={sessionId}
-            onRepairPart={handleRepairPart}
-            onInspect3D={handleOpenPartBench}
-          />
-        )}
+              {benchPartId === null && activeTab === 'overview' && (
+                <OverviewRightPanel
+                  frame={latestFrame}
+                  routes={routes}
+                  activeRouteId={routeId}
+                  distanceM={distanceM}
+                  highlightRisk={autoDemo.highlightThermalRisk}
+                  onRouteChange={handleRouteChange}
+                  onNavigateTab={handleSelectTab}
+                />
+              )}
 
-        {benchPartId === null && activeTab === 'environment' && (
-          <EnvironmentRightControlsPanel
-            frame={latestFrame}
-            envState={envState}
-            envOptions={envOptions}
-            onUpdateEnv={handleUpdateEnv}
-            onInspectPart={handleInspectPart}
-          />
-        )}
+              {benchPartId === null && activeTab === 'parts' && (
+                <PartsRightInspectorPanel
+                  part={selectedPartTelemetry}
+                  catalog={partsCatalog}
+                  tempHistory={partTempHistory[selectedPartId] ?? []}
+                  apiBase={apiBase}
+                  sessionId={sessionId}
+                  onRepairPart={handleRepairPart}
+                  onInspect3D={handleOpenPartBench}
+                />
+              )}
 
-        {benchPartId === null && activeTab === 'faults' && (
-          <FaultLabRightDiagnosticsPanel
-            frame={latestFrame}
-            catalog={partsCatalog}
-            eventLog={eventLog}
-            highlightRisk={autoDemo.highlightThermalRisk}
-            onInspectFailingPart={handleInspectPart}
-            onRepairAllParts={() => commands.repairAllParts()}
-          />
-        )}
+              {benchPartId === null && activeTab === 'environment' && (
+                <EnvironmentRightControlsPanel
+                  frame={latestFrame}
+                  envState={envState}
+                  envOptions={envOptions}
+                  onUpdateEnv={handleUpdateEnv}
+                  onInspectPart={handleInspectPart}
+                />
+              )}
 
-        {benchPartId === null && activeTab === 'charging' && (
-          <ChargingRightTelemetryPanel
-            frame={latestFrame}
-            profilesResp={chargingProfilesResp}
-            onNavigateTab={handleSelectTab}
-          />
-        )}
+              {benchPartId === null && activeTab === 'faults' && (
+                <FaultLabRightDiagnosticsPanel
+                  frame={latestFrame}
+                  catalog={partsCatalog}
+                  eventLog={eventLog}
+                  highlightRisk={autoDemo.highlightThermalRisk}
+                  onInspectFailingPart={handleInspectFaultPart}
+                  onHoverPart={handleHoverPartFromPanel}
+                  onRepairAllParts={() => {
+                    commands.repairAllParts()
+                    handleClearIsolation()
+                  }}
+                />
+              )}
 
-        {benchPartId === null && activeTab === 'economics' && (
-          <EconomicsRightWorkspacePanel
-            vehicleLabel={activePackSpecs.vehicleLabel}
-            request={tcoRequest}
-            response={tcoResponse}
-            loading={tcoLoading}
-          />
-        )}
+              {benchPartId === null && activeTab === 'charging' && (
+                <ChargingRightTelemetryPanel
+                  frame={latestFrame}
+                  profilesResp={chargingProfilesResp}
+                  onNavigateTab={handleSelectTab}
+                />
+              )}
 
-        {benchPartId === null && activeTab === 'compare' && (
-          <CompareRightWorkspacePanel
-            result={compareResult}
-            catalogParts={designStudio.parts}
-            comparing={compareLoading}
-            loadingIntoTwin={designStudio.applying}
-            justLoadedSlot={compareLoadedSlot}
-            errorMsg={compareErrorMsg}
-            onLoadSlotIntoTwin={(slot) => {
-              void handleLoadCompareSlotIntoTwin(slot)
-            }}
-            onLoadWinnerIntoTwin={() => {
-              void handleLoadCompareWinnerIntoTwin()
-            }}
-          />
-        )}
+              {benchPartId === null && activeTab === 'design' && (
+                <DesignRightScorecardPanel
+                  parts={designStudio.parts}
+                  selectedParts={designStudio.selectedParts}
+                  simpleMode={designStudio.simpleMode}
+                  validation={designStudio.validation}
+                  testBenchResult={designStudio.testBenchResult}
+                  validating={designStudio.validating}
+                  applying={designStudio.applying}
+                  testing={designStudio.testing}
+                  garageBuilds={designStudio.garageBuilds}
+                  savingGarage={designStudio.savingGarage}
+                  exportingPdf={designStudio.exportingPdf}
+                  garageStatusMsg={designStudio.garageStatusMsg}
+                  errorMsg={designStudio.errorMsg}
+                  appliedStatusMsg={designStudio.appliedStatusMsg}
+                  onAutoFixMismatch={() => {
+                    void designStudio.autoFixMismatch()
+                  }}
+                  onApplyAndDrive={() => {
+                    void designStudio.applyAndDrive()
+                  }}
+                  onRunAutomatedTest={() => {
+                    void designStudio.runAutomatedTest()
+                  }}
+                  onNavigateTab={handleSelectTab}
+                  onSaveToGarage={(name) => {
+                    void designStudio.saveToGarage(name)
+                  }}
+                  onLoadFromGarage={(buildId) => {
+                    void designStudio.loadFromGarage(buildId)
+                  }}
+                  onDuplicateGarageBuild={(buildId) => {
+                    void designStudio.duplicateGarageBuild(buildId)
+                  }}
+                  onDeleteGarageBuild={(buildId) => {
+                    void designStudio.deleteGarageBuild(buildId)
+                  }}
+                  onExportGarageJson={(rec) => {
+                    designStudio.exportGarageBuildJson(rec)
+                  }}
+                  onExportPdfReport={(name) => {
+                    void designStudio.exportEngineeringPdf(name)
+                  }}
+                />
+              )}
+            </CollapsibleSideDrawer>
+          )}
 
-        {benchPartId === null && activeTab === 'design' && (
-          <DesignRightScorecardPanel
-            parts={designStudio.parts}
-            selectedParts={designStudio.selectedParts}
-            simpleMode={designStudio.simpleMode}
-            validation={designStudio.validation}
-            testBenchResult={designStudio.testBenchResult}
-            validating={designStudio.validating}
-            applying={designStudio.applying}
-            testing={designStudio.testing}
-            garageBuilds={designStudio.garageBuilds}
-            savingGarage={designStudio.savingGarage}
-            exportingPdf={designStudio.exportingPdf}
-            garageStatusMsg={designStudio.garageStatusMsg}
-            errorMsg={designStudio.errorMsg}
-            appliedStatusMsg={designStudio.appliedStatusMsg}
-            onAutoFixMismatch={() => {
-              void designStudio.autoFixMismatch()
-            }}
-            onApplyAndDrive={() => {
-              void designStudio.applyAndDrive()
-            }}
-            onRunAutomatedTest={() => {
-              void designStudio.runAutomatedTest()
-            }}
-            onNavigateTab={handleSelectTab}
-            onSaveToGarage={(name) => {
-              void designStudio.saveToGarage(name)
-            }}
-            onLoadFromGarage={(buildId) => {
-              void designStudio.loadFromGarage(buildId)
-            }}
-            onDuplicateGarageBuild={(buildId) => {
-              void designStudio.duplicateGarageBuild(buildId)
-            }}
-            onDeleteGarageBuild={(buildId) => {
-              void designStudio.deleteGarageBuild(buildId)
-            }}
-            onExportGarageJson={(rec) => {
-              designStudio.exportGarageBuildJson(rec)
-            }}
-            onExportPdfReport={(name) => {
-              void designStudio.exportEngineeringPdf(name)
-            }}
-          />
-        )}
-      </main>
+          {benchPartId === null && activeTab === 'economics' && (
+            <EconomicsRightWorkspacePanel
+              vehicleLabel={activePackSpecs.vehicleLabel}
+              request={tcoRequest}
+              response={tcoResponse}
+              loading={tcoLoading}
+            />
+          )}
+
+          {benchPartId === null && activeTab === 'compare' && (
+            <CompareRightWorkspacePanel
+              result={compareResult}
+              catalogParts={designStudio.parts}
+              comparing={compareLoading}
+              loadingIntoTwin={designStudio.applying}
+              justLoadedSlot={compareLoadedSlot}
+              errorMsg={compareErrorMsg}
+              onLoadSlotIntoTwin={(slot) => {
+                void handleLoadCompareSlotIntoTwin(slot)
+              }}
+              onLoadWinnerIntoTwin={() => {
+                void handleLoadCompareWinnerIntoTwin()
+              }}
+            />
+          )}
+        </main>
 
         <AskVoltTwinDrawer
           open={assistantOpen}

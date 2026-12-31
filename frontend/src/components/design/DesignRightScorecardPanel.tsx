@@ -236,8 +236,8 @@ export function DesignRightScorecardPanel({
   const thermalBarPct = est.thermalTier === 'Strong' ? 92 : est.thermalTier === 'Moderate' ? 62 : 28
 
   return (
-    <aside className="w-[340px] shrink-0 h-full bg-[#0B0E11] flex flex-col">
-      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+    <div className="h-full bg-[var(--cae-bg-chassis)] flex flex-col">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
         <section className="border border-[#222933] bg-[#12161C] p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
@@ -653,7 +653,7 @@ export function DesignRightScorecardPanel({
         )}
       </div>
 
-      <div className="shrink-0 border-t border-[#222933] bg-[#0B0E11] px-5 py-4 space-y-2.5">
+      <div className="shrink-0 border-t border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] px-3 py-3 space-y-2">
         <ComplexControlCard
           active={appliedStatusMsg !== null}
           labelPrefix="Sync Twin"
@@ -710,6 +710,6 @@ export function DesignRightScorecardPanel({
           hint="Live estimates update immediately as you swap any of the 24 parts."
         />
       </div>
-    </aside>
+    </div>
   )
 }

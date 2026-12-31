@@ -19,6 +19,7 @@ import type {
   TelemetryFrame,
   WorkbenchTab,
 } from '../types/telemetry'
+import { CaeSectionHeader, CaeStatusBadge, CaeTactileSwitch } from './CaeControls'
 import { ComplexControlCard, SegmentedHintStrip, type SegmentedHintOption, ToggleHint } from './ToggleHint'
 
 const FALLBACK_CHARGERS: readonly ChargerProfileMeta[] = [
@@ -68,26 +69,14 @@ const CHARGER_ONE_LINERS: Record<ChargerId, string> = {
 }
 
 const SOC_PREP_HINTS: readonly SegmentedHintOption[] = [
-  {
-    id: 10,
-    label: 'Prep 10% SoC',
-    hint: 'Sets SoC to 10% and clears bill to benchmark fast-charge runs.',
-  },
-  {
-    id: 20,
-    label: 'Prep 20% SoC',
-    hint: 'Sets SoC to 20% and clears bill for commuter charge timing.',
-  },
-  {
-    id: 50,
-    label: 'Prep 50% SoC',
-    hint: 'Jumps directly to 50% SoC to observe late-stage CV taper.',
-  },
+  { id: 10, label: 'Prep 10%', hint: 'Sets SoC to 10% and clears bill to benchmark fast-charge runs.' },
+  { id: 20, label: 'Prep 20%', hint: 'Sets SoC to 20% and clears bill for commuter charge timing.' },
+  { id: 50, label: 'Prep 50%', hint: 'Jumps directly to 50% SoC to observe late-stage CV taper.' },
 ]
 
 function formatDurationMin(minutes: number): string {
   if (!Number.isFinite(minutes) || minutes <= 0) return '0 min'
-  if (minutes < 59.95) return `${minutes.toFixed(1)} min`
+  if (minutes < 59.95) return `${minutes.toFixed(1)}m`
   const totalMins = Math.round(minutes)
   const hrs = Math.floor(totalMins / 60)
   const mins = totalMins % 60
@@ -135,13 +124,13 @@ function CcCvCurveCanvas({
 
     ctx.save()
     ctx.scale(dpr, dpr)
-    ctx.fillStyle = '#0B0E11'
+    ctx.fillStyle = '#080a0d'
     ctx.fillRect(0, 0, width, height)
 
-    const padLeft = 32
-    const padRight = 10
-    const padTop = 14
-    const padBottom = 18
+    const padLeft = 30
+    const padRight = 8
+    const padTop = 12
+    const padBottom = 16
     const plotW = Math.max(10, width - padLeft - padRight)
     const plotH = Math.max(10, height - padTop - padBottom)
 
@@ -155,8 +144,7 @@ function CcCvCurveCanvas({
       padLeft + ((Math.min(Math.max(soc, 10), 100) - 10) / 90) * plotW
     const toY = (kw: number) => padTop + plotH - (Math.max(kw, 0) / maxKw) * plotH
 
-    // Grid lines
-    ctx.strokeStyle = '#171C24'
+    ctx.strokeStyle = '#181c24'
     ctx.lineWidth = 1
     for (const frac of [0.25, 0.5, 0.75, 1.0]) {
       const y = padTop + plotH * (1 - frac)
@@ -171,24 +159,22 @@ function CcCvCurveCanvas({
       ctx.moveTo(x, padTop)
       ctx.lineTo(x, padTop + plotH)
       ctx.stroke()
-      ctx.fillStyle = '#6E7A88'
-      ctx.font = '9px ui-monospace, monospace'
+      ctx.fillStyle = '#5f6878'
+      ctx.font = '8px ui-monospace, monospace'
       ctx.textAlign = 'center'
       ctx.fillText(`${socTick}%`, x, height - 4)
     }
 
-    // Y axis ticks
-    ctx.fillStyle = '#6E7A88'
-    ctx.font = '9px ui-monospace, monospace'
+    ctx.fillStyle = '#5f6878'
+    ctx.font = '8px ui-monospace, monospace'
     ctx.textAlign = 'right'
-    ctx.fillText(`${Math.round(maxKw)}kW`, padLeft - 4, padTop + 7)
-    ctx.fillText(`${Math.round(maxKw * 0.5)}`, padLeft - 4, padTop + plotH * 0.5 + 3)
-    ctx.fillText('0', padLeft - 4, padTop + plotH + 2)
+    ctx.fillText(`${Math.round(maxKw)}k`, padLeft - 3, padTop + 6)
+    ctx.fillText(`${Math.round(maxKw * 0.5)}`, padLeft - 3, padTop + plotH * 0.5 + 3)
+    ctx.fillText('0', padLeft - 3, padTop + plotH + 2)
 
-    // Target SoC vertical dashed limit
     const tx = toX(targetSocPct)
     ctx.save()
-    ctx.strokeStyle = '#F59E0B'
+    ctx.strokeStyle = '#e59a2b'
     ctx.setLineDash([3, 3])
     ctx.beginPath()
     ctx.moveTo(tx, padTop)
@@ -197,7 +183,6 @@ function CcCvCurveCanvas({
     ctx.restore()
 
     if (curve.length >= 2) {
-      // Shaded fill under pack kW
       ctx.beginPath()
       ctx.moveTo(toX(curve[0].soc_pct), padTop + plotH)
       for (const pt of curve) {
@@ -208,9 +193,8 @@ function CcCvCurveCanvas({
       ctx.fillStyle = 'rgba(16, 185, 129, 0.12)'
       ctx.fill()
 
-      // Grid intake dashed curve
       ctx.save()
-      ctx.strokeStyle = '#38BDF8'
+      ctx.strokeStyle = '#38bdf8'
       ctx.lineWidth = 1.2
       ctx.setLineDash([3, 3])
       ctx.beginPath()
@@ -223,8 +207,7 @@ function CcCvCurveCanvas({
       ctx.stroke()
       ctx.restore()
 
-      // Pack power solid curve
-      ctx.strokeStyle = '#10B981'
+      ctx.strokeStyle = '#10b981'
       ctx.lineWidth = 2
       ctx.beginPath()
       curve.forEach((pt, idx) => {
@@ -236,21 +219,20 @@ function CcCvCurveCanvas({
       ctx.stroke()
     }
 
-    // Live point marker
     const curX = toX(currentSocPct)
     const curY = toY(isCharging ? currentPackKw : 0)
-    ctx.strokeStyle = '#222933'
+    ctx.strokeStyle = '#222834'
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(curX, padTop)
     ctx.lineTo(curX, padTop + plotH)
     ctx.stroke()
 
-    ctx.fillStyle = isThrottled ? '#F59E0B' : isCharging ? '#10B981' : '#8B949E'
+    ctx.fillStyle = isThrottled ? '#e59a2b' : isCharging ? '#10b981' : '#8c96a6'
     ctx.beginPath()
-    ctx.arc(curX, curY, 4, 0, Math.PI * 2)
+    ctx.arc(curX, curY, 3.6, 0, Math.PI * 2)
     ctx.fill()
-    ctx.strokeStyle = '#0B0E11'
+    ctx.strokeStyle = '#080a0d'
     ctx.lineWidth = 1.2
     ctx.stroke()
 
@@ -269,7 +251,12 @@ function CcCvCurveCanvas({
     return () => observer.disconnect()
   }, [drawCurve])
 
-  return <canvas ref={canvasRef} className="h-32 w-full border border-[#222933] block" />
+  return (
+    <canvas
+      ref={canvasRef}
+      className="h-28 w-full border border-[var(--cae-border-hairline)] block"
+    />
+  )
 }
 
 export function ChargingLeftControlPanel({
@@ -300,20 +287,21 @@ export function ChargingLeftControlPanel({
   const dcPortLimitKw = profilesResp?.vehicle_dc_port_kw ?? 60.0
 
   return (
-    <aside className="w-[280px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-4 space-y-3.5 border-r border-[#222933]">
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#8B949E]">
-            <PlugZap className={`h-3.5 w-3.5 ${isCharging ? 'text-[#10B981]' : 'text-[#38BDF8]'}`} />
-            <span>CHARGING BAY</span>
-          </div>
-          <span
-            className="text-[10px] font-mono uppercase text-[#8B949E] truncate text-right"
-            title={vehicleLabel}
-          >
-            {vehicleLabel}
-          </span>
-        </div>
+    <div className="p-3 space-y-2.5">
+      <section className="cae-panel p-2.5 space-y-2.5">
+        <CaeSectionHeader
+          icon={PlugZap}
+          title="CHARGING BAY"
+          tone={isCharging ? 'emerald' : 'cyan'}
+          right={
+            <span
+              className="text-[9px] cae-telemetry uppercase text-[var(--cae-text-secondary)] truncate max-w-[90px]"
+              title={vehicleLabel}
+            >
+              {vehicleLabel}
+            </span>
+          }
+        />
 
         <ComplexControlCard
           active={isCharging}
@@ -323,68 +311,69 @@ export function ChargingLeftControlPanel({
         >
           <button
             type="button"
+            data-active={isCharging ? 'true' : 'false'}
+            data-tone="cyan"
             onClick={() => onTogglePlug(!isCharging)}
-            className={`w-full py-2 px-3 border text-[11px] font-mono font-semibold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors ${
-              isCharging
-                ? 'border-[#10B981] bg-[#0E241C] text-[#10B981] hover:bg-[#132F24]'
-                : 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8] hover:bg-[#1E2733]'
-            }`}
+            className="cae-detent w-full h-8 px-2.5 gap-1.5 text-[10px] cae-status font-semibold uppercase tracking-wider"
+            style={{
+              color: isCharging ? '#10b981' : 'var(--cae-accent-cyan)',
+              borderColor: isCharging
+                ? 'rgba(16, 185, 129, 0.55)'
+                : 'var(--cae-accent-cyan-border)',
+            }}
           >
-            <Zap className="h-3.5 w-3.5" />
+            <Zap className="h-3.5 w-3.5 shrink-0" />
             <span>{isCharging ? 'UNPLUG CHARGER' : 'PLUG INTO CHARGER'}</span>
           </button>
         </ComplexControlCard>
 
-        <div className="pt-2 border-t border-[#222933] space-y-2">
-          <div className="flex items-center justify-between text-[10px] font-mono text-[#8B949E]">
-            <span>SESSION SOC BENCHMARK PREP</span>
+        <div className="pt-2 border-t border-[var(--cae-border-hairline)] space-y-1.5">
+          <div className="flex items-center justify-between text-[9px] cae-status text-[var(--cae-text-secondary)]">
+            <span>SOC PREP</span>
             <button
               type="button"
               onClick={() => onUpdateCharging({ reset_session: true })}
-              className="flex items-center gap-1 text-[10px] text-[#38BDF8] hover:text-[#E6EDF3]"
+              className="flex items-center gap-1 text-[9px] cae-telemetry text-[var(--cae-accent-cyan)] hover:underline"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-2.5 w-2.5" />
               <span>BILL ₹0</span>
             </button>
           </div>
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-recessed)] p-0.5 gap-0.5">
             {[10, 20, 50].map((socVal) => {
               const active = selectedPrepSoc === socVal
               return (
                 <button
                   key={socVal}
                   type="button"
+                  data-active={active ? 'true' : 'false'}
+                  data-tone="cyan"
                   onClick={() => {
                     setSelectedPrepSoc(socVal)
                     onUpdateCharging({ soc_pct: socVal, reset_session: true })
                   }}
-                  className={`py-1.5 text-[10px] font-mono border transition-colors ${
-                    active
-                      ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                      : 'border-[#222933] bg-[#0B0E11] text-[#8B949E] hover:text-[#E6EDF3]'
-                  }`}
+                  className="cae-detent cae-detent-segment h-6 text-[9px] cae-telemetry"
                 >
-                  SET {socVal}%
+                  {socVal}%
                 </button>
               )
             })}
           </div>
-          <SegmentedHintStrip
-            options={SOC_PREP_HINTS}
-            activeId={selectedPrepSoc ?? ''}
-          />
+          <SegmentedHintStrip options={SOC_PREP_HINTS} activeId={selectedPrepSoc ?? ''} />
         </div>
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 space-y-2.5">
-        <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[#8B949E]">
-          <span>CHARGER HARDWARE</span>
-          <span className="tabular-nums text-[#E6EDF3]">
-            OBC {obcLimitKw.toFixed(1)} | DC {dcPortLimitKw.toFixed(0)} kW
-          </span>
-        </div>
+      <section className="cae-panel p-2.5 space-y-2">
+        <CaeSectionHeader
+          title="EVSE HARDWARE"
+          right={
+            <span className="text-[9px] cae-telemetry text-[var(--cae-text-primary)]">
+              OBC {obcLimitKw.toFixed(1)} · DC {dcPortLimitKw.toFixed(0)}kW
+            </span>
+          }
+        />
 
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           {profiles.map((prof) => {
             const isSelected = prof.id === activeChargerId
             const vehicleMaxKw = prof.supply_type === 'AC' ? obcLimitKw : dcPortLimitKw
@@ -392,41 +381,35 @@ export function ChargingLeftControlPanel({
             const oneLiner = CHARGER_ONE_LINERS[prof.id] ?? prof.one_liner
 
             return (
-              <ComplexControlCard
-                key={prof.id}
-                active={isSelected}
-                tone={isSelected ? 'nominal' : 'nominal'}
-                hint={oneLiner}
-              >
+              <ComplexControlCard key={prof.id} active={isSelected} tone="nominal" hint={oneLiner}>
                 <button
                   type="button"
+                  data-active={isSelected ? 'true' : 'false'}
+                  data-tone="cyan"
                   onClick={() => onUpdateCharging({ charger_id: prof.id })}
-                  className={`w-full text-left border px-2.5 py-2 transition-colors ${
-                    isSelected
-                      ? 'border-[#38BDF8] bg-[#171C24]'
-                      : 'border-[#222933] bg-[#0B0E11] hover:border-[#374151]'
-                  }`}
+                  className="cae-detent w-full p-2 flex-col items-stretch text-left"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-[#E6EDF3] truncate">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[10px] cae-status font-semibold text-[var(--cae-text-primary)] truncate">
                       {prof.label}
                     </span>
-                    <span
-                      className={`shrink-0 px-1.5 py-0.5 text-[9px] font-mono uppercase border ${
-                        prof.supply_type === 'DC'
-                          ? 'border-[#F59E0B] text-[#F59E0B] bg-[#1E160D]'
-                          : 'border-[#38BDF8] text-[#38BDF8] bg-[#0F1B24]'
-                      }`}
-                    >
-                      {prof.supply_type}
-                    </span>
+                    <CaeStatusBadge
+                      label={prof.supply_type}
+                      tone={prof.supply_type === 'DC' ? 'amber' : 'cyan'}
+                    />
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums text-[#8B949E]">
-                    <span>Stall {prof.max_power_kw.toFixed(1)} kW</span>
-                    <span className={isCapped ? 'text-[#F59E0B]' : 'text-[#9FB0C3]'}>
+                  <div className="mt-1 flex items-center justify-between text-[9px] cae-telemetry text-[var(--cae-text-secondary)]">
+                    <span>Stall {prof.max_power_kw.toFixed(1)}kW</span>
+                    <span
+                      style={{
+                        color: isCapped
+                          ? 'var(--cae-accent-amber)'
+                          : 'var(--cae-text-primary)',
+                      }}
+                    >
                       {isCapped
-                        ? `Car cap ${vehicleMaxKw.toFixed(1)} kW`
-                        : `Peak ${vehicleMaxKw.toFixed(1)} kW`}
+                        ? `Cap ${vehicleMaxKw.toFixed(1)}kW`
+                        : `Max ${vehicleMaxKw.toFixed(1)}kW`}
                     </span>
                   </div>
                 </button>
@@ -436,11 +419,13 @@ export function ChargingLeftControlPanel({
         </div>
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 space-y-3">
+      <section className="cae-panel p-2.5 space-y-2.5">
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider">
-            <span className="text-[#8B949E]">TARGET STOP SOC</span>
-            <span className="text-[#E6EDF3] tabular-nums">{targetSocPct.toFixed(0)}%</span>
+          <div className="flex items-center justify-between text-[9px] cae-status uppercase tracking-wider">
+            <span className="text-[var(--cae-text-secondary)]">TARGET STOP SOC</span>
+            <span className="cae-telemetry text-[var(--cae-text-primary)] font-semibold">
+              {targetSocPct.toFixed(0)}%
+            </span>
           </div>
           <input
             id="charging-target-soc"
@@ -452,7 +437,7 @@ export function ChargingLeftControlPanel({
             step={5}
             value={targetSocPct}
             onChange={(e) => onUpdateCharging({ target_soc_pct: Number(e.target.value) })}
-            className="w-full accent-[#38BDF8] cursor-pointer"
+            className="cae-slider w-full"
           />
           <ToggleHint
             active={isCharging}
@@ -460,33 +445,39 @@ export function ChargingLeftControlPanel({
           />
         </div>
 
-        <div className="pt-2 border-t border-[#222933] space-y-2.5">
+        <div className="pt-2 border-t border-[var(--cae-border-hairline)] space-y-2">
           <ComplexControlCard
             active={solarDiscount}
             tone="emerald"
             labelPrefix="SOLAR"
             hint="Applies 20% 9 AM to 4 PM daytime solar tariff discount."
           >
-            <button
-              type="button"
+            <div
               onClick={() => onUpdateCharging({ solar_hours_discount: !solarDiscount })}
-              className={`w-full px-2.5 py-2 border text-[11px] font-mono uppercase tracking-wider flex items-center justify-between transition-colors ${
-                solarDiscount
-                  ? 'border-[#10B981] bg-[#0E241C] text-[#10B981]'
-                  : 'border-[#222933] bg-[#0B0E11] text-[#8B949E] hover:text-[#E6EDF3]'
-              }`}
+              className="w-full px-2 py-1.5 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] hover:bg-[var(--cae-bg-hover)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
             >
-              <span className="flex items-center gap-1.5">
-                <Sun className="h-3.5 w-3.5" />
-                <span>9 AM–4 PM Solar Discount</span>
+              <span className="flex items-center gap-1.5 text-[9px] cae-status uppercase text-[var(--cae-text-primary)] min-w-0 truncate">
+                <Sun
+                  className="h-3 w-3 shrink-0"
+                  style={{
+                    color: solarDiscount ? '#10b981' : 'var(--cae-text-secondary)',
+                  }}
+                />
+                <span className="truncate">Solar Tariff (-20%)</span>
               </span>
-              <span>{solarDiscount ? '-20%' : 'OFF'}</span>
-            </button>
+              <CaeTactileSwitch
+                checked={solarDiscount}
+                tone="cyan"
+                ariaLabel="Toggle Solar Tariff Discount"
+                stopPropagation
+                onToggle={() => onUpdateCharging({ solar_hours_discount: !solarDiscount })}
+              />
+            </div>
           </ComplexControlCard>
 
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1 block">
-              <span className="text-[9px] font-mono uppercase text-[#8B949E] block">
+          <div className="grid grid-cols-2 gap-1.5">
+            <label className="space-y-0.5 block">
+              <span className="text-[8px] cae-status uppercase text-[var(--cae-text-muted)] block">
                 Home AC (₹/kWh)
               </span>
               <input
@@ -504,11 +495,11 @@ export function ChargingLeftControlPanel({
                     onUpdateCharging({ home_tariff_inr_kwh: parsed })
                   }
                 }}
-                className="w-full border border-[#222933] bg-[#0B0E11] px-2 py-1 text-[11px] font-mono tabular-nums text-[#E6EDF3] focus:border-[#38BDF8] focus:outline-none"
+                className="w-full border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] px-2 py-1 text-[10px] cae-telemetry text-[var(--cae-text-primary)]"
               />
             </label>
-            <label className="space-y-1 block">
-              <span className="text-[9px] font-mono uppercase text-[#8B949E] block">
+            <label className="space-y-0.5 block">
+              <span className="text-[8px] cae-status uppercase text-[var(--cae-text-muted)] block">
                 Public DC (₹/kWh)
               </span>
               <input
@@ -526,13 +517,13 @@ export function ChargingLeftControlPanel({
                     onUpdateCharging({ public_dc_tariff_inr_kwh: parsed })
                   }
                 }}
-                className="w-full border border-[#222933] bg-[#0B0E11] px-2 py-1 text-[11px] font-mono tabular-nums text-[#E6EDF3] focus:border-[#38BDF8] focus:outline-none"
+                className="w-full border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] px-2 py-1 text-[10px] cae-telemetry text-[var(--cae-text-primary)]"
               />
             </label>
           </div>
         </div>
       </section>
-    </aside>
+    </div>
   )
 }
 
@@ -578,94 +569,94 @@ export function ChargingRightTelemetryPanel({
   const phaseLabel = !isCharging
     ? 'UNPLUGGED'
     : socPct >= targetSoc - 0.1
-      ? 'TARGET REACHED'
+      ? 'TARGET MET'
       : socPct >= 75
         ? 'CV TAPER'
         : 'CC FAST'
 
   const pinColor =
-    pinTempC >= 68 ? '#EF4444' : pinTempC >= 52 ? '#F59E0B' : '#38BDF8'
+    pinTempC >= 68
+      ? 'var(--cae-accent-crimson)'
+      : pinTempC >= 52
+        ? 'var(--cae-accent-amber)'
+        : 'var(--cae-accent-cyan)'
 
   return (
-    <aside className="w-[340px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-4 space-y-3.5 border-l border-[#222933]">
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#8B949E]">
-            <BatteryCharging className="h-3.5 w-3.5 text-[#10B981]" />
-            <span>LIVE CHARGE INTAKE</span>
-          </div>
-          <span
-            className={`px-1.5 py-0.5 text-[9px] font-mono uppercase border ${
-              isThrottled
-                ? 'border-[#F59E0B] text-[#F59E0B] bg-[#1E160D]'
-                : isCharging
-                  ? 'border-[#10B981] text-[#10B981] bg-[#0E241C]'
-                  : 'border-[#222933] text-[#8B949E] bg-[#0B0E11]'
-            }`}
-          >
-            {phaseLabel}
-          </span>
-        </div>
+    <div className="p-3 space-y-2.5">
+      <section className="cae-panel p-2.5 space-y-2">
+        <CaeSectionHeader
+          icon={BatteryCharging}
+          title="LIVE CHARGE INTAKE"
+          tone={isCharging ? 'emerald' : 'cyan'}
+          right={
+            <CaeStatusBadge
+              label={phaseLabel}
+              tone={isThrottled ? 'amber' : isCharging ? 'emerald' : 'muted'}
+            />
+          }
+        />
 
-        <div className="grid grid-cols-3 gap-2">
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-2">
-            <div className="text-[9px] font-mono uppercase text-[#8B949E]">GRID POWER</div>
-            <div className="text-base font-mono font-semibold tabular-nums text-[#38BDF8]">
-              {gridKw.toFixed(1)} <span className="text-[10px] font-normal">kW</span>
+        <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-subtle)] cae-telemetry">
+          <div className="p-2">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">GRID</div>
+            <div className="text-sm font-semibold text-[var(--cae-accent-cyan)] mt-0.5">
+              {gridKw.toFixed(1)}
+              <span className="text-[9px] font-normal">kW</span>
             </div>
           </div>
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-2">
-            <div className="text-[9px] font-mono uppercase text-[#8B949E]">PACK NET</div>
-            <div className="text-base font-mono font-semibold tabular-nums text-[#10B981]">
-              {packKw.toFixed(1)} <span className="text-[10px] font-normal">kW</span>
+          <div className="p-2">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">PACK NET</div>
+            <div className="text-sm font-semibold text-[#10b981] mt-0.5">
+              {packKw.toFixed(1)}
+              <span className="text-[9px] font-normal">kW</span>
             </div>
           </div>
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-2">
-            <div className="text-[9px] font-mono uppercase text-[#8B949E]">BUS / SOC</div>
-            <div className="text-sm font-mono font-semibold tabular-nums text-[#E6EDF3]">
+          <div className="p-2">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">SOC · BUS</div>
+            <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {socPct.toFixed(1)}%
             </div>
-            <div className="text-[9px] font-mono tabular-nums text-[#8B949E]">
-              {packV.toFixed(0)} V
-            </div>
+            <div className="text-[8px] text-[var(--cae-text-muted)]">{packV.toFixed(0)}V</div>
           </div>
         </div>
 
         <div className="space-y-1">
-          <div className="flex justify-between text-[10px] font-mono text-[#8B949E]">
+          <div className="flex justify-between text-[9px] cae-telemetry text-[var(--cae-text-secondary)]">
             <span>Pack Fill Progress</span>
-            <span className="tabular-nums text-[#E6EDF3]">
+            <span className="text-[var(--cae-text-primary)]">
               {socPct.toFixed(1)}% / {targetSoc.toFixed(0)}% Stop
             </span>
           </div>
-          <div className="relative h-2 w-full bg-[#0B0E11] border border-[#222933]">
+          <div className="relative h-2 w-full bg-[var(--cae-bg-recessed)] border border-[var(--cae-border-hairline)]">
             <div
-              className="h-full bg-[#10B981] transition-[width] duration-150"
+              className="h-full bg-[#10b981] transition-[width] duration-150"
               style={{ width: `${socPct}%` }}
             />
             <div
-              className="absolute top-0 bottom-0 w-0.5 bg-[#F59E0B]"
+              className="absolute top-0 bottom-0 w-0.5 bg-[var(--cae-accent-amber)]"
               style={{ left: `${Math.min(Math.max(targetSoc, 0), 100)}%` }}
             />
           </div>
         </div>
 
         {isThrottled && (
-          <div className="border border-[#F59E0B] bg-[#1E160D] px-2.5 py-2 flex items-start gap-2">
-            <AlertTriangle className="h-3.5 w-3.5 text-[#F59E0B] shrink-0 mt-0.5" />
-            <div className="text-[10px] font-mono text-[#FCD34D] leading-snug">
-              <div className="font-semibold uppercase">THERMAL THROTTLING ACTIVE</div>
-              <div>{throttleReason || 'High pin or cell temperature tapering charge rate.'}</div>
+          <div className="border border-[var(--cae-accent-amber-border)] bg-[var(--cae-accent-amber-bg)] px-2 py-1.5 flex items-start gap-1.5">
+            <AlertTriangle className="h-3 w-3 text-[var(--cae-accent-amber)] shrink-0 mt-0.5" />
+            <div className="text-[9px] cae-telemetry text-[var(--cae-text-primary)] leading-snug">
+              <div className="font-semibold uppercase text-[var(--cae-accent-amber)]">
+                THERMAL THROTTLING
+              </div>
+              <div>{throttleReason || 'High pin/cell temperature tapering rate.'}</div>
             </div>
           </div>
         )}
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 space-y-2">
-        <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[#8B949E]">
-          <span>CC-CV POWER TAPER (10–100%)</span>
-          <span className="text-[#10B981]">PACK vs GRID</span>
-        </div>
+      <section className="cae-panel p-2.5 space-y-1.5">
+        <CaeSectionHeader
+          title="CC-CV POWER TAPER"
+          right={<span className="text-[8px] cae-telemetry text-[#10b981]">PACK vs GRID</span>}
+        />
         <CcCvCurveCanvas
           curve={curvePoints}
           currentSocPct={socPct}
@@ -674,124 +665,123 @@ export function ChargingRightTelemetryPanel({
           isCharging={isCharging}
           isThrottled={isThrottled}
         />
-        <div className="flex items-center justify-between text-[9px] font-mono text-[#8B949E]">
-          <span>Dashed Cyan: Grid kW</span>
-          <span>Solid Green: Pack kW</span>
-          <span className="text-[#F59E0B]">Amber Line: Stop</span>
+        <div className="flex items-center justify-between text-[8px] cae-telemetry text-[var(--cae-text-muted)]">
+          <span>Cyan: Grid kW</span>
+          <span>Green: Pack kW</span>
+          <span className="text-[var(--cae-accent-amber)]">Amber: Stop</span>
         </div>
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 space-y-2.5">
-        <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#8B949E]">
-          <Timer className="h-3.5 w-3.5 text-[#38BDF8]" />
-          <span>TIME ESTIMATES & SESSION ENERGY</span>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-2">
-            <div className="text-[9px] font-mono uppercase text-[#8B949E]">ETA TO 80%</div>
-            <div className="text-sm font-mono font-semibold tabular-nums text-[#E6EDF3]">
+      <section className="cae-panel p-2.5 space-y-2">
+        <CaeSectionHeader icon={Timer} title="ETA & SESSION ENERGY" />
+        <div className="grid grid-cols-2 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] cae-telemetry">
+          <div className="p-2 border-b border-r border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">ETA TO 80%</div>
+            <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {formatDurationMin(eta80)}
             </div>
           </div>
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-2">
-            <div className="text-[9px] font-mono uppercase text-[#8B949E]">ETA TO 100%</div>
-            <div className="text-sm font-mono font-semibold tabular-nums text-[#E6EDF3]">
+          <div className="p-2 border-b border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">ETA TO 100%</div>
+            <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {formatDurationMin(eta100)}
             </div>
           </div>
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-2">
-            <div className="text-[9px] font-mono uppercase text-[#8B949E]">DELIVERED</div>
-            <div className="text-sm font-mono font-semibold tabular-nums text-[#38BDF8]">
+          <div className="p-2 border-r border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">DELIVERED</div>
+            <div className="text-xs font-semibold text-[var(--cae-accent-cyan)] mt-0.5">
               {energyKwh.toFixed(2)} kWh
             </div>
           </div>
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-2">
-            <div className="text-[9px] font-mono uppercase text-[#8B949E]">SESSION TIME</div>
-            <div className="text-sm font-mono font-semibold tabular-nums text-[#E6EDF3]">
+          <div className="p-2">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">ELAPSED</div>
+            <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {formatChargeClock(elapsedChargeS)}
             </div>
           </div>
         </div>
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#8B949E]">
-            <Flame className="h-3.5 w-3.5 text-[#F59E0B]" />
-            <span>CONNECTOR & THERMAL LOOP</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateTab('parts')}
-            className="text-[10px] font-mono text-[#38BDF8] hover:text-[#E6EDF3]"
-          >
-            Parts Tree
-          </button>
-        </div>
+      <section className="cae-panel p-2.5 space-y-2">
+        <CaeSectionHeader
+          icon={Flame}
+          title="THERMAL HARDWARE"
+          tone="amber"
+          right={
+            <button
+              type="button"
+              onClick={() => onNavigateTab('parts')}
+              className="text-[9px] cae-status text-[var(--cae-accent-cyan)] hover:underline"
+            >
+              Parts Tree
+            </button>
+          }
+        />
 
-        <div className="grid grid-cols-2 gap-2 text-[10px] font-mono tabular-nums">
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-1.5">
-            <div className="text-[#8B949E] text-[9px] uppercase">CCS2 PIN TEMP</div>
-            <div className="text-sm font-semibold" style={{ color: pinColor }}>
+        <div className="grid grid-cols-2 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] cae-telemetry">
+          <div className="p-2 border-b border-r border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">CCS2 PIN</div>
+            <div className="text-xs font-semibold mt-0.5" style={{ color: pinColor }}>
               {pinTempC.toFixed(1)} °C
             </div>
           </div>
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-1.5">
-            <div className="text-[#8B949E] text-[9px] uppercase">PUMP / FAN DUTY</div>
-            <div className="text-sm font-semibold text-[#38BDF8]">
+          <div className="p-2 border-b border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">PUMP DUTY</div>
+            <div className="text-xs font-semibold text-[var(--cae-accent-cyan)] mt-0.5">
               {pumpDutyPct.toFixed(0)} %
             </div>
           </div>
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-1.5">
-            <div className="text-[#8B949E] text-[9px] uppercase">MAX CELL TEMP</div>
-            <div className="text-sm font-semibold text-[#E6EDF3]">
+          <div className="p-2 border-r border-[var(--cae-border-subtle)]">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">MAX CELL</div>
+            <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {maxModTempC.toFixed(1)} °C
             </div>
           </div>
-          <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-1.5">
-            <div className="text-[#8B949E] text-[9px] uppercase">OBC / INLET</div>
-            <div className="text-sm font-semibold text-[#E6EDF3]">
+          <div className="p-2">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">OBC INLET</div>
+            <div className="text-xs font-semibold text-[var(--cae-text-primary)] mt-0.5">
               {obcTempC.toFixed(1)} °C
             </div>
           </div>
         </div>
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#8B949E]">
-            <IndianRupee className="h-3.5 w-3.5 text-[#10B981]" />
-            <span>CHARGING BILL (INR)</span>
-          </div>
-          {charging?.solar_hours_discount && (
-            <span className="px-1.5 py-0.5 text-[9px] font-mono uppercase border border-[#10B981] text-[#10B981] bg-[#0E241C]">
-              SOLAR -20%
-            </span>
-          )}
-        </div>
+      <section className="cae-panel p-2.5 space-y-2">
+        <CaeSectionHeader
+          icon={IndianRupee}
+          title="CHARGING BILL (INR)"
+          tone="emerald"
+          right={
+            charging?.solar_hours_discount ? (
+              <CaeStatusBadge label="SOLAR -20%" tone="emerald" />
+            ) : undefined
+          }
+        />
 
-        <div className="flex items-baseline justify-between border border-[#222933] bg-[#0B0E11] px-3 py-2">
-          <span className="text-[10px] font-mono uppercase text-[#8B949E]">SESSION TOTAL</span>
-          <span className="text-lg font-mono font-semibold tabular-nums text-[#E6EDF3]">
+        <div className="cae-well px-2.5 py-2 flex items-baseline justify-between">
+          <span className="text-[9px] cae-status uppercase text-[var(--cae-text-muted)]">
+            SESSION TOTAL
+          </span>
+          <span className="text-base cae-telemetry font-semibold text-[var(--cae-text-primary)]">
             ₹ {billInr.toFixed(2)}
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums text-[#8B949E]">
-          <div>
-            <div className="text-[9px] uppercase">BASE</div>
-            <div className="text-[#E6EDF3]">₹{baseTariff.toFixed(1)}</div>
+        <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-subtle)] text-[9px] cae-telemetry">
+          <div className="p-1.5">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">BASE</div>
+            <div className="text-[var(--cae-text-primary)]">₹{baseTariff.toFixed(1)}</div>
           </div>
-          <div>
-            <div className="text-[9px] uppercase">GST</div>
-            <div className="text-[#E6EDF3]">{gstPct.toFixed(0)}%</div>
+          <div className="p-1.5">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">GST</div>
+            <div className="text-[var(--cae-text-primary)]">{gstPct.toFixed(0)}%</div>
           </div>
-          <div>
-            <div className="text-[9px] uppercase">EFFECTIVE</div>
-            <div className="text-[#10B981]">₹{effTariff.toFixed(2)}/u</div>
+          <div className="p-1.5">
+            <div className="text-[8px] cae-status text-[var(--cae-text-muted)]">NET RATE</div>
+            <div className="text-[#10b981]">₹{effTariff.toFixed(2)}/u</div>
           </div>
         </div>
       </section>
-    </aside>
+    </div>
   )
 }

@@ -134,8 +134,8 @@ export function DesignLeftBuilderPanel({
   }, [categories, effectiveMissingOnly, normalizedQuery, parts, selectedParts])
 
   return (
-    <aside className="w-[300px] shrink-0 h-full overflow-y-auto bg-[#0B0E11] p-3.5 space-y-3.5">
-      <section className="border border-[#222933] bg-[#12161C] p-3 flex flex-col gap-2.5">
+    <div className="p-3 space-y-2.5 bg-[var(--cae-bg-chassis)]">
+      <section className="cae-panel p-2.5 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E]">
             <Wrench className="h-3.5 w-3.5 text-[#38BDF8]" />
@@ -541,6 +541,6 @@ export function DesignLeftBuilderPanel({
           })}
         </div>
       </section>
-    </aside>
+    </div>
   )
 }

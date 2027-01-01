@@ -23,11 +23,39 @@ const QUICK_QUESTIONS: readonly string[] = [
 ]
 
 function toneColors(tone: AssistantBadgeTone): { border: string; text: string; bg: string } {
-  if (tone === 'critical') return { border: '#EF4444', text: '#EF4444', bg: '#261215' }
-  if (tone === 'warn') return { border: '#F59E0B', text: '#F59E0B', bg: '#241B0D' }
-  if (tone === 'good') return { border: '#10B981', text: '#10B981', bg: '#0E241C' }
-  if (tone === 'info') return { border: '#38BDF8', text: '#38BDF8', bg: '#10202B' }
-  return { border: '#222933', text: '#E6EDF3', bg: '#171C24' }
+  if (tone === 'critical') {
+    return {
+      border: 'var(--cae-status-fault-border)',
+      text: 'var(--cae-status-fault)',
+      bg: 'var(--cae-status-fault-bg)',
+    }
+  }
+  if (tone === 'warn') {
+    return {
+      border: 'var(--cae-status-caution-border)',
+      text: 'var(--cae-status-caution)',
+      bg: 'var(--cae-status-caution-bg)',
+    }
+  }
+  if (tone === 'good') {
+    return {
+      border: 'var(--cae-status-nominal-border)',
+      text: 'var(--cae-status-nominal)',
+      bg: 'var(--cae-status-nominal-bg)',
+    }
+  }
+  if (tone === 'info') {
+    return {
+      border: 'var(--cae-accent-primary-border)',
+      text: 'var(--cae-accent-primary)',
+      bg: 'var(--cae-accent-primary-bg)',
+    }
+  }
+  return {
+    border: 'var(--cae-border-hairline)',
+    text: 'var(--cae-text-primary)',
+    bg: 'var(--cae-bg-raised)',
+  }
 }
 
 export function AskVoltTwinDrawer({
@@ -106,77 +134,88 @@ export function AskVoltTwinDrawer({
   return (
     <aside
       aria-label="Ask VoltTwin Engineering Assistant"
-      className="absolute inset-y-0 right-0 z-40 w-[400px] max-w-[92vw] border-l border-[var(--cae-accent-cyan-border)] bg-[var(--cae-bg-chassis)] flex flex-col"
+      className="absolute inset-y-0 right-0 z-40 w-[392px] max-w-[92vw] border-l border-[var(--cae-border-strong)] bg-[var(--cae-bg-panel)] flex flex-col"
     >
-      <header className="shrink-0 border-b border-[#222933] bg-[#12161C] px-4 py-3 flex items-center justify-between gap-2">
+      <header className="shrink-0 border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-raised)] px-3 py-2 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <MessageSquare className="h-4 w-4 shrink-0 text-[#38BDF8]" />
+          <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[var(--cae-accent-primary)]" />
           <div className="min-w-0">
-            <h2 className="text-xs font-mono font-semibold uppercase tracking-widest text-[#E6EDF3] truncate">
+            <h2 className="text-[11px] cae-status font-semibold uppercase tracking-[0.08em] text-[var(--cae-text-primary)] truncate">
               Ask VoltTwin
             </h2>
-            <p className="text-[10px] font-mono text-[#8B949E] truncate">
-              LOCAL DETERMINISTIC PHYSICS ENGINE
+            <p className="text-[9.5px] cae-status uppercase tracking-wider text-[var(--cae-text-secondary)] truncate">
+              Local Deterministic Physics Engine
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {entries.length > 0 && (
             <button
               type="button"
               onClick={() => setEntries([])}
               aria-label="Clear assistant conversation"
-              className="border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] p-1 text-[#8B949E] hover:text-[#E6EDF3]"
+              title="Clear assistant conversation"
+              className="cae-detent h-6 w-6 cursor-pointer"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-3 w-3" />
             </button>
           )}
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Ask VoltTwin Drawer"
-            className="border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] p-1 text-[#8B949E] hover:text-[#E6EDF3]"
+            title="Close Ask VoltTwin Drawer"
+            className="cae-detent h-6 w-6 cursor-pointer"
           >
-            <X className="h-4 w-4" />
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       </header>
 
-      <div className="shrink-0 grid grid-cols-4 border-b border-[#222933] bg-[#12161C] divide-x divide-[#222933] font-mono tabular-nums text-[10px]">
+      <div className="shrink-0 grid grid-cols-4 border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-recessed)] divide-x divide-[var(--cae-border-hairline)] cae-telemetry text-[10px]">
         <div className="px-2.5 py-1.5">
-          <div className="text-[8px] text-[#8B949E] uppercase">SOC</div>
-          <div className="text-[#E6EDF3] font-semibold">{socPct.toFixed(1)}%</div>
+          <div className="text-[8.5px] text-[var(--cae-text-muted)] uppercase">SOC</div>
+          <div className="text-[var(--cae-text-primary)] font-semibold">{socPct.toFixed(1)}%</div>
         </div>
         <div className="px-2.5 py-1.5">
-          <div className="text-[8px] text-[#8B949E] uppercase">RANGE</div>
-          <div className="text-[#38BDF8] font-semibold">{rangeKm.toFixed(0)} km</div>
+          <div className="text-[8.5px] text-[var(--cae-text-muted)] uppercase">RANGE</div>
+          <div className="text-[var(--cae-accent-primary)] font-semibold">{rangeKm.toFixed(0)} km</div>
         </div>
         <div className="px-2.5 py-1.5">
-          <div className="text-[8px] text-[#8B949E] uppercase">ML RISK</div>
+          <div className="text-[8.5px] text-[var(--cae-text-muted)] uppercase">ML RISK</div>
           <div
             className="font-semibold"
-            style={{ color: riskPct >= 75 ? '#EF4444' : riskPct >= 40 ? '#F59E0B' : '#38BDF8' }}
+            style={{
+              color:
+                riskPct >= 75
+                  ? 'var(--cae-status-fault)'
+                  : riskPct >= 40
+                    ? 'var(--cae-status-caution)'
+                    : 'var(--cae-accent-primary)',
+            }}
           >
             {riskPct}%
           </div>
         </div>
         <div className="px-2.5 py-1.5">
-          <div className="text-[8px] text-[#8B949E] uppercase">DTCS</div>
+          <div className="text-[8.5px] text-[var(--cae-text-muted)] uppercase">DTCS</div>
           <div
             className="font-semibold"
-            style={{ color: dtcCount > 0 ? '#EF4444' : '#10B981' }}
+            style={{
+              color: dtcCount > 0 ? 'var(--cae-status-fault)' : 'var(--cae-status-nominal)',
+            }}
           >
             {dtcCount}
           </div>
         </div>
       </div>
 
-      <div className="shrink-0 border-b border-[#222933] bg-[#12161C] p-3 space-y-2">
-        <div className="text-[9px] font-mono uppercase tracking-widest text-[#8B949E]">
-          QUICK ENGINEERING QUERIES
+      <div className="shrink-0 border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-panel)] p-2.5 space-y-1.5">
+        <div className="text-[9px] cae-status font-semibold uppercase tracking-[0.08em] text-[var(--cae-text-muted)]">
+          Quick Engineering Queries
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1">
           {QUICK_QUESTIONS.map((q) => (
             <button
               key={q}
@@ -185,7 +224,7 @@ export function AskVoltTwinDrawer({
               onClick={() => {
                 void submitQuestion(q)
               }}
-              className="border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] hover:bg-[#171C24] px-2 py-1 text-left text-[10px] font-mono text-[#E6EDF3] disabled:opacity-60 transition-colors"
+              className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] hover:border-[var(--cae-border-strong)] hover:bg-[var(--cae-bg-raised)] px-2 py-1 text-left text-[10px] text-[var(--cae-text-primary)] disabled:opacity-50 transition-colors cursor-pointer"
             >
               {q}
             </button>
@@ -193,16 +232,18 @@ export function AskVoltTwinDrawer({
         </div>
       </div>
 
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto bg-[var(--cae-bg-canvas)] p-2.5 space-y-2.5">
         {errorMsg !== null && (
-          <div className="border border-[#EF4444] bg-[#261215] px-3 py-2 text-[11px] font-mono text-[#EF4444]">
+          <div className="border border-[var(--cae-status-fault-border)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-status-fault-bg)] px-2.5 py-2 text-[11px] cae-telemetry text-[var(--cae-status-fault)]">
             {errorMsg}
           </div>
         )}
 
         {entries.length === 0 ? (
-          <div className="border border-[#222933] bg-[#12161C] p-4 space-y-2 text-[11px] font-mono text-[#8B949E]">
-            <p className="text-[#E6EDF3] font-semibold">LIVE TELEMETRY ADVISOR READY</p>
+          <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-sm)] bg-[var(--cae-bg-panel)] p-3 space-y-1.5 text-[11px] text-[var(--cae-text-secondary)]">
+            <p className="text-[10px] cae-status font-semibold uppercase tracking-[0.08em] text-[var(--cae-text-primary)]">
+              Live Telemetry Advisor Ready
+            </p>
             <p className="leading-relaxed">
               Ask any question or click a prompt above. Responses inspect your live 20 Hz bus,
               road traction/HVAC losses, active DTC codes, and 24-part Design Studio BOM.
@@ -212,24 +253,24 @@ export function AskVoltTwinDrawer({
           entries.map((entry, idx) => (
             <article
               key={`${entry.timestamp_s}-${idx}`}
-              className="border border-[#222933] bg-[#12161C] p-3 space-y-2.5 font-mono"
+              className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-sm)] bg-[var(--cae-bg-panel)] p-2.5 space-y-2"
             >
-              <div className="flex items-start justify-between gap-2 border-b border-[#222933] pb-2">
-                <span className="text-[11px] font-semibold text-[#38BDF8]">
+              <div className="flex items-start justify-between gap-2 border-b border-[var(--cae-border-hairline)] pb-1.5">
+                <span className="text-[11px] cae-telemetry font-semibold text-[var(--cae-accent-primary)]">
                   &gt; {entry.question}
                 </span>
-                <span className="shrink-0 border border-[#222933] bg-[#0B0E11] px-1.5 py-px text-[8px] uppercase text-[#8B949E]">
+                <span className="shrink-0 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] px-1.5 py-px text-[8.5px] cae-status uppercase text-[var(--cae-text-secondary)]">
                   {entry.engine_mode === 'gemini_synthesized' ? 'GEMINI HYBRID' : 'LOCAL ENGINE'}
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1">
                 {entry.evidence_badges.map((badge) => {
                   const colors = toneColors(badge.tone)
                   return (
                     <span
                       key={badge.label}
-                      className="border px-1.5 py-0.5 text-[9px] tabular-nums"
+                      className="border rounded-[var(--cae-radius-xs)] px-1.5 py-px text-[9px] cae-telemetry"
                       style={{
                         borderColor: colors.border,
                         color: colors.text,
@@ -242,25 +283,28 @@ export function AskVoltTwinDrawer({
                 })}
               </div>
 
-              <p className="text-[11px] font-semibold leading-snug text-[#E6EDF3]">
+              <p className="text-[11px] font-semibold leading-snug text-[var(--cae-text-primary)]">
                 {entry.headline}
               </p>
 
-              <ul className="space-y-1.5 text-[11px] leading-snug text-[#8B949E]">
+              <ul className="space-y-1 text-[11px] leading-snug text-[var(--cae-text-secondary)]">
                 {entry.answer_lines.map((line) => (
-                  <li key={line} className="border-l border-[#222933] pl-2 text-[#E6EDF3]/90">
+                  <li
+                    key={line}
+                    className="border-l border-[var(--cae-border-strong)] pl-2 text-[var(--cae-text-primary)]/90"
+                  >
                     {line}
                   </li>
                 ))}
               </ul>
 
               {entry.recommendations.length > 0 && (
-                <div className="border border-[#222933] bg-[#0B0E11] px-2.5 py-2 space-y-1">
-                  <div className="text-[9px] uppercase tracking-wider text-[#38BDF8]">
-                    RECOMMENDED ACTION
+                <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] px-2.5 py-1.5 space-y-1">
+                  <div className="text-[9px] cae-status font-semibold uppercase tracking-[0.06em] text-[var(--cae-accent-primary)]">
+                    Recommended Action
                   </div>
                   {entry.recommendations.map((rec) => (
-                    <div key={rec} className="text-[10px] leading-snug text-[#8B949E]">
+                    <div key={rec} className="text-[10px] leading-snug text-[var(--cae-text-secondary)]">
                       {rec}
                     </div>
                   ))}
@@ -276,9 +320,9 @@ export function AskVoltTwinDrawer({
           e.preventDefault()
           void submitQuestion(question)
         }}
-        className="shrink-0 border-t border-[#222933] bg-[#12161C] p-3 space-y-2"
+        className="shrink-0 border-t border-[var(--cae-border-hairline)] bg-[var(--cae-bg-panel)] p-2.5 space-y-2"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <label htmlFor="ask-volttwin-input" className="sr-only">
             Ask VoltTwin engineering question
           </label>
@@ -289,15 +333,17 @@ export function AskVoltTwinDrawer({
             disabled={loading}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ask about range, upgrades, regen, or DTCs..."
-            className="flex-1 min-w-0 border border-[#222933] bg-[#0B0E11] px-2.5 py-1.5 text-[11px] font-mono text-[#E6EDF3] placeholder:text-[#8B949E]/70 focus:border-[#38BDF8] focus:outline-none disabled:opacity-60"
+            className="flex-1 min-w-0 h-7 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] px-2 text-[11px] text-[var(--cae-text-primary)] placeholder:text-[var(--cae-text-muted)] focus:border-[var(--cae-accent-primary)] focus:outline-none disabled:opacity-60"
           />
           <button
             type="submit"
             disabled={loading || question.trim().length < 2}
-            className="flex items-center gap-1 border border-[#38BDF8] bg-[#171C24] hover:bg-[#1E2631] px-3 py-1.5 text-[10px] font-mono uppercase text-[#38BDF8] disabled:opacity-50"
+            data-active="true"
+            data-tone="cyan"
+            className="cae-detent h-7 px-2.5 gap-1 cae-status text-[10px] font-semibold uppercase tracking-wider disabled:opacity-45 cursor-pointer"
           >
             <Send className="h-3 w-3 shrink-0" />
-            <span>{loading ? '...' : 'ASK'}</span>
+            <span>{loading ? '...' : 'Ask'}</span>
           </button>
         </div>
 

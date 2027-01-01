@@ -17,7 +17,9 @@ import type {
   ConnectionStatus,
   DriveMode,
   MissionEvaluationState,
+  PresetSpec,
   SpeedMultiplier,
+  VehiclePresetId,
   WorkbenchTab,
 } from '../types/telemetry'
 
@@ -27,6 +29,8 @@ interface WorkbenchHeaderProps {
   playing: boolean
   speedMultiplier: SpeedMultiplier
   mode: DriveMode
+  presetId?: VehiclePresetId
+  presets?: readonly PresetSpec[]
   isCharging?: boolean
   vehicleHealthPct: number
   activeDtcCount: number
@@ -43,6 +47,7 @@ interface WorkbenchHeaderProps {
   onReset: () => void
   onSpeedMultChange: (mult: SpeedMultiplier) => void
   onModeChange: (mode: DriveMode) => void
+  onPresetChange?: (presetId: VehiclePresetId) => void
   onOpenMissions?: () => void
   onStartCsvRec?: () => void
   onSaveCsv?: () => void
@@ -74,7 +79,7 @@ function HeaderHoverHint({ text, alignRight = false }: { text: string; alignRigh
   return (
     <div
       role="tooltip"
-      className={`pointer-events-none hidden group-hover:block absolute top-full mt-1.5 z-50 w-56 whitespace-normal border border-[var(--cae-accent-cyan-border)] border-l-2 border-l-[var(--cae-accent-cyan)] bg-[var(--cae-bg-surface)] px-2.5 py-1.5 text-[10px] leading-snug text-[var(--cae-text-primary)] ${
+      className={`pointer-events-none hidden group-hover:block absolute top-full mt-1 z-50 w-56 whitespace-normal border border-[var(--cae-border-strong)] border-l-2 border-l-[var(--cae-accent-primary)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-raised)] px-2.5 py-1.5 text-[10px] leading-snug text-[var(--cae-text-primary)] ${
         alignRight ? 'right-0' : 'left-1/2 -translate-x-1/2'
       }`}
     >
@@ -83,12 +88,18 @@ function HeaderHoverHint({ text, alignRight = false }: { text: string; alignRigh
   )
 }
 
+function ToolbarSeparator() {
+  return <span aria-hidden="true" className="h-4 w-px bg-[var(--cae-border-hairline)] shrink-0" />
+}
+
 export function TopCommandBar({
   activeTab,
   status,
   playing,
   speedMultiplier,
   mode,
+  presetId,
+  presets,
   isCharging = false,
   vehicleHealthPct,
   activeDtcCount,
@@ -105,6 +116,7 @@ export function TopCommandBar({
   onReset,
   onSpeedMultChange,
   onModeChange,
+  onPresetChange,
   onOpenMissions,
   onStartCsvRec,
   onSaveCsv,
@@ -118,10 +130,10 @@ export function TopCommandBar({
 
   const healthColor =
     vehicleHealthPct < 65
-      ? 'var(--cae-accent-crimson)'
+      ? 'var(--cae-status-fault)'
       : vehicleHealthPct < 85
-        ? 'var(--cae-accent-amber)'
-        : 'var(--cae-accent-cyan)'
+        ? 'var(--cae-status-caution)'
+        : 'var(--cae-status-nominal)'
 
   const missionTone =
     activeMission?.status === 'FAILED'
@@ -131,372 +143,408 @@ export function TopCommandBar({
         : undefined
 
   return (
-    <div className="w-full shrink-0 bg-[var(--cae-bg-surface)] select-none whitespace-nowrap">
-      <header className="h-[46px] w-full border-b border-[var(--cae-border-hairline)] px-3 flex items-center justify-between gap-2 xl:gap-3">
-        <div className="shrink-0 flex items-center gap-2 min-w-0">
-          <span
-            aria-hidden="true"
-            className="h-3.5 w-1.5 bg-[var(--cae-accent-amber)] shrink-0"
-          />
-          <span className="cae-status text-xs font-semibold tracking-[0.14em] uppercase text-[var(--cae-text-primary)]">
-            VoltTwin
-          </span>
-        </div>
+    <header className="h-[40px] w-full shrink-0 border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-panel)] px-2.5 flex items-center gap-2 select-none whitespace-nowrap">
+      {/* Brand */}
+      <div className="shrink-0 flex items-center gap-1.5 pr-0.5">
+        <span
+          aria-hidden="true"
+          className="h-3.5 w-1 rounded-[1px] bg-[var(--cae-status-caution)] shrink-0"
+        />
+        <span className="cae-status text-[11px] font-semibold tracking-[0.12em] uppercase text-[var(--cae-text-primary)]">
+          VoltTwin
+        </span>
+      </div>
 
-        <div className="min-w-0 flex items-center justify-center gap-1.5 xl:gap-2.5">
-          <div className="relative group cae-well flex items-center p-[2px] gap-[2px] shrink-0">
+      <ToolbarSeparator />
+
+      {/* Primary Workbench Navigation Tabs */}
+      <nav
+        aria-label="Primary Workbench Tabs"
+        className="min-w-0 flex-1 h-full overflow-x-auto cae-no-scrollbar flex items-stretch gap-0.5"
+      >
+        {WORKBENCH_TABS.map((tab) => {
+          const isActive = activeTab === tab.id
+          const tabTone =
+            tab.id === 'faults' && activeDtcCount > 0
+              ? 'crimson'
+              : tab.id === 'charging' && isCharging
+                ? 'amber'
+                : 'cyan'
+
+          return (
             <button
+              key={tab.id}
               type="button"
-              onClick={onTogglePlay}
-              title={playing ? 'Pause 20 Hz simulation' : 'Resume 20 Hz simulation'}
-              data-active="true"
-              data-tone={playing ? 'cyan' : 'amber'}
-              className="cae-detent cae-detent-segment h-[26px] px-2.5 gap-1 cae-status text-[10px] uppercase tracking-wider"
+              title={tab.label}
+              aria-label={tab.label}
+              aria-current={isActive ? 'page' : undefined}
+              data-active={isActive ? 'true' : 'false'}
+              data-tone={tabTone}
+              onClick={() => onSelectTab(tab.id)}
+              className="cae-tab px-2 xl:px-2.5 gap-1 cae-status text-[10.5px] font-medium tracking-[0.01em] shrink-0 cursor-pointer"
             >
-              {playing ? (
-                <>
-                  <Pause className="h-3 w-3 shrink-0" />
-                  <span>Pause</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-3 w-3 shrink-0" />
-                  <span>Play</span>
-                </>
+              <span>{tab.label}</span>
+              {tab.id === 'charging' && isCharging && (
+                <span className="px-1 py-px rounded-[var(--cae-radius-xs)] text-[8px] font-semibold uppercase cae-telemetry bg-[var(--cae-status-caution)] text-[var(--cae-text-inverse)]">
+                  HV
+                </span>
+              )}
+              {tab.id === 'faults' && activeDtcCount > 0 && (
+                <span className="px-1 py-px rounded-[var(--cae-radius-xs)] text-[8px] font-semibold cae-telemetry bg-[var(--cae-status-fault)] text-[var(--cae-text-inverse)]">
+                  {activeDtcCount}
+                </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={onReset}
-              aria-label="Reset simulation"
-              title="Reset battery, trip, and faults"
-              className="cae-detent cae-detent-segment h-[26px] w-[26px] text-[var(--cae-text-secondary)]"
+          )
+        })}
+      </nav>
+
+      <ToolbarSeparator />
+
+      {/* Vehicle Selector + Playback + Speed + Drive Mode */}
+      <div className="shrink-0 flex items-center gap-1.5">
+        {presets && presets.length > 0 && presetId !== undefined && onPresetChange && (
+          <div className="relative group shrink-0">
+            <label htmlFor="topbar-vehicle-preset" className="sr-only">
+              Vehicle Architecture Preset
+            </label>
+            <select
+              id="topbar-vehicle-preset"
+              value={presetId}
+              onChange={(e) => onPresetChange(e.target.value as VehiclePresetId)}
+              title="Select baseline EV platform"
+              className="h-[24px] max-w-[118px] 2xl:max-w-[144px] truncate border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] px-1.5 text-[10px] cae-status text-[var(--cae-text-primary)] hover:border-[var(--cae-border-strong)] focus:border-[var(--cae-accent-primary)] focus:outline-none cursor-pointer"
             >
-              <RotateCcw className="h-3 w-3 shrink-0" />
-            </button>
-            <HeaderHoverHint text="Pause/resume 20 Hz simulation or reset battery, trip, and faults." />
+              {presets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+              {presetId === 'custom' && <option value="custom">Custom Design</option>}
+            </select>
+            <HeaderHoverHint text="Switch baseline EV platform parameters and 3D architecture." />
           </div>
+        )}
 
-          <span aria-hidden="true" className="h-5 w-px bg-[var(--cae-border-hairline)] shrink-0" />
-
-          <div className="relative group cae-well flex items-center p-[2px] gap-[2px] shrink-0">
-            {SPEED_MULTIPLIERS.map((mult) => (
-              <button
-                key={mult}
-                type="button"
-                onClick={() => onSpeedMultChange(mult)}
-                title={`Simulation speed ${mult}x`}
-                data-active={speedMultiplier === mult ? 'true' : 'false'}
-                data-tone="cyan"
-                className="cae-detent cae-detent-segment h-[26px] px-2 cae-telemetry text-[10px]"
-              >
-                {mult}x
-              </button>
-            ))}
-            <HeaderHoverHint text="Fast-forwards physics clock up to 5x to observe heating faster." />
-          </div>
-
-          <span aria-hidden="true" className="h-5 w-px bg-[var(--cae-border-hairline)] shrink-0" />
-
-          <div className="relative group cae-well flex items-center p-[2px] gap-[2px] shrink-0">
-            <button
-              type="button"
-              onClick={() => onModeChange('route')}
-              title="Autonomous Route Profile"
-              data-active={mode === 'route' ? 'true' : 'false'}
-              data-tone="cyan"
-              className="cae-detent cae-detent-segment h-[26px] px-2.5 cae-status text-[10px] uppercase tracking-wider"
-            >
-              Route
-            </button>
-            <button
-              type="button"
-              onClick={() => onModeChange('manual')}
-              title="Live Drive (W/S pedals)"
-              data-active={mode === 'manual' ? 'true' : 'false'}
-              data-tone="cyan"
-              className="cae-detent cae-detent-segment h-[26px] px-2.5 cae-status text-[10px] uppercase tracking-wider"
-            >
-              Live Drive
-            </button>
-            <button
-              type="button"
-              onClick={() => onModeChange('charging')}
-              title="HV Charger Plug-In"
-              data-active={mode === 'charging' ? 'true' : 'false'}
-              data-tone="amber"
-              className="cae-detent cae-detent-segment h-[26px] px-2.5 cae-status text-[10px] uppercase tracking-wider"
-            >
-              Charge
-            </button>
-            <HeaderHoverHint text="Switch between auto cruise, manual W/S pedals, or EV charger plug-in." />
-          </div>
+        <div className="relative group cae-well flex items-center p-[2px] gap-[2px] shrink-0">
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            title={playing ? 'Pause 20 Hz simulation' : 'Resume 20 Hz simulation'}
+            data-active="true"
+            data-tone={playing ? 'cyan' : 'amber'}
+            className="cae-detent cae-detent-segment h-[22px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
+          >
+            {playing ? (
+              <>
+                <Pause className="h-2.5 w-2.5 shrink-0" />
+                <span>Pause</span>
+              </>
+            ) : (
+              <>
+                <Play className="h-2.5 w-2.5 shrink-0" />
+                <span>Play</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onReset}
+            aria-label="Reset simulation"
+            title="Reset battery, trip, and faults"
+            className="cae-detent cae-detent-segment h-[22px] w-[22px] text-[var(--cae-text-secondary)] cursor-pointer"
+          >
+            <RotateCcw className="h-2.5 w-2.5 shrink-0" />
+          </button>
+          <HeaderHoverHint text="Pause/resume 20 Hz simulation or reset battery, trip, and faults." />
         </div>
 
-        <div className="shrink-0 flex items-center gap-1.5 xl:gap-2 min-w-0">
-          {onToggleShowcase && (
-            <div className="relative group shrink-0">
-              <button
-                type="button"
-                data-showcase-reel-toggle="true"
-                aria-pressed={showcaseActive}
-                title="Showcase Reel Mode (60 FPS Cinema Script)"
-                data-active={showcaseActive ? 'true' : 'false'}
-                data-tone="amber"
-                onClick={onToggleShowcase}
-                className="cae-detent h-[28px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
-              >
-                <Clapperboard className="h-3 w-3 shrink-0 text-[var(--cae-accent-amber)]" />
-                <span>Reel</span>
-              </button>
-              <HeaderHoverHint
-                alignRight
-                text="Hides UI chrome for a 60 FPS cinematic tour of body morph, X-ray, explode, benches, and thermals."
-              />
-            </div>
-          )}
+        <div className="relative group cae-well flex items-center p-[2px] gap-[2px] shrink-0">
+          {SPEED_MULTIPLIERS.map((mult) => (
+            <button
+              key={mult}
+              type="button"
+              onClick={() => onSpeedMultChange(mult)}
+              title={`Simulation speed ${mult}x`}
+              data-active={speedMultiplier === mult ? 'true' : 'false'}
+              data-tone="cyan"
+              className="cae-detent cae-detent-segment h-[22px] px-1.5 cae-telemetry text-[10px] cursor-pointer"
+            >
+              {mult}x
+            </button>
+          ))}
+          <HeaderHoverHint text="Fast-forwards physics clock up to 5x to observe heating faster." />
+        </div>
 
-          {onToggleAutoDemo && (
-            <div className="relative group shrink-0">
-              <button
-                type="button"
-                data-auto-demo-toggle="true"
-                aria-pressed={autoDemoActive}
-                title="Auto-Demo 3D Showcase"
-                data-active={autoDemoActive ? 'true' : 'false'}
-                data-tone="cyan"
-                onClick={onToggleAutoDemo}
-                className="cae-detent h-[28px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
-              >
-                <MonitorPlay className="h-3 w-3 shrink-0 text-[var(--cae-accent-cyan)]" />
-                <span>Auto-Demo</span>
-              </button>
-              <HeaderHoverHint
-                alignRight
-                text="Runs self-narrating 3D tour across fault, risk, repair, and fast charge."
-              />
-            </div>
-          )}
+        <div className="relative group cae-well flex items-center p-[2px] gap-[2px] shrink-0">
+          <button
+            type="button"
+            onClick={() => onModeChange('route')}
+            title="Autonomous Route Profile"
+            data-active={mode === 'route' ? 'true' : 'false'}
+            data-tone="cyan"
+            className="cae-detent cae-detent-segment h-[22px] px-1.5 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
+          >
+            Route
+          </button>
+          <button
+            type="button"
+            onClick={() => onModeChange('manual')}
+            title="Live Drive (W/S pedals)"
+            data-active={mode === 'manual' ? 'true' : 'false'}
+            data-tone="cyan"
+            className="cae-detent cae-detent-segment h-[22px] px-1.5 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
+          >
+            Live Drive
+          </button>
+          <button
+            type="button"
+            onClick={() => onModeChange('charging')}
+            title="HV Charger Plug-In"
+            data-active={mode === 'charging' ? 'true' : 'false'}
+            data-tone="amber"
+            className="cae-detent cae-detent-segment h-[22px] px-1.5 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
+          >
+            Charge
+          </button>
+          <HeaderHoverHint text="Switch between auto cruise, manual W/S pedals, or EV charger plug-in." />
+        </div>
+      </div>
 
+      <ToolbarSeparator />
+
+      {/* Action Triggers */}
+      <div className="shrink-0 flex items-center gap-1">
+        {onToggleShowcase && (
           <div className="relative group shrink-0">
             <button
               type="button"
-              aria-pressed={hintsEnabled}
-              title="Toggle Inline Engineering Hints"
-              data-active={hintsEnabled ? 'true' : 'false'}
-              data-tone="cyan"
-              onClick={toggleHints}
-              className="cae-detent h-[28px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
+              data-showcase-reel-toggle="true"
+              aria-pressed={showcaseActive}
+              aria-label="Showcase Reel"
+              title="Showcase Reel Mode (60 FPS Cinema Script)"
+              data-active={showcaseActive ? 'true' : 'false'}
+              data-tone="amber"
+              onClick={onToggleShowcase}
+              className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
             >
-              <HelpCircle className="h-3 w-3 shrink-0" />
-              <span>Hints</span>
+              <Clapperboard className="h-3 w-3 shrink-0 text-[var(--cae-status-caution)]" />
+              <span className="hidden 2xl:inline">Reel</span>
             </button>
             <HeaderHoverHint
               alignRight
-              text="Reveals plain-English one-liner effects under every complex control."
+              text="Hides UI chrome for a 60 FPS cinematic tour of body morph, X-ray, explode, benches, and thermals."
             />
           </div>
+        )}
 
-          <span aria-hidden="true" className="h-5 w-px bg-[var(--cae-border-hairline)] shrink-0" />
+        {onToggleAutoDemo && (
+          <div className="relative group shrink-0">
+            <button
+              type="button"
+              data-auto-demo-toggle="true"
+              aria-pressed={autoDemoActive}
+              aria-label="Auto-Demo"
+              title="Auto-Demo 3D Showcase"
+              data-active={autoDemoActive ? 'true' : 'false'}
+              data-tone="cyan"
+              onClick={onToggleAutoDemo}
+              className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
+            >
+              <MonitorPlay className="h-3 w-3 shrink-0 text-[var(--cae-accent-primary)]" />
+              <span className="hidden xl:inline">Demo</span>
+            </button>
+            <HeaderHoverHint
+              alignRight
+              text="Runs self-narrating 3D tour across fault, risk, repair, and fast charge."
+            />
+          </div>
+        )}
 
-          <div
-            title={`Vehicle State of Health: ${vehicleHealthPct.toFixed(1)}%`}
-            className="cae-well h-[28px] px-2.5 flex items-center gap-1.5 cae-telemetry text-[10.5px] shrink-0"
+        <div className="relative group shrink-0">
+          <button
+            type="button"
+            aria-pressed={hintsEnabled}
+            aria-label="Toggle Inline Engineering Hints"
+            title="Toggle Inline Engineering Hints"
+            data-active={hintsEnabled ? 'true' : 'false'}
+            data-tone="cyan"
+            onClick={toggleHints}
+            className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
           >
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 shrink-0"
-              style={{ backgroundColor: healthColor }}
-            />
-            <span className="text-[var(--cae-text-secondary)] uppercase">HLTH</span>
-            <span className="font-semibold" style={{ color: healthColor }}>
-              {vehicleHealthPct.toFixed(1)}%
-            </span>
-          </div>
+            <HelpCircle className="h-3 w-3 shrink-0" />
+            <span className="hidden 2xl:inline">Hints</span>
+          </button>
+          <HeaderHoverHint
+            alignRight
+            text="Reveals plain-English one-liner effects under every complex control."
+          />
+        </div>
 
-          <div
-            title={
+        <ToolbarSeparator />
+
+        {onToggleAssistant && (
+          <div className="relative group shrink-0">
+            <button
+              type="button"
+              aria-expanded={assistantOpen}
+              aria-label="Ask VoltTwin"
+              title="Ask VoltTwin Physics & BOM Advisor"
+              data-active={assistantOpen ? 'true' : 'false'}
+              data-tone="cyan"
+              onClick={onToggleAssistant}
+              className="cae-detent h-[24px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
+            >
+              <MessageSquare className="h-3 w-3 shrink-0 text-[var(--cae-accent-primary)]" />
+              <span className="hidden xl:inline">Ask</span>
+              <span className="hidden 2xl:inline">VoltTwin</span>
+            </button>
+            <HeaderHoverHint
+              alignRight
+              text="Opens offline engineer advisor backed by live physics and BOM."
+            />
+          </div>
+        )}
+
+        {onOpenMissions && (
+          <div className="relative group shrink-0">
+            <button
+              type="button"
+              onClick={onOpenMissions}
+              aria-label="Lab Missions"
+              title="Lab Missions"
+              data-active={activeMission !== null ? 'true' : 'false'}
+              data-tone={missionTone}
+              className="cae-detent h-[24px] px-2 gap-1 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
+            >
+              <Target className="h-3 w-3 shrink-0 text-[var(--cae-accent-primary)]" />
+              <span className="hidden 2xl:inline">Missions</span>
+              <span className="px-1 py-px rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-raised)] border border-[var(--cae-border-hairline)] text-[9px] cae-telemetry text-[var(--cae-text-primary)]">
+                {activeMission?.status === 'ACTIVE'
+                  ? `${activeMission.remaining_s.toFixed(0)}s`
+                  : `${missionsClearedCount}/4`}
+              </span>
+            </button>
+            <HeaderHoverHint
+              alignRight
+              text="Open timed diagnostic, soak, regen, and winter efficiency labs."
+            />
+          </div>
+        )}
+
+        {onStartCsvRec && onSaveCsv && (
+          <div className="relative group shrink-0">
+            <button
+              type="button"
+              disabled={csvReplaying}
+              onClick={csvRecording ? onSaveCsv : onStartCsvRec}
+              aria-label={csvRecording ? 'Save recorded 20 Hz CSV log' : 'Record 20 Hz telemetry CSV'}
+              title={csvRecording ? 'Save recorded 20 Hz CSV log' : 'Record 20 Hz telemetry CSV'}
+              data-active={csvRecording ? 'true' : 'false'}
+              data-tone="amber"
+              className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
+            >
+              {csvRecording ? (
+                <>
+                  <Download className="h-3 w-3 shrink-0" />
+                  <span className="cae-telemetry">Save {csvRecordedCount}</span>
+                </>
+              ) : (
+                <>
+                  <Radio className="h-3 w-3 shrink-0 text-[var(--cae-status-caution)]" />
+                  <span className="hidden 2xl:inline">Rec CSV</span>
+                </>
+              )}
+            </button>
+            <HeaderHoverHint
+              alignRight
+              text="Captures 20 Hz software telemetry frames into an offline CSV log."
+            />
+          </div>
+        )}
+
+        {onUploadCsvFile && (
+          <div className="relative group shrink-0">
+            <label htmlFor="csv-replay-file-input" className="sr-only">
+              Upload telemetry CSV log for replay
+            </label>
+            <input
+              ref={csvFileInputRef}
+              id="csv-replay-file-input"
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (!file) return
+                void file.text().then((text) => {
+                  onUploadCsvFile(file.name, text)
+                })
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => csvFileInputRef.current?.click()}
+              aria-label="Replay telemetry CSV log"
+              title="Replay telemetry CSV log"
+              data-active={csvReplaying ? 'true' : 'false'}
+              data-tone="cyan"
+              className="cae-detent h-[24px] px-1.5 gap-1 cae-status text-[10px] uppercase tracking-wider cursor-pointer"
+            >
+              <Upload className="h-3 w-3 shrink-0 text-[var(--cae-accent-primary)]" />
+              <span className="hidden 2xl:inline">Replay CSV</span>
+            </button>
+            <HeaderHoverHint
+              alignRight
+              text="Loads a CSV telemetry file to drive the 3D car."
+            />
+          </div>
+        )}
+      </div>
+
+      <ToolbarSeparator />
+
+      {/* Live Health & Stream Status */}
+      <div className="shrink-0 flex items-center gap-1">
+        <div
+          title={`Vehicle State of Health: ${vehicleHealthPct.toFixed(1)}%`}
+          className="cae-well h-[24px] px-2 flex items-center gap-1.5 cae-telemetry text-[10px] shrink-0"
+        >
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 rounded-[1px] shrink-0"
+            style={{ backgroundColor: healthColor }}
+          />
+          <span className="text-[var(--cae-text-secondary)] uppercase">HLTH</span>
+          <span className="font-semibold" style={{ color: healthColor }}>
+            {vehicleHealthPct.toFixed(1)}%
+          </span>
+        </div>
+
+        <div
+          title={
+            status === 'LIVE'
+              ? '20 Hz telemetry stream connected'
+              : 'Reconnecting 20 Hz telemetry stream'
+          }
+          className={`h-[24px] border rounded-[var(--cae-radius-xs)] px-2 flex items-center gap-1.5 cae-status text-[10px] uppercase tracking-wider shrink-0 ${
+            status === 'LIVE'
+              ? 'border-[var(--cae-border-hairline)] bg-[var(--cae-bg-recessed)] text-[var(--cae-status-nominal)]'
+              : 'border-[var(--cae-status-caution-border)] bg-[var(--cae-bg-raised)] text-[var(--cae-status-caution)]'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`h-1.5 w-1.5 rounded-[1px] shrink-0 ${
               status === 'LIVE'
-                ? '20 Hz telemetry stream connected'
-                : 'Reconnecting 20 Hz telemetry stream'
-            }
-            className={`h-[28px] border px-2.5 flex items-center gap-1.5 cae-status text-[10px] uppercase tracking-wider shrink-0 ${
-              status === 'LIVE'
-                ? 'border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] text-[var(--cae-accent-cyan)]'
-                : 'border-[var(--cae-accent-amber-border)] bg-[var(--cae-bg-elevated)] text-[var(--cae-accent-amber)]'
+                ? 'bg-[var(--cae-status-nominal)]'
+                : 'bg-[var(--cae-status-caution)]'
             }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 shrink-0 ${
-                status === 'LIVE'
-                  ? 'bg-[var(--cae-accent-cyan)]'
-                  : 'bg-[var(--cae-accent-amber)]'
-              }`}
-            />
-            <span>{status === 'LIVE' ? 'LIVE' : 'RECON'}</span>
-          </div>
+          />
+          <span>{status === 'LIVE' ? 'LIVE' : 'RECON'}</span>
         </div>
-      </header>
-
-      <nav
-        aria-label="Primary Workbench Tabs"
-        className="h-[38px] w-full border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] px-3 flex items-center justify-between"
-      >
-        <div className="flex-1 min-w-0 h-full overflow-x-auto no-scrollbar flex items-stretch gap-1">
-          {WORKBENCH_TABS.map((tab) => {
-            const isActive = activeTab === tab.id
-            const tabTone =
-              tab.id === 'faults' && activeDtcCount > 0
-                ? 'crimson'
-                : tab.id === 'charging' && isCharging
-                  ? 'amber'
-                  : 'cyan'
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                title={tab.label}
-                aria-label={tab.label}
-                aria-current={isActive ? 'page' : undefined}
-                data-active={isActive ? 'true' : 'false'}
-                data-tone={tabTone}
-                onClick={() => onSelectTab(tab.id)}
-                className="cae-tab px-2.5 xl:px-3 gap-1.5 cae-status text-[10.5px] font-medium tracking-[0.02em] shrink-0"
-              >
-                <span>{tab.label}</span>
-                {tab.id === 'charging' && isCharging && (
-                  <span className="px-1 py-px text-[8.5px] font-semibold uppercase cae-telemetry bg-[var(--cae-accent-amber)] text-[var(--cae-text-inverse)]">
-                    HV
-                  </span>
-                )}
-                {tab.id === 'faults' && activeDtcCount > 0 && (
-                  <span className="px-1 py-px text-[8.5px] font-semibold cae-telemetry bg-[var(--cae-accent-crimson)] text-[var(--cae-text-inverse)]">
-                    {activeDtcCount}
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="shrink-0 flex items-center gap-1.5 border-l border-[var(--cae-border-hairline)] pl-3 ml-2">
-          {onToggleAssistant && (
-            <div className="relative group shrink-0">
-              <button
-                type="button"
-                aria-expanded={assistantOpen}
-                title="Ask VoltTwin Physics & BOM Advisor"
-                data-active={assistantOpen ? 'true' : 'false'}
-                data-tone="cyan"
-                onClick={onToggleAssistant}
-                className="cae-detent h-[26px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
-              >
-                <MessageSquare className="h-3 w-3 shrink-0 text-[var(--cae-accent-cyan)]" />
-                <span>Ask VoltTwin</span>
-              </button>
-              <HeaderHoverHint
-                alignRight
-                text="Opens offline engineer advisor backed by live physics and BOM."
-              />
-            </div>
-          )}
-
-          {onOpenMissions && (
-            <div className="relative group shrink-0">
-              <button
-                type="button"
-                onClick={onOpenMissions}
-                title="Lab Missions"
-                data-active={activeMission !== null ? 'true' : 'false'}
-                data-tone={missionTone}
-                className="cae-detent h-[26px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
-              >
-                <Target className="h-3 w-3 shrink-0 text-[var(--cae-accent-cyan)]" />
-                <span>Missions</span>
-                <span className="px-1 py-px bg-[var(--cae-bg-elevated)] border border-[var(--cae-border-hairline)] text-[9px] cae-telemetry text-[var(--cae-text-primary)]">
-                  {activeMission?.status === 'ACTIVE'
-                    ? `${activeMission.remaining_s.toFixed(0)}s`
-                    : `${missionsClearedCount}/4`}
-                </span>
-              </button>
-              <HeaderHoverHint
-                alignRight
-                text="Open timed diagnostic, soak, regen, and winter efficiency labs."
-              />
-            </div>
-          )}
-
-          {onStartCsvRec && onSaveCsv && (
-            <div className="relative group shrink-0">
-              <button
-                type="button"
-                disabled={csvReplaying}
-                onClick={csvRecording ? onSaveCsv : onStartCsvRec}
-                title={csvRecording ? 'Save recorded 20 Hz CSV log' : 'Record 20 Hz telemetry CSV'}
-                data-active={csvRecording ? 'true' : 'false'}
-                data-tone="amber"
-                className="cae-detent h-[26px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
-              >
-                {csvRecording ? (
-                  <>
-                    <Download className="h-3 w-3 shrink-0" />
-                    <span className="cae-telemetry">Save {csvRecordedCount}</span>
-                  </>
-                ) : (
-                  <>
-                    <Radio className="h-3 w-3 shrink-0 text-[var(--cae-accent-amber)]" />
-                    <span>Rec CSV</span>
-                  </>
-                )}
-              </button>
-              <HeaderHoverHint
-                alignRight
-                text="Captures 20 Hz software telemetry frames into an offline CSV log."
-              />
-            </div>
-          )}
-
-          {onUploadCsvFile && (
-            <div className="relative group shrink-0">
-              <label htmlFor="csv-replay-file-input" className="sr-only">
-                Upload telemetry CSV log for replay
-              </label>
-              <input
-                ref={csvFileInputRef}
-                id="csv-replay-file-input"
-                type="file"
-                accept=".csv,text/csv"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  e.target.value = ''
-                  if (!file) return
-                  void file.text().then((text) => {
-                    onUploadCsvFile(file.name, text)
-                  })
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => csvFileInputRef.current?.click()}
-                title="Replay telemetry CSV log"
-                data-active={csvReplaying ? 'true' : 'false'}
-                data-tone="cyan"
-                className="cae-detent h-[26px] px-2.5 gap-1.5 cae-status text-[10px] uppercase tracking-wider"
-              >
-                <Upload className="h-3 w-3 shrink-0 text-[var(--cae-accent-cyan)]" />
-                <span>Replay CSV</span>
-              </button>
-              <HeaderHoverHint
-                alignRight
-                text="Loads a CSV telemetry file to drive the 3D car."
-              />
-            </div>
-          )}
-        </div>
-      </nav>
-    </div>
+      </div>
+    </header>
   )
 }

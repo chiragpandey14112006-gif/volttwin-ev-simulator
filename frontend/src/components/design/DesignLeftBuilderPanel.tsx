@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useHints } from '../../hooks/hintsContext'
 import type { BodyStyle, DesignCategoryId, DesignPartId } from '../../types/telemetry'
+import { CaeSectionHeader, CaeStatusBadge } from '../CaeControls'
 import { SegmentedHintStrip, type SegmentedHintOption, ToggleHint } from '../ToggleHint'
 import type {
   DesignV2CategoryMeta,
@@ -139,44 +140,35 @@ export function DesignLeftBuilderPanel({
   }, [categories, effectiveMissingOnly, normalizedQuery, parts, selectedParts])
 
   return (
-    <div className="p-3.5 space-y-3 bg-[var(--cae-bg-chassis)]">
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E] min-w-0">
-            <Wrench className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
-            <span className="truncate">DESIGN BUILDER</span>
-          </div>
-          <span
-            className={`shrink-0 px-2 py-0.5 border text-[10px] font-mono tabular-nums font-semibold ${
-              installedCount === totalCount
-                ? 'border-[#10B981] bg-[#0B0E11] text-[#10B981]'
-                : 'border-[#F59E0B] bg-[#0B0E11] text-[#F59E0B]'
-            }`}
-          >
-            {installedCount} / {totalCount} Active
-          </span>
-        </div>
+    <div className="divide-y divide-[var(--cae-border-hairline)] bg-[var(--cae-bg-panel)]">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
+        <CaeSectionHeader
+          icon={Wrench}
+          title="DESIGN BUILDER"
+          right={
+            <CaeStatusBadge
+              label={`${installedCount} / ${totalCount} Active`}
+              tone={installedCount === totalCount ? 'emerald' : 'amber'}
+            />
+          }
+        />
 
-        <div className="grid grid-cols-2 border border-[#222933] bg-[#0B0E11] p-0.5 gap-0.5">
+        <div className="grid grid-cols-2 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] p-[2px] gap-[2px]">
           <button
             type="button"
+            data-active={simpleMode ? 'true' : 'false'}
+            data-tone="cyan"
             onClick={() => onToggleMode(true)}
-            className={`py-1.5 text-[10px] font-mono uppercase tracking-wide border transition-colors ${
-              simpleMode
-                ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
-            }`}
+            className="cae-detent cae-detent-segment h-6 text-[9.5px] cae-status uppercase tracking-wider cursor-pointer"
           >
             Simple Mode
           </button>
           <button
             type="button"
+            data-active={!simpleMode ? 'true' : 'false'}
+            data-tone="cyan"
             onClick={() => onToggleMode(false)}
-            className={`py-1.5 text-[10px] font-mono uppercase tracking-wide border transition-colors ${
-              !simpleMode
-                ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                : 'border-transparent text-[#8B949E] hover:text-[#E6EDF3]'
-            }`}
+            className="cae-detent cae-detent-segment h-6 text-[9.5px] cae-status uppercase tracking-wider cursor-pointer"
           >
             Pro Specs
           </button>
@@ -188,20 +180,21 @@ export function DesignLeftBuilderPanel({
         />
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E] truncate">
-            MAKE YOUR OWN EV
-          </span>
-          <span className="shrink-0 px-1.5 py-px border border-[#222933] bg-[#0B0E11] text-[9px] font-mono uppercase text-[#38BDF8]">
-            {activePrototypeId === 'custom' ? 'CUSTOM DIY' : 'BASELINE'}
-          </span>
-        </div>
+      <section className="px-3 py-2.5 flex flex-col gap-2">
+        <CaeSectionHeader
+          title="MAKE YOUR OWN EV"
+          right={
+            <CaeStatusBadge
+              label={activePrototypeId === 'custom' ? 'CUSTOM DIY' : 'BASELINE'}
+              tone="cyan"
+            />
+          }
+        />
 
         <div className="flex flex-col gap-1">
           <label
             htmlFor="design-baseline-select"
-            className="text-[9px] font-mono uppercase tracking-wider text-[#8B949E]"
+            className="text-[8.5px] cae-status uppercase tracking-[0.08em] text-[var(--cae-text-muted)]"
           >
             BASE PLATFORM / PRESET
           </label>
@@ -210,7 +203,7 @@ export function DesignLeftBuilderPanel({
             value={activePrototypeId}
             disabled={loading && prototypes.length === 0}
             onChange={(e) => onSelectPrototype(e.target.value)}
-            className="w-full border border-[#222933] bg-[#0B0E11] px-2.5 py-1.5 text-[11px] font-mono text-[#E6EDF3] focus:border-[#38BDF8] focus:outline-none"
+            className="w-full h-7 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] px-2 text-[10.5px] cae-telemetry text-[var(--cae-text-primary)] focus:border-[var(--cae-accent-primary)] focus:outline-none cursor-pointer"
           >
             <option value="custom">My Custom EV (DIY Mode)</option>
             {prototypes.map((proto) => (
@@ -223,22 +216,20 @@ export function DesignLeftBuilderPanel({
         </div>
 
         <div className="flex flex-col gap-1">
-          <span className="text-[9px] font-mono uppercase tracking-wider text-[#8B949E]">
+          <span className="text-[8.5px] cae-status uppercase tracking-[0.08em] text-[var(--cae-text-muted)]">
             3D CHASSIS BODY STYLE
           </span>
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] p-[2px] gap-[2px]">
             {BODY_STYLE_OPTIONS.map((opt) => {
               const selected = bodyStyle === opt.id
               return (
                 <button
                   key={opt.id}
                   type="button"
+                  data-active={selected ? 'true' : 'false'}
+                  data-tone="cyan"
                   onClick={() => onChangeBodyStyle(opt.id)}
-                  className={`py-1 px-1 border text-[9px] font-mono uppercase transition-colors ${
-                    selected
-                      ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                      : 'border-[#222933] bg-[#0B0E11] text-[#8B949E] hover:text-[#E6EDF3]'
-                  }`}
+                  className="cae-detent cae-detent-segment h-6 px-1 text-[9px] cae-status uppercase truncate cursor-pointer"
                 >
                   {opt.label}
                 </button>
@@ -250,25 +241,25 @@ export function DesignLeftBuilderPanel({
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
+            data-active={installedCount === 0 ? 'true' : 'false'}
+            data-tone="cyan"
             onClick={onStartCustomFromScratch}
-            className={`flex items-center justify-center gap-1 border px-2 py-1.5 text-[10px] font-mono uppercase transition-colors ${
-              installedCount === 0
-                ? 'border-[#38BDF8] bg-[#171C24] text-[#38BDF8]'
-                : 'border-[#222933] bg-[#0B0E11] text-[#E6EDF3] hover:border-[#38BDF8]'
-            }`}
+            className="cae-detent h-6 px-2 gap-1 text-[9.5px] cae-status uppercase cursor-pointer"
           >
-            <Eraser className="h-3 w-3 shrink-0 text-[#38BDF8]" />
-            <span>Empty Shell (0/24)</span>
+            <Eraser className="h-3 w-3 shrink-0 text-[var(--cae-accent-primary)]" />
+            <span className="truncate">Empty Shell (0/24)</span>
           </button>
 
           <button
             type="button"
             disabled={missingCount === 0}
             onClick={onFillMissingDefaults}
-            className="flex items-center justify-center gap-1 border border-[#222933] bg-[#0B0E11] hover:border-[#10B981] px-2 py-1.5 text-[10px] font-mono uppercase text-[#10B981] disabled:opacity-45 disabled:hover:border-[#222933] transition-colors"
+            className="cae-detent h-6 px-2 gap-1 text-[9.5px] cae-status uppercase text-[var(--cae-status-nominal)] disabled:opacity-45 cursor-pointer"
           >
             <Sparkles className="h-3 w-3 shrink-0" />
-            <span>{missingCount > 0 ? `Fill ${missingCount} Left` : 'All 24 Filled'}</span>
+            <span className="truncate">
+              {missingCount > 0 ? `Fill ${missingCount} Left` : 'All 24 Filled'}
+            </span>
           </button>
         </div>
 
@@ -279,20 +270,20 @@ export function DesignLeftBuilderPanel({
         />
       </section>
 
-      <section className="border border-[#222933] bg-[#12161C] p-3.5 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#8B949E] min-w-0">
-            <Layers className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
-            <span className="truncate">ALL {totalCount} CAR PARTS</span>
-          </div>
-          <button
-            type="button"
-            onClick={allExpanded ? onCollapseAllCategories : onExpandAllCategories}
-            className="shrink-0 border border-[#222933] bg-[#0B0E11] hover:border-[#38BDF8] px-1.5 py-0.5 text-[9px] font-mono uppercase text-[#38BDF8]"
-          >
-            {allExpanded ? 'COLLAPSE ALL' : 'SHOW ALL 24'}
-          </button>
-        </div>
+      <section className="px-3 py-2.5 flex flex-col gap-2">
+        <CaeSectionHeader
+          icon={Layers}
+          title={`ALL ${totalCount} CAR PARTS`}
+          right={
+            <button
+              type="button"
+              onClick={allExpanded ? onCollapseAllCategories : onExpandAllCategories}
+              className="cae-detent h-5 px-1.5 text-[8.5px] cae-status uppercase text-[var(--cae-accent-primary)] cursor-pointer"
+            >
+              {allExpanded ? 'COLLAPSE ALL' : 'SHOW ALL 24'}
+            </button>
+          }
+        />
 
         <div className="flex flex-col gap-1.5">
           {selectedPartMeta !== undefined && onInspectPartOnBench && (
@@ -301,14 +292,14 @@ export function DesignLeftBuilderPanel({
               data-active="false"
               data-tone="cyan"
               onClick={() => onInspectPartOnBench(selectedPartMeta.part_id)}
-              className="cae-detent w-full h-7 px-2 justify-between gap-1.5 text-[9px] cae-status uppercase tracking-wider text-[var(--cae-accent-cyan)]"
+              className="cae-detent w-full h-6 px-2 justify-between gap-1.5 text-[9.5px] cae-status uppercase tracking-wider text-[var(--cae-accent-primary)] cursor-pointer"
               title={`Inspect ${selectedPartMeta.name} alone on the macro 3D bench`}
             >
               <span className="flex items-center gap-1.5 min-w-0 truncate">
                 <Maximize2 className="h-3 w-3 shrink-0" />
                 <span className="truncate">Inspect Selected Part on Bench</span>
               </span>
-              <span className="text-[8px] cae-telemetry text-[var(--cae-text-secondary)] shrink-0 max-w-[72px] truncate">
+              <span className="text-[8.5px] cae-telemetry text-[var(--cae-text-secondary)] shrink-0 max-w-[76px] truncate">
                 {selectedPartMeta.name}
               </span>
             </button>
@@ -318,34 +309,32 @@ export function DesignLeftBuilderPanel({
             <label htmlFor="design-parts-search" className="sr-only">
               Search 24 EV design parts
             </label>
-            <Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[#8B949E]" />
+            <Search className="pointer-events-none absolute left-2 h-3 w-3 text-[var(--cae-text-muted)]" />
             <input
               id="design-parts-search"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search 24 parts (motor, ccs2, battery)..."
-              className="w-full border border-[#222933] bg-[#0B0E11] pl-7 pr-2 py-1 text-[10px] font-mono text-[#E6EDF3] placeholder:text-[#8B949E]/70 focus:border-[#38BDF8] focus:outline-none"
+              className="w-full h-6 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] pl-6 pr-2 text-[10px] cae-telemetry text-[var(--cae-text-primary)] placeholder:text-[var(--cae-text-muted)] focus:border-[var(--cae-accent-primary)] focus:outline-none"
             />
           </div>
 
           {missingCount > 0 && (
             <button
               type="button"
+              data-active={missingOnly ? 'true' : 'false'}
+              data-tone="amber"
               onClick={() => setMissingOnly((prev) => !prev)}
-              className={`border px-2 py-1 text-[9px] font-mono uppercase text-left flex items-center justify-between transition-colors ${
-                missingOnly
-                  ? 'border-[#F59E0B] bg-[#171C24] text-[#F59E0B]'
-                  : 'border-[#222933] bg-[#0B0E11] text-[#8B949E] hover:text-[#E6EDF3]'
-              }`}
+              className="cae-detent w-full h-6 px-2 justify-between text-[9px] cae-status uppercase cursor-pointer"
             >
               <span>SHOW MISSING SLOTS ONLY</span>
-              <span className="tabular-nums">{missingCount} LEFT</span>
+              <span className="cae-telemetry">{missingCount} LEFT</span>
             </button>
           )}
         </div>
 
-        <div className="flex flex-col gap-2">
+        <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] divide-y divide-[var(--cae-border-hairline)] bg-[var(--cae-bg-recessed)]">
           {categories.map((cat) => {
             const catParts = visiblePartsByCategory.get(cat.category_id) ?? []
             if ((normalizedQuery.length > 0 || effectiveMissingOnly) && catParts.length === 0) {
@@ -361,51 +350,47 @@ export function DesignLeftBuilderPanel({
             const isFocused = focusedCategory === cat.category_id
 
             return (
-              <div
-                key={cat.category_id}
-                className={`border transition-colors ${
-                  isExpanded
-                    ? 'border-[#222933] bg-[#171C24]'
-                    : 'border-[#222933] bg-[#0B0E11]'
-                }`}
-              >
-                <div className="flex items-stretch border-b border-transparent">
+              <div key={cat.category_id} className="flex flex-col">
+                <div
+                  className={`flex items-stretch transition-colors ${
+                    isExpanded ? 'bg-[var(--cae-bg-raised)]' : 'bg-[var(--cae-bg-panel)]'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => onToggleCategory(cat.category_id)}
                     aria-expanded={isExpanded}
-                    className="flex-1 min-w-0 px-2.5 py-2 flex items-center justify-between gap-1.5 text-left hover:bg-[#171C24] transition-colors"
+                    className="flex-1 min-w-0 px-2 py-1.5 flex items-center justify-between gap-1.5 text-left hover:bg-[var(--cae-bg-hover)] transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       {isExpanded ? (
-                        <ChevronDown className="h-3.5 w-3.5 text-[#38BDF8] shrink-0" />
+                        <ChevronDown className="h-3.5 w-3.5 text-[var(--cae-accent-primary)] shrink-0" />
                       ) : (
-                        <ChevronRight className="h-3.5 w-3.5 text-[#8B949E] shrink-0" />
+                        <ChevronRight className="h-3.5 w-3.5 text-[var(--cae-text-muted)] shrink-0" />
                       )}
                       <span
-                        className={`text-[10px] font-mono font-semibold truncate ${
-                          isExpanded ? 'text-[#E6EDF3]' : 'text-[#8B949E]'
+                        className={`text-[10px] cae-status font-semibold uppercase tracking-[0.04em] truncate ${
+                          isExpanded ? 'text-[var(--cae-text-primary)]' : 'text-[var(--cae-text-secondary)]'
                         }`}
                       >
                         {cat.label}
                       </span>
                     </div>
-                    <span
-                      className="px-1.5 py-px border border-[#222933] bg-[#0B0E11] text-[9px] font-mono tabular-nums shrink-0"
-                      style={{ color: catInstalled === catTotal ? '#10B981' : '#F59E0B' }}
-                    >
-                      {catInstalled}/{catTotal}
-                    </span>
+                    <CaeStatusBadge
+                      label={`${catInstalled}/${catTotal}`}
+                      tone={catInstalled === catTotal ? 'emerald' : 'amber'}
+                    />
                   </button>
 
                   <button
                     type="button"
                     aria-label={`Solo 3D highlight ${cat.label}`}
+                    title={`Solo 3D highlight ${cat.label}`}
                     onClick={() => onToggleCategoryFocus(cat.category_id)}
-                    className={`border-l border-[#222933] px-2 flex items-center justify-center transition-colors ${
+                    className={`border-l border-[var(--cae-border-subtle)] px-2 flex items-center justify-center transition-colors cursor-pointer ${
                       isFocused
-                        ? 'bg-[#10202B] text-[#38BDF8]'
-                        : 'bg-[#0B0E11] text-[#8B949E] hover:text-[#38BDF8]'
+                        ? 'bg-[var(--cae-accent-primary-bg)] text-[var(--cae-accent-primary)]'
+                        : 'text-[var(--cae-text-muted)] hover:text-[var(--cae-accent-primary)] hover:bg-[var(--cae-bg-hover)]'
                     }`}
                   >
                     <Eye className="h-3 w-3" />
@@ -413,7 +398,7 @@ export function DesignLeftBuilderPanel({
                 </div>
 
                 {isExpanded && (
-                  <div className="border-t border-[#222933] bg-[#0B0E11] p-2 flex flex-col gap-1.5">
+                  <div className="border-t border-[var(--cae-border-subtle)] divide-y divide-[var(--cae-border-subtle)] bg-[var(--cae-bg-recessed)]">
                     {catParts.map((part) => {
                       const activeSpecId = selectedParts[part.part_id]
                       const isInstalled = activeSpecId !== undefined
@@ -428,50 +413,58 @@ export function DesignLeftBuilderPanel({
                           ref={(el) => {
                             partCardRefs.current[part.part_id] = el
                           }}
-                          className={`border transition-colors ${
+                          className={`border-l-2 transition-colors ${
                             isPartOpen
-                              ? 'border-[#38BDF8] bg-[#12161C]'
-                              : 'border-[#222933] bg-[#12161C]'
+                              ? 'border-l-[var(--cae-accent-primary)] bg-[var(--cae-bg-panel)]'
+                              : 'border-l-transparent bg-[var(--cae-bg-recessed)]'
                           }`}
                         >
                           <button
                             type="button"
                             onClick={() => onSelectPart(part.part_id)}
-                            className="w-full px-2.5 py-2 flex items-start justify-between gap-2 text-left hover:bg-[#171C24] transition-colors"
+                            className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--cae-bg-hover)] transition-colors cursor-pointer"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <span
-                                  className="h-1.5 w-1.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: isInstalled ? '#38BDF8' : '#F59E0B' }}
+                                  className="h-1.5 w-1.5 rounded-[1px] shrink-0"
+                                  style={{
+                                    backgroundColor: isInstalled
+                                      ? 'var(--cae-accent-primary)'
+                                      : 'var(--cae-status-caution)',
+                                  }}
                                 />
-                                <span className="text-[11px] font-mono font-semibold text-[#E6EDF3] truncate">
+                                <span className="text-[10.5px] cae-status font-semibold text-[var(--cae-text-primary)] truncate">
                                   {part.name}
                                 </span>
                               </div>
                               <div
-                                className="text-[10px] font-mono truncate mt-0.5 pl-3"
-                                style={{ color: isInstalled ? '#38BDF8' : '#F59E0B' }}
+                                className="text-[9.5px] cae-telemetry truncate mt-0.5 pl-3"
+                                style={{
+                                  color: isInstalled
+                                    ? 'var(--cae-accent-primary)'
+                                    : 'var(--cae-status-caution)',
+                                }}
                               >
                                 {isInstalled
                                   ? activeOption?.label ?? activeSpecId
                                   : 'EMPTY — CLICK TO INSTALL'}
                               </div>
                             </div>
-                            <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 border border-[#222933] bg-[#0B0E11] text-[#8B949E] shrink-0">
+                            <span className="text-[8.5px] cae-status uppercase px-1.5 py-px border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-panel)] text-[var(--cae-text-secondary)] shrink-0">
                               {isPartOpen ? 'EDIT' : isInstalled ? 'SWAP' : 'ADD'}
                             </span>
                           </button>
 
                           {isPartOpen && (
-                            <div className="border-t border-[#222933] p-2.5 flex flex-col gap-2 bg-[#0B0E11]">
+                            <div className="border-t border-[var(--cae-border-subtle)] px-2.5 py-2 flex flex-col gap-1.5 bg-[var(--cae-bg-canvas)]">
                               {onInspectPartOnBench && (
                                 <button
                                   type="button"
                                   data-active="false"
                                   data-tone="cyan"
                                   onClick={() => onInspectPartOnBench(part.part_id)}
-                                  className="cae-detent w-full h-7 px-2 gap-1.5 text-[9px] cae-status font-semibold uppercase tracking-wider text-[var(--cae-accent-cyan)]"
+                                  className="cae-detent w-full h-6 px-2 gap-1.5 text-[9px] cae-status font-semibold uppercase tracking-wider text-[var(--cae-accent-primary)] cursor-pointer"
                                 >
                                   <Maximize2 className="h-3 w-3 shrink-0" />
                                   <span>Inspect Selected Part on Bench</span>
@@ -479,15 +472,15 @@ export function DesignLeftBuilderPanel({
                               )}
 
                               {simpleMode && (
-                                <p className="text-[11px] leading-snug text-[#8B949E]">
-                                  <span className="text-[#E6EDF3] font-medium">
+                                <p className="text-[10.5px] leading-snug text-[var(--cae-text-secondary)]">
+                                  <span className="text-[var(--cae-text-primary)] font-medium">
                                     What this part does:{' '}
                                   </span>
                                   {part.plain_role}
                                 </p>
                               )}
 
-                              <div className="flex flex-col gap-1.5">
+                              <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] divide-y divide-[var(--cae-border-subtle)] bg-[var(--cae-bg-panel)]">
                                 {part.options.map((opt) => {
                                   const selected = opt.spec_id === activeSpecId
                                   return (
@@ -495,48 +488,49 @@ export function DesignLeftBuilderPanel({
                                       key={opt.spec_id}
                                       type="button"
                                       onClick={() => onSwapOption(part.part_id, opt.spec_id)}
-                                      className={`w-full text-left border px-2.5 py-2 transition-colors flex flex-col gap-1 ${
+                                      className={`w-full text-left px-2 py-1.5 transition-colors flex flex-col gap-1 cursor-pointer border-l-2 ${
                                         selected
-                                          ? 'border-[#38BDF8] bg-[#171C24]'
-                                          : 'border-[#222933] bg-[#12161C] hover:bg-[#171C24]'
+                                          ? 'border-l-[var(--cae-accent-primary)] bg-[var(--cae-bg-raised)]'
+                                          : 'border-l-transparent hover:bg-[var(--cae-bg-hover)]'
                                       }`}
                                     >
                                       <div className="flex items-center justify-between gap-1.5">
                                         <span
-                                          className={`text-[10px] font-mono font-semibold ${
-                                            selected ? 'text-[#38BDF8]' : 'text-[#E6EDF3]'
+                                          className={`text-[10px] cae-status font-semibold truncate ${
+                                            selected
+                                              ? 'text-[var(--cae-accent-primary)]'
+                                              : 'text-[var(--cae-text-primary)]'
                                           }`}
                                         >
                                           {opt.label}
                                         </span>
-                                        <span className="px-1.5 py-px border border-[#222933] bg-[#0B0E11] text-[8px] font-mono uppercase text-[#8B949E] shrink-0">
+                                        <span className="px-1 py-px border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] text-[8px] cae-status uppercase text-[var(--cae-text-secondary)] shrink-0">
                                           {opt.badge}
                                         </span>
                                       </div>
 
                                       {simpleMode ? (
-                                        <span className="text-[10px] leading-snug text-[#8B949E]">
+                                        <span className="text-[9.5px] leading-snug text-[var(--cae-text-secondary)]">
                                           {opt.plain_summary}
                                         </span>
                                       ) : (
                                         <>
-                                          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9px] font-mono tabular-nums text-[#8B949E]">
-                                            <span>Mass: {opt.mass_kg.toFixed(1)} kg</span>
-                                            <span>Cost: ₹{opt.cost_inr_lakhs.toFixed(2)} L</span>
-                                            <span>
-                                              Eff: {opt.efficiency_delta_pct >= 0 ? '+' : ''}
+                                          <div className="grid grid-cols-3 gap-x-2 gap-y-0.5 text-[9px] cae-telemetry text-[var(--cae-text-secondary)]">
+                                            <span className="truncate">{opt.mass_kg.toFixed(1)} kg</span>
+                                            <span className="truncate">₹{opt.cost_inr_lakhs.toFixed(2)}L</span>
+                                            <span className="truncate text-right">
+                                              {opt.efficiency_delta_pct >= 0 ? '+' : ''}
                                               {opt.efficiency_delta_pct.toFixed(1)}%
                                             </span>
-                                            <span>
-                                              {opt.compatible_voltage_range[0]}-
-                                              {opt.compatible_voltage_range[1]}V
+                                            <span className="truncate">
+                                              {opt.compatible_voltage_range[0]}–{opt.compatible_voltage_range[1]}V
                                             </span>
-                                            <span className="col-span-2 text-[#E6EDF3]">
+                                            <span className="col-span-2 truncate text-right text-[var(--cae-text-primary)]">
                                               {opt.thermal_rating}
                                             </span>
                                           </div>
                                           {hintsEnabled && (
-                                            <span className="text-[10px] leading-snug text-[#9FB0C3] pt-0.5">
+                                            <span className="text-[9.5px] leading-snug text-[var(--cae-text-secondary)] pt-0.5">
                                               {opt.plain_summary}
                                             </span>
                                           )}
@@ -550,8 +544,9 @@ export function DesignLeftBuilderPanel({
                               {isInstalled && (
                                 <button
                                   type="button"
+                                  data-tone="crimson"
                                   onClick={() => onRemovePart(part.part_id)}
-                                  className="w-full flex items-center justify-center gap-1.5 border border-[#EF4444]/60 bg-[#171C24] hover:bg-[#261215] px-2 py-1.5 text-[10px] font-mono uppercase text-[#EF4444] transition-colors"
+                                  className="cae-detent w-full h-6 px-2 gap-1.5 text-[9.5px] cae-status uppercase text-[var(--cae-status-fault)] cursor-pointer"
                                 >
                                   <Trash2 className="h-3 w-3 shrink-0" />
                                   <span>Remove Part From 3D Chassis</span>
@@ -559,9 +554,9 @@ export function DesignLeftBuilderPanel({
                               )}
 
                               {activeOption && (
-                                <div className="border border-[#222933] bg-[#12161C] px-2.5 py-1.5 text-[10px] leading-snug text-[#8B949E]">
-                                  <span className="font-mono uppercase text-[9px] text-[#38BDF8]">
-                                    India Road Tip:{' '}
+                                <div className="border border-[var(--cae-border-hairline)] border-l-2 border-l-[var(--cae-accent-primary)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] px-2 py-1 text-[9.5px] leading-snug text-[var(--cae-text-secondary)]">
+                                  <span className="cae-status font-semibold uppercase text-[8.5px] text-[var(--cae-accent-primary)] mr-1">
+                                    India Road Tip:
                                   </span>
                                   {activeOption.india_tip}
                                 </div>

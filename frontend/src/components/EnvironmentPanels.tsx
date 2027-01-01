@@ -90,18 +90,18 @@ export function EnvironmentLeftPresetsPanel({
   onApplyPreset: (presetId: EnvironmentPresetId, config: EnvironmentPresetInfo['config']) => void
 }) {
   return (
-    <div className="p-3.5 space-y-3">
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+    <div className="divide-y divide-[var(--cae-border-hairline)]">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <CaeSectionHeader
           title="CLIMATE PRESETS"
           right={
-            <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)] shrink-0">
+            <span className="text-[9.5px] cae-telemetry text-[var(--cae-accent-primary)] shrink-0">
               {envPresets.length}
             </span>
           }
         />
 
-        <div className="flex flex-col gap-2">
+        <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] divide-y divide-[var(--cae-border-hairline)] bg-[var(--cae-bg-recessed)]">
           {envPresets.map((preset) => {
             const active = presetsMatch(envState, preset.config)
             return (
@@ -111,7 +111,11 @@ export function EnvironmentLeftPresetsPanel({
                 data-active={active ? 'true' : 'false'}
                 data-tone="cyan"
                 onClick={() => onApplyPreset(preset.id, preset.config)}
-                className="cae-detent w-full p-2.5 flex-col items-stretch text-left gap-1.5"
+                className={`w-full px-2.5 py-2 flex flex-col items-stretch text-left gap-1.5 border-l-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[var(--cae-bg-raised)] border-l-[var(--cae-accent-primary)]'
+                    : 'bg-transparent hover:bg-[var(--cae-bg-hover)] border-l-transparent'
+                }`}
               >
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   <span className="text-[11px] cae-status font-semibold text-[var(--cae-text-primary)] truncate">
@@ -120,14 +124,14 @@ export function EnvironmentLeftPresetsPanel({
                   {active && <CaeStatusBadge label="ACTIVE" tone="cyan" />}
                 </div>
 
-                <p className="text-[9px] cae-telemetry leading-relaxed text-[var(--cae-text-secondary)]">
+                <p className="text-[9.5px] leading-snug text-[var(--cae-text-secondary)]">
                   {preset.description}
                 </p>
 
-                <div className="grid grid-cols-3 gap-1 pt-1 border-t border-[var(--cae-border-hairline)] text-[8px] cae-telemetry text-[var(--cae-text-muted)]">
-                  <span className="truncate">{preset.config.ambient_temp_c.toFixed(0)}°C AMB</span>
-                  <span className="truncate">{preset.config.wind_speed_kmh.toFixed(0)} km/h</span>
-                  <span className="truncate">{preset.config.altitude_m.toFixed(0)}m ALT</span>
+                <div className="grid grid-cols-3 divide-x divide-[var(--cae-border-subtle)] pt-1 border-t border-[var(--cae-border-subtle)] text-[8.5px] cae-telemetry text-[var(--cae-text-muted)]">
+                  <span className="pr-1.5 truncate">{preset.config.ambient_temp_c.toFixed(0)}°C AMB</span>
+                  <span className="px-1.5 truncate">{preset.config.wind_speed_kmh.toFixed(0)} km/h</span>
+                  <span className="pl-1.5 truncate">{preset.config.altitude_m.toFixed(0)} m ALT</span>
                 </div>
 
                 <ToggleHint
@@ -174,23 +178,23 @@ export function EnvironmentRightControlsPanel({
   const hvacKw = env?.hvac_power_kw ?? 0
 
   return (
-    <div className="p-3.5 space-y-3">
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+    <div className="divide-y divide-[var(--cae-border-hairline)]">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <CaeSectionHeader
           icon={Wind}
           title="ATMOSPHERIC BOUNDARY"
           right={
-            <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)] shrink-0">
+            <span className="text-[9.5px] cae-telemetry text-[var(--cae-accent-primary)] shrink-0">
               {rho.toFixed(3)} kg/m³
             </span>
           }
         />
 
-        <div className="flex flex-col gap-1.5">
-          <label className="cae-well p-2 flex flex-col gap-1.5">
+        <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] divide-y divide-[var(--cae-border-subtle)]">
+          <label className="px-2.5 py-2 flex flex-col gap-1.5 cursor-pointer">
             <div className="flex items-center justify-between gap-2 text-[9px] cae-status">
               <span className="text-[var(--cae-text-secondary)] flex items-center gap-1 min-w-0 truncate">
-                <Thermometer className="h-3 w-3 text-[var(--cae-accent-cyan)] shrink-0" />
+                <Thermometer className="h-3 w-3 text-[var(--cae-accent-primary)] shrink-0" />
                 <span className="truncate">AMBIENT TEMP</span>
               </span>
               <span className="cae-telemetry text-[var(--cae-text-primary)] font-semibold shrink-0">
@@ -208,8 +212,8 @@ export function EnvironmentRightControlsPanel({
             />
           </label>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            <label className="cae-well p-2 flex flex-col gap-1.5">
+          <div className="grid grid-cols-2 divide-x divide-[var(--cae-border-subtle)]">
+            <label className="px-2.5 py-2 flex flex-col gap-1.5 cursor-pointer">
               <div className="flex items-center justify-between text-[9px] cae-status">
                 <span className="text-[var(--cae-text-secondary)]">HUMID</span>
                 <span className="cae-telemetry text-[var(--cae-text-primary)] font-semibold">
@@ -227,14 +231,14 @@ export function EnvironmentRightControlsPanel({
               />
             </label>
 
-            <label className="cae-well p-2 flex flex-col gap-1.5">
+            <label className="px-2.5 py-2 flex flex-col gap-1.5 cursor-pointer">
               <div className="flex items-center justify-between text-[9px] cae-status">
                 <span className="text-[var(--cae-text-secondary)] flex items-center gap-0.5">
-                  <Mountain className="h-2.5 w-2.5 text-[var(--cae-accent-cyan)]" />
+                  <Mountain className="h-2.5 w-2.5 text-[var(--cae-accent-primary)]" />
                   ALT
                 </span>
                 <span className="cae-telemetry text-[var(--cae-text-primary)] font-semibold">
-                  {envState.altitude_m.toFixed(0)}m
+                  {envState.altitude_m.toFixed(0)} m
                 </span>
               </div>
               <input
@@ -249,11 +253,11 @@ export function EnvironmentRightControlsPanel({
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            <label className="cae-well p-2 flex flex-col gap-1.5">
+          <div className="grid grid-cols-2 divide-x divide-[var(--cae-border-subtle)]">
+            <label className="px-2.5 py-2 flex flex-col gap-1.5 cursor-pointer">
               <div className="flex items-center justify-between text-[9px] cae-status">
                 <span className="text-[var(--cae-text-secondary)]">WIND</span>
-                <span className="cae-telemetry text-[var(--cae-accent-cyan)] font-semibold">
+                <span className="cae-telemetry text-[var(--cae-accent-primary)] font-semibold">
                   {envState.wind_speed_kmh.toFixed(0)} km/h
                 </span>
               </div>
@@ -268,7 +272,7 @@ export function EnvironmentRightControlsPanel({
               />
             </label>
 
-            <label className="cae-well p-2 flex flex-col gap-1.5">
+            <label className="px-2.5 py-2 flex flex-col gap-1.5 cursor-pointer">
               <div className="flex items-center justify-between text-[9px] cae-status">
                 <span className="text-[var(--cae-text-secondary)]">HDG</span>
                 <span className="cae-telemetry text-[var(--cae-text-primary)]">
@@ -287,15 +291,15 @@ export function EnvironmentRightControlsPanel({
             </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            <label className="cae-well p-2 flex flex-col gap-1.5">
+          <div className="grid grid-cols-2 divide-x divide-[var(--cae-border-subtle)]">
+            <label className="px-2.5 py-2 flex flex-col gap-1.5 cursor-pointer">
               <div className="flex items-center justify-between text-[9px] cae-status">
                 <span className="text-[var(--cae-text-secondary)] flex items-center gap-0.5">
-                  <Sun className="h-2.5 w-2.5 text-[var(--cae-accent-amber)]" />
+                  <Sun className="h-2.5 w-2.5 text-[var(--cae-status-caution)]" />
                   SOLAR
                 </span>
                 <span className="cae-telemetry text-[var(--cae-text-primary)]">
-                  {envState.solar_load_wm2.toFixed(0)}W
+                  {envState.solar_load_wm2.toFixed(0)} W
                 </span>
               </div>
               <input
@@ -309,11 +313,11 @@ export function EnvironmentRightControlsPanel({
               />
             </label>
 
-            <label className="cae-well p-2 flex flex-col gap-1.5">
+            <label className="px-2.5 py-2 flex flex-col gap-1.5 cursor-pointer">
               <div className="flex items-center justify-between text-[9px] cae-status">
                 <span className="text-[var(--cae-text-secondary)]">RAIN</span>
                 <span className="cae-telemetry text-[var(--cae-text-primary)]">
-                  {envState.precipitation_mmh.toFixed(0)}mm/h
+                  {envState.precipitation_mmh.toFixed(0)} mm/h
                 </span>
               </div>
               <input
@@ -335,10 +339,10 @@ export function EnvironmentRightControlsPanel({
         />
       </section>
 
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <CaeSectionHeader icon={CloudRain} title="SURFACE & CABIN HVAC" />
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] p-[2px] gap-[2px]">
           {surfaces.map((surf) => {
             const active = envState.road_surface === surf.id
             return (
@@ -348,12 +352,12 @@ export function EnvironmentRightControlsPanel({
                 data-active={active ? 'true' : 'false'}
                 data-tone="cyan"
                 onClick={() => onUpdateEnv({ road_surface: surf.id })}
-                className="cae-detent p-2 flex-col items-start text-left"
+                className="cae-detent cae-detent-segment px-2 py-1.5 flex-col items-start text-left cursor-pointer"
               >
                 <div className="text-[10px] cae-status font-semibold text-[var(--cae-text-primary)] truncate w-full">
                   {surf.label}
                 </div>
-                <div className="text-[8px] cae-telemetry text-[var(--cae-text-muted)] mt-0.5">
+                <div className="text-[8.5px] cae-telemetry text-[var(--cae-text-muted)] mt-0.5">
                   μ={surf.friction_mu.toFixed(2)} · Crr x{surf.rolling_mult.toFixed(2)}
                 </div>
               </button>
@@ -363,7 +367,7 @@ export function EnvironmentRightControlsPanel({
 
         <SegmentedHintStrip options={SURFACE_HINT_OPTIONS} activeId={envState.road_surface} />
 
-        <label className="cae-well p-2 flex flex-col gap-1.5">
+        <label className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] px-2.5 py-2 flex flex-col gap-1.5 cursor-pointer">
           <div className="flex items-center justify-between text-[9px] cae-status">
             <span className="text-[var(--cae-text-secondary)]">HVAC SETPOINT</span>
             <span className="cae-telemetry text-[var(--cae-text-primary)] font-semibold">
@@ -381,7 +385,7 @@ export function EnvironmentRightControlsPanel({
           />
         </label>
 
-        <div className="grid grid-cols-4 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-recessed)] p-0.5 gap-0.5">
+        <div className="grid grid-cols-4 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] p-[2px] gap-[2px]">
           {hvacModes.map((modeOpt) => {
             const active = envState.hvac_mode === modeOpt.id
             const shortLabel = modeOpt.label.replace('MAX ', '').slice(0, 7)
@@ -393,7 +397,7 @@ export function EnvironmentRightControlsPanel({
                 data-tone="cyan"
                 title={modeOpt.label}
                 onClick={() => onUpdateEnv({ hvac_mode: modeOpt.id })}
-                className="cae-detent cae-detent-segment h-6 px-1 text-[8px] cae-status uppercase truncate"
+                className="cae-detent cae-detent-segment h-6 px-1 text-[8.5px] cae-status uppercase truncate cursor-pointer"
               >
                 {shortLabel}
               </button>
@@ -408,42 +412,42 @@ export function EnvironmentRightControlsPanel({
         />
       </section>
 
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <CaeSectionHeader title="ENVIRONMENT IMPACT" />
 
-        <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-x divide-[var(--cae-border-subtle)] cae-telemetry">
-          <div className="p-2 min-w-0">
+        <div className="grid grid-cols-3 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] divide-x divide-[var(--cae-border-subtle)] cae-telemetry">
+          <div className="px-2 py-1.5 min-w-0">
             <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">AERO DRAG</div>
             <div
               className="text-[11px] font-semibold mt-0.5 truncate"
               style={{
-                color: aeroDeltaPct > 10 ? 'var(--cae-accent-amber)' : 'var(--cae-accent-cyan)',
+                color: aeroDeltaPct > 10 ? 'var(--cae-status-caution)' : 'var(--cae-accent-primary)',
               }}
             >
               {aeroDeltaPct >= 0 ? '+' : ''}
               {aeroDeltaPct.toFixed(0)}%
             </div>
           </div>
-          <div className="p-2 min-w-0">
+          <div className="px-2 py-1.5 min-w-0">
             <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">GRIP μ</div>
             <div
               className="text-[11px] font-semibold mt-0.5 truncate"
               style={{
-                color: muVal < 0.5 ? 'var(--cae-accent-crimson)' : 'var(--cae-text-primary)',
+                color: muVal < 0.5 ? 'var(--cae-status-fault)' : 'var(--cae-text-primary)',
               }}
             >
               {muVal.toFixed(2)}
             </div>
           </div>
-          <div className="p-2 min-w-0">
+          <div className="px-2 py-1.5 min-w-0">
             <div className="text-[8px] cae-status text-[var(--cae-text-muted)] truncate">HVAC</div>
-            <div className="text-[11px] font-semibold text-[var(--cae-accent-cyan)] mt-0.5 truncate">
-              {hvacKw.toFixed(2)}kW
+            <div className="text-[11px] font-semibold text-[var(--cae-accent-primary)] mt-0.5 truncate">
+              {hvacKw.toFixed(2)} kW
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] divide-y divide-[var(--cae-border-subtle)]">
           {envParts.map((part) => {
             const stressPct = Math.round(part.stress_pct)
             const barColor = statusToCaeColor(part.status)
@@ -451,19 +455,21 @@ export function EnvironmentRightControlsPanel({
               <button
                 key={part.part_id}
                 type="button"
-                data-active="false"
-                data-tone="cyan"
                 onClick={() => onInspectPart(part.part_id)}
-                className="cae-detent p-2 flex-col items-stretch text-left gap-1"
+                className="w-full px-2.5 py-1.5 flex flex-col gap-1 text-left hover:bg-[var(--cae-bg-hover)] transition-colors cursor-pointer"
               >
-                <div className="text-[9px] cae-status font-semibold text-[var(--cae-text-primary)] truncate">
-                  {part.name}
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="cae-status font-medium text-[var(--cae-text-primary)] truncate">
+                    {part.name}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0 cae-telemetry text-[9.5px] text-[var(--cae-text-secondary)]">
+                    <span>{part.temp_c.toFixed(1)}°C</span>
+                    <span className="font-semibold text-[var(--cae-text-primary)]">
+                      {part.health_pct.toFixed(0)}%
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between text-[9px] cae-telemetry text-[var(--cae-text-secondary)]">
-                  <span>{part.temp_c.toFixed(1)}°C</span>
-                  <span>{part.health_pct.toFixed(0)}%</span>
-                </div>
-                <div className="h-1 w-full bg-[var(--cae-bg-recessed)] border border-[var(--cae-border-subtle)]">
+                <div className="h-[2px] w-full rounded-[1px] bg-[var(--cae-bg-panel)] overflow-hidden">
                   <div
                     className="h-full"
                     style={{ width: `${stressPct}%`, backgroundColor: barColor }}

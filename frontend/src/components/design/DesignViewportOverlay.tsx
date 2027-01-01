@@ -46,15 +46,15 @@ export function DesignViewportOverlay({
   const { hintsEnabled } = useHints()
 
   return (
-    <div className="pointer-events-none w-full max-w-full flex flex-col items-center gap-1.5">
+    <div className="pointer-events-none w-full max-w-full flex flex-col items-center gap-1">
       {swapDelta !== null && (
         <div
-          className="pointer-events-auto cae-panel border-l-2 border-l-[var(--cae-accent-cyan)] px-2.5 py-1 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 max-w-full"
+          className="pointer-events-auto border border-[var(--cae-border-strong)] border-l-2 border-l-[var(--cae-accent-primary)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-panel)] px-2.5 py-1 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 max-w-full"
           role="status"
           aria-live="polite"
         >
           <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase">
-            <span className="text-[var(--cae-accent-cyan)] font-semibold">SWAP</span>
+            <span className="text-[var(--cae-accent-primary)] font-semibold">SWAP</span>
             <span className="text-[var(--cae-text-primary)] font-semibold truncate max-w-[170px]">
               {swapDelta.title}
             </span>
@@ -65,9 +65,9 @@ export function DesignViewportOverlay({
               style={{
                 color:
                   swapDelta.massDeltaKg > 0
-                    ? 'var(--cae-accent-amber)'
+                    ? 'var(--cae-status-caution)'
                     : swapDelta.massDeltaKg < 0
-                      ? '#10b981'
+                      ? 'var(--cae-status-nominal)'
                       : 'var(--cae-text-secondary)',
               }}
             >
@@ -78,9 +78,9 @@ export function DesignViewportOverlay({
               style={{
                 color:
                   swapDelta.rangeDeltaKm > 0
-                    ? '#10b981'
+                    ? 'var(--cae-status-nominal)'
                     : swapDelta.rangeDeltaKm < 0
-                      ? 'var(--cae-accent-amber)'
+                      ? 'var(--cae-status-caution)'
                       : 'var(--cae-text-secondary)',
               }}
             >
@@ -91,9 +91,9 @@ export function DesignViewportOverlay({
               style={{
                 color:
                   swapDelta.costDeltaLakhs > 0
-                    ? 'var(--cae-accent-amber)'
+                    ? 'var(--cae-status-caution)'
                     : swapDelta.costDeltaLakhs < 0
-                      ? '#10b981'
+                      ? 'var(--cae-status-nominal)'
                       : 'var(--cae-text-secondary)',
               }}
             >
@@ -106,7 +106,7 @@ export function DesignViewportOverlay({
               type="button"
               onClick={onDismissSwapDelta}
               aria-label="Dismiss swap delta badge"
-              className="text-[var(--cae-text-muted)] hover:text-[var(--cae-text-primary)]"
+              className="text-[var(--cae-text-muted)] hover:text-[var(--cae-text-primary)] cursor-pointer"
             >
               <X className="h-3 w-3" />
             </button>
@@ -115,24 +115,24 @@ export function DesignViewportOverlay({
       )}
 
       {showCoG && weightBalance !== null && (
-        <div className="pointer-events-auto cae-panel px-2.5 py-1.5 flex items-center gap-3 max-w-full overflow-x-auto no-scrollbar whitespace-nowrap">
-          <div className="flex items-center gap-1.5 text-[9px] cae-status uppercase shrink-0">
-            <Crosshair className="h-3 w-3 text-[var(--cae-accent-amber)]" />
+        <div className="pointer-events-auto border border-[var(--cae-border-strong)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-panel)] px-2.5 py-1 flex items-center gap-2.5 max-w-full overflow-x-auto cae-no-scrollbar whitespace-nowrap">
+          <div className="flex items-center gap-1 text-[9px] cae-status uppercase shrink-0">
+            <Crosshair className="h-3 w-3 text-[var(--cae-status-caution)]" />
             <span className="text-[var(--cae-text-secondary)]">AXLE BIAS</span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-[10px] cae-telemetry font-semibold text-[var(--cae-accent-cyan)]">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[10px] cae-telemetry font-semibold text-[var(--cae-accent-primary)]">
               F {weightBalance.frontPct.toFixed(1)}%
             </span>
 
-            <div className="relative w-28 h-2 bg-[var(--cae-bg-recessed)] border border-[var(--cae-border-hairline)] flex overflow-hidden">
+            <div className="relative w-24 h-1.5 rounded-[1px] bg-[var(--cae-bg-recessed)] border border-[var(--cae-border-hairline)] flex overflow-hidden">
               <div
-                className="h-full bg-[var(--cae-accent-cyan)] transition-[width] duration-200"
+                className="h-full bg-[var(--cae-accent-primary)] transition-[width] duration-200"
                 style={{ width: `${weightBalance.frontPct}%` }}
               />
               <div
-                className="h-full bg-[var(--cae-accent-amber)] transition-[width] duration-200"
+                className="h-full bg-[var(--cae-status-caution)] transition-[width] duration-200"
                 style={{ width: `${weightBalance.rearPct}%` }}
               />
               <div
@@ -141,12 +141,12 @@ export function DesignViewportOverlay({
               />
             </div>
 
-            <span className="text-[10px] cae-telemetry font-semibold text-[var(--cae-accent-amber)]">
+            <span className="text-[10px] cae-telemetry font-semibold text-[var(--cae-status-caution)]">
               R {weightBalance.rearPct.toFixed(1)}%
             </span>
           </div>
 
-          <div className="flex items-center gap-2 pl-2 border-l border-[var(--cae-border-hairline)] text-[9px] cae-telemetry text-[var(--cae-text-secondary)] shrink-0">
+          <div className="flex items-center gap-2 pl-2 border-l border-[var(--cae-border-hairline)] text-[9.5px] cae-telemetry text-[var(--cae-text-secondary)] shrink-0">
             <span>
               CoG H:{' '}
               <strong className="text-[var(--cae-text-primary)]">
@@ -176,13 +176,13 @@ export function DesignViewportOverlay({
         </div>
       )}
 
-      <div className="pointer-events-auto max-w-full cae-panel px-2 py-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap">
+      <div className="pointer-events-auto max-w-full border border-[var(--cae-border-strong)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-panel)] px-2 py-1 flex items-center gap-1.5 overflow-x-auto cae-no-scrollbar whitespace-nowrap">
         <div className="flex items-center gap-1.5 pr-2 border-r border-[var(--cae-border-hairline)] shrink-0">
-          <span className="h-1.5 w-1.5 bg-[var(--cae-accent-cyan)]" />
+          <span className="h-1.5 w-1.5 rounded-[1px] bg-[var(--cae-accent-primary)]" />
           <span className="text-[10px] cae-status font-semibold text-[var(--cae-text-primary)]">
             {prototypeLabel}
           </span>
-          <span className="text-[9px] cae-telemetry text-[var(--cae-text-secondary)]">
+          <span className="text-[9.5px] cae-telemetry text-[var(--cae-text-secondary)]">
             {installedCount}/{totalCount}
           </span>
         </div>
@@ -192,7 +192,7 @@ export function DesignViewportOverlay({
           data-active={showBodyShell ? 'true' : 'false'}
           data-tone="cyan"
           onClick={onToggleBodyShell}
-          className="cae-detent h-6 px-2 gap-1 text-[9px] cae-status uppercase tracking-wide shrink-0"
+          className="cae-detent h-[22px] px-2 gap-1 text-[9.5px] cae-status uppercase tracking-wide shrink-0 cursor-pointer"
         >
           {showBodyShell ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
           <span>Shell</span>
@@ -204,13 +204,13 @@ export function DesignViewportOverlay({
           data-tone="amber"
           onClick={onToggleCoG}
           title="Toggle live 3D Center-of-Gravity datum sphere & Front/Rear weight balance bar"
-          className="cae-detent h-6 px-2 gap-1 text-[9px] cae-status uppercase tracking-wide shrink-0"
+          className="cae-detent h-[22px] px-2 gap-1 text-[9.5px] cae-status uppercase tracking-wide shrink-0 cursor-pointer"
         >
           <Crosshair className="h-3 w-3" />
           <span>CoG &amp; F/R</span>
         </button>
 
-        <label className="flex items-center gap-1.5 pl-2 border-l border-[var(--cae-border-hairline)] text-[9px] cae-status uppercase text-[var(--cae-text-secondary)] shrink-0">
+        <label className="flex items-center gap-1.5 pl-2 border-l border-[var(--cae-border-hairline)] text-[9.5px] cae-status uppercase text-[var(--cae-text-secondary)] shrink-0">
           <span>Explode</span>
           <input
             type="range"
@@ -229,7 +229,7 @@ export function DesignViewportOverlay({
           data-active="false"
           data-tone="cyan"
           onClick={onResetCamera}
-          className="cae-detent h-6 px-2 gap-1 text-[9px] cae-status uppercase tracking-wide shrink-0"
+          className="cae-detent h-[22px] px-2 gap-1 text-[9.5px] cae-status uppercase tracking-wide shrink-0 cursor-pointer"
         >
           <RotateCcw className="h-3 w-3" />
           <span>Reset</span>

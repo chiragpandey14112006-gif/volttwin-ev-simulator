@@ -12,13 +12,11 @@ import {
   createInstancedGeometryMesh,
   createPartBinding,
   registerPartGroup,
+  tagSubAssembly,
   type InstanceTransform,
 } from './geometryUtils'
 import { makePartMat } from './materials'
-import {
-  type PartVisualBinding,
-  type SpecVisualHooks,
-} from './types'
+import { type PartVisualBinding, type SpecVisualHooks } from './types'
 
 export interface InternalAssembliesResult {
   moduleMeshes: THREE.Mesh[]
@@ -29,6 +27,33 @@ export interface InternalAssembliesResult {
   parts: Record<DesignPartId, PartVisualBinding>
   pickableMeshes: THREE.Mesh[]
   specHooks: SpecVisualHooks
+}
+
+type SubPartMeta = Omit<Parameters<typeof tagSubAssembly>[1], 'subComponentName'> & {
+  subPartId: string
+  subPartName: string
+}
+
+function tagSubPart(rootObj: THREE.Object3D, meta: SubPartMeta): void {
+  tagSubAssembly(rootObj, {
+    partId: meta.partId,
+    partName: meta.partName,
+    category: meta.category,
+    subsystem: meta.subsystem,
+    subComponentName: meta.subPartName,
+    explodeVector: meta.explodeVector,
+  })
+  const assign = (target: THREE.Object3D) => {
+    target.userData.subPartId = meta.subPartId
+    target.userData.subPartName = meta.subPartName
+    target.userData.explodeVector = meta.explodeVector.clone()
+  }
+  assign(rootObj)
+  rootObj.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      assign(child)
+    }
+  })
 }
 
 export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssembliesResult {
@@ -117,23 +142,24 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   } = thermalBuild
 
   // =========================================================================
-  // AUXILIARY & ADAS HARDWARE MODULES
+  // CALIBRATED AUXILIARY & ADAS HARDWARE MODULES (ALIGNED ACROSS ALL 6 ARCHETYPES)
   // =========================================================================
 
-  // 13. CCS2 DC / Type-2 AC Charge Inlet (Front nose/fender charging socket + LED ring)
+  // 13. CCS2 DC / Type-2 AC Charge Inlet (Front bay socket + docked EVSE flow harness)
+  // Seated at (1.92, 0.56, 0.32) so low wedge noses (Fastback Sedan) & short noses (Micro EV) stay flush
   const ccs2Group = new THREE.Group()
-  ccs2Group.position.set(1.94, 0.64, 0.34)
+  ccs2Group.position.set(1.92, 0.56, 0.32)
   root.add(ccs2Group)
   const ccs2HousingMat = makePartMat(0x1f2733, 0.72, 0.36, 0x000000, 1.2)
   const ccs2PinMat = makePartMat(0xd4761c, 0.94, 0.18, 0xf59e0b, 1.55)
   const ccs2LedMat = makePartMat(0x38bdf8, 0.25, 0.22, 0x38bdf8)
   ccs2LedMat.emissiveIntensity = 0.72
 
-  const ccs2BodyGeom = new THREE.BoxGeometry(0.11, 0.15, 0.12)
+  const ccs2BodyGeom = new THREE.BoxGeometry(0.11, 0.145, 0.115)
   ccs2Group.add(new THREE.Mesh(ccs2BodyGeom, ccs2HousingMat))
   addWireframeOverlay(ccs2Group, ccs2BodyGeom, 0x38bdf8, 0.6, 20)
 
-  const ccs2RingGeom = new THREE.TorusGeometry(0.048, 0.006, 10, 24)
+  const ccs2RingGeom = new THREE.TorusGeometry(0.046, 0.006, 10, 24)
   ccs2RingGeom.rotateY(Math.PI / 2)
   const ccs2Ring = new THREE.Mesh(ccs2RingGeom, ccs2LedMat)
   ccs2Ring.position.set(0.056, 0.015, 0)
@@ -152,11 +178,13 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     pin.position.set(0.055, py, pz)
     ccs2Group.add(pin)
   }
+
+  // Routed cleanly inside front bay toward PDU feeder corridor without intruding into bulkhead
   const ccs2CableCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.04, -0.03, 0.0),
-    new THREE.Vector3(-0.26, -0.10, 0.14),
-    new THREE.Vector3(-0.62, -0.22, 0.14),
-    new THREE.Vector3(-0.92, -0.14, -0.14),
+    new THREE.Vector3(-0.04, -0.025, 0.0),
+    new THREE.Vector3(-0.22, -0.08, 0.08),
+    new THREE.Vector3(-0.48, -0.14, 0.06),
+    new THREE.Vector3(-0.74, -0.08, -0.16),
   ])
   ccs2Group.add(new THREE.Mesh(new THREE.TubeGeometry(ccs2CableCurve, 20, 0.011, 8, false), ccs2PinMat))
   const ccs2InternalFlowMat = createEnergyFlowMaterial()
@@ -170,7 +198,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   ccs2InternalFlowMesh.visible = false
   ccs2Group.add(ccs2InternalFlowMesh)
 
-  // External EVSE charging pedestal + plugged CCS2 connector gun + animated energy pulse cable
+  // External EVSE charging pedestal + plugged CCS2 connector gun aligned to (1.92, 0.56, 0.32)
   const chargeStationGroup = new THREE.Group()
   chargeStationGroup.visible = false
   root.add(chargeStationGroup)
@@ -222,24 +250,24 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
 
   const ccs2GunNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.11, 14), stationBodyMat)
   ccs2GunNozzle.rotation.z = Math.PI / 2
-  ccs2GunNozzle.position.set(2.04, 0.655, 0.34)
+  ccs2GunNozzle.position.set(2.02, 0.575, 0.32)
   chargeGunGroup.add(ccs2GunNozzle)
 
   const ccs2GunGrip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.078, 0.056), stationBodyMat)
-  ccs2GunGrip.position.set(2.14, 0.648, 0.34)
+  ccs2GunGrip.position.set(2.12, 0.568, 0.32)
   chargeGunGroup.add(ccs2GunGrip)
 
   const ccs2GunBoot = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.12, 10), stationPlinthMat)
   ccs2GunBoot.rotation.z = Math.PI / 2 - 0.18
-  ccs2GunBoot.position.set(2.24, 0.625, 0.355)
+  ccs2GunBoot.position.set(2.22, 0.545, 0.335)
   chargeGunGroup.add(ccs2GunBoot)
 
   const stationCordCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(2.47, 0.92, 0.95),
     new THREE.Vector3(2.42, 0.42, 0.84),
     new THREE.Vector3(2.38, 0.12, 0.62),
-    new THREE.Vector3(2.32, 0.38, 0.46),
-    new THREE.Vector3(2.22, 0.615, 0.355),
+    new THREE.Vector3(2.32, 0.34, 0.44),
+    new THREE.Vector3(2.2, 0.535, 0.335),
   ])
   const cordOuterMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
@@ -260,13 +288,20 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     ccs2Group.position.clone(),
   )
   ccs2Binding.solidMaterials.push(ccs2HousingMat, ccs2PinMat)
+  tagSubPart(ccs2Group, {
+    partId: 'ccs2_charge_port',
+    partName: 'CCS2 DC / Type-2 AC Charge Inlet',
+    category: 'energy_charging',
+    subsystem: 'Battery & HV Pack',
+    subPartId: 'ccs2_inlet_socket',
+    subPartName: 'CCS2 DC / Type-2 AC Inlet Socket & Cable',
+    explodeVector: new THREE.Vector3(0.32, 0.18, 0.18),
+  })
   registerPartGroup(ccs2Binding, ccs2Group, new THREE.Vector3(0.32, 0.18, 0.18), 'front_overhang')
 
-  // 14. Reduction gearbox & differential handled cleanly in buildDrivetrainAssembly
-
-  // 15. Vehicle Control Unit (Shielded central aluminum ECU behind dashboard bulkhead)
+  // 15. Vehicle Control Unit (Shielded aluminum ECU tucked inside bulkhead below cowl)
   const vcuGroup = new THREE.Group()
-  vcuGroup.position.set(0.76, 0.84, 0.08)
+  vcuGroup.position.set(0.76, 0.82, 0.08)
   root.add(vcuGroup)
   const vcuMat = makePartMat(0x3b4758, 0.82, 0.28, 0x38bdf8)
   const vcuPlugMat = makePartMat(0x161b22, 0.55, 0.45)
@@ -296,31 +331,38 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     vcuGroup.position.clone(),
   )
   vcuBinding.solidMaterials.push(vcuMat, vcuPlugMat)
+  tagSubPart(vcuGroup, {
+    partId: 'vcu_controller',
+    partName: 'Vehicle Control Unit (VCU)',
+    category: 'power_electronics',
+    subsystem: 'Power Electronics',
+    subPartId: 'vcu_ecu_module',
+    subPartName: 'Shielded Vehicle Control Unit ECU',
+    explodeVector: new THREE.Vector3(-0.08, 0.36, 0.06),
+  })
   registerPartGroup(vcuBinding, vcuGroup, new THREE.Vector3(-0.08, 0.36, 0.06), 'bulkhead')
 
-  // 16. HV Power Distribution Unit handled cleanly in buildPowerElectronicsAssembly
-
-  // 17. 12V Auxiliary Battery (Front-left bay with +/- terminals)
+  // 17. 12V Auxiliary Battery (Front-left bay cleared of shock tower, gearbox, and wedge hood)
   const aux12vGroup = new THREE.Group()
-  aux12vGroup.position.set(1.46, 0.50, -0.38)
+  aux12vGroup.position.set(1.52, 0.56, -0.34)
   root.add(aux12vGroup)
   const auxCaseMat = makePartMat(0x181e26, 0.45, 0.55)
   const auxPosMat = makePartMat(0xdc2626, 0.55, 0.35, 0xef4444)
   const auxNegMat = makePartMat(0x94a3b8, 0.85, 0.25)
 
-  const auxBoxGeom = new THREE.BoxGeometry(0.22, 0.16, 0.16)
+  const auxBoxGeom = new THREE.BoxGeometry(0.2, 0.15, 0.15)
   aux12vGroup.add(new THREE.Mesh(auxBoxGeom, auxCaseMat))
   addWireframeOverlay(aux12vGroup, auxBoxGeom, 0x64748b, 0.55, 20)
-  const auxTopGeom = new THREE.BoxGeometry(0.226, 0.02, 0.166)
+  const auxTopGeom = new THREE.BoxGeometry(0.206, 0.018, 0.156)
   const auxTop = new THREE.Mesh(auxTopGeom, auxCaseMat)
-  auxTop.position.y = 0.075
+  auxTop.position.y = 0.072
   aux12vGroup.add(auxTop)
   const postGeom = new THREE.CylinderGeometry(0.012, 0.012, 0.032, 12)
   const posPost = new THREE.Mesh(postGeom, auxPosMat)
-  posPost.position.set(0.06, 0.098, 0.045)
+  posPost.position.set(0.055, 0.094, 0.042)
   aux12vGroup.add(posPost)
   const negPost = new THREE.Mesh(postGeom, auxNegMat)
-  negPost.position.set(-0.06, 0.098, -0.045)
+  negPost.position.set(-0.055, 0.094, -0.042)
   aux12vGroup.add(negPost)
   const aux12vBinding = createPartBinding(
     'aux_12v_battery',
@@ -330,26 +372,31 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     aux12vGroup.position.clone(),
   )
   aux12vBinding.solidMaterials.push(auxCaseMat, auxPosMat, auxNegMat)
-  registerPartGroup(aux12vBinding, aux12vGroup, new THREE.Vector3(0.14, 0.30, -0.26), 'front_overhang')
+  tagSubPart(aux12vGroup, {
+    partId: 'aux_12v_battery',
+    partName: '12V Auxiliary Battery',
+    category: 'power_electronics',
+    subsystem: 'Power Electronics',
+    subPartId: 'aux_12v_battery_unit',
+    subPartName: '12V AGM Auxiliary Battery & Terminals',
+    explodeVector: new THREE.Vector3(0.14, 0.3, -0.26),
+  })
+  registerPartGroup(aux12vBinding, aux12vGroup, new THREE.Vector3(0.14, 0.3, -0.26), 'front_overhang')
 
-  // 18. Front Condenser & Cooling Fan assembly handled cleanly in buildThermalAssembly
-
-  // 19. Under-Cell Cold Plate & TIM Interface handled cleanly in buildBatteryAssembly
-
-  // 20. ABS / EBD / ESC Hydraulic Modulator Block (Near right firewall)
+  // 20. ABS / EBD / ESC Hydraulic Modulator Block (Cleared of PDU, Inverter, and DC-DC)
   const espGroup = new THREE.Group()
-  espGroup.position.set(1.00, 0.69, 0.20)
+  espGroup.position.set(0.96, 0.71, 0.34)
   root.add(espGroup)
   const espBlockMat = makePartMat(0x64748b, 0.86, 0.26, 0x38bdf8)
   const espMotorMat = makePartMat(0x1f2733, 0.65, 0.42)
 
-  const espBlockGeom = new THREE.BoxGeometry(0.13, 0.11, 0.13)
+  const espBlockGeom = new THREE.BoxGeometry(0.125, 0.105, 0.125)
   espGroup.add(new THREE.Mesh(espBlockGeom, espBlockMat))
   addWireframeOverlay(espGroup, espBlockGeom, 0x94a3b8, 0.6, 20)
-  const espDrumGeom = new THREE.CylinderGeometry(0.042, 0.042, 0.08, 16)
+  const espDrumGeom = new THREE.CylinderGeometry(0.04, 0.04, 0.078, 16)
   espDrumGeom.rotateZ(Math.PI / 2)
   const espDrum = new THREE.Mesh(espDrumGeom, espMotorMat)
-  espDrum.position.set(-0.095, -0.01, 0)
+  espDrum.position.set(-0.09, -0.01, 0)
   espGroup.add(espDrum)
   const lineStubGeom = new THREE.CylinderGeometry(0.005, 0.005, 0.04, 8)
   for (const [lx, lz] of [
@@ -359,7 +406,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     [0.03, 0.035],
   ] as const) {
     const stub = new THREE.Mesh(lineStubGeom, espBlockMat)
-    stub.position.set(lx, 0.07, lz)
+    stub.position.set(lx, 0.068, lz)
     stub.userData.skipPick = true
     espGroup.add(stub)
   }
@@ -371,30 +418,37 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     espGroup.position.clone(),
   )
   espBinding.solidMaterials.push(espBlockMat, espMotorMat)
-  registerPartGroup(espBinding, espGroup, new THREE.Vector3(0.0, 0.30, 0.28), 'bulkhead')
+  tagSubPart(espGroup, {
+    partId: 'abs_esp_module',
+    partName: 'ABS / EBD / ESC Modulator',
+    category: 'chassis_brakes',
+    subsystem: 'Chassis/Suspension/Brakes',
+    subPartId: 'abs_esp_modulator',
+    subPartName: 'ABS / EBD / ESC Hydraulic Modulator Block',
+    explodeVector: new THREE.Vector3(0.0, 0.3, 0.28),
+  })
+  registerPartGroup(espBinding, espGroup, new THREE.Vector3(0.0, 0.3, 0.28), 'bulkhead')
 
-  // 21. Body safety cage & subframes handled cleanly in buildChassisAndSuspensionAssembly
-
-  // 22. Underbody IP67 Battery Armor Skid Plate (Seated cleanly under cold plate)
+  // 22. Underbody IP67 Battery Armor Skid Plate (Tapered corners clear narrow Micro EV front tires)
   const skidGroup = new THREE.Group()
   skidGroup.position.set(0, 0.145, 0)
   root.add(skidGroup)
   const skidMat = makePartMat(0x1f2732, 0.68, 0.45, 0x38bdf8)
   const skidRibMat = makePartMat(0x334155, 0.75, 0.38)
 
-  const skidPlateGeom = new THREE.BoxGeometry(2.12, 0.014, 1.28)
+  const skidPlateGeom = new THREE.BoxGeometry(2.04, 0.014, 1.18)
   skidGroup.add(new THREE.Mesh(skidPlateGeom, skidMat))
   addWireframeOverlay(skidGroup, skidPlateGeom, 0x475569, 0.62, 20)
-  const skidRibGeom = new THREE.BoxGeometry(2.04, 0.008, 0.036)
-  const skidRibTransforms: InstanceTransform[] = [-0.48, -0.24, 0.0, 0.24, 0.48].map((zOff) => ({
+  const skidRibGeom = new THREE.BoxGeometry(1.96, 0.008, 0.036)
+  const skidRibTransforms: InstanceTransform[] = [-0.44, -0.22, 0.0, 0.22, 0.44].map((zOff) => ({
     position: [0, -0.01, zOff],
   }))
   const skidRibsInst = createInstancedGeometryMesh(skidRibGeom, skidRibMat, skidRibTransforms)
   skidRibsInst.userData.skipPick = true
   skidGroup.add(skidRibsInst)
-  const frontLipGeom = new THREE.BoxGeometry(0.14, 0.014, 1.22)
+  const frontLipGeom = new THREE.BoxGeometry(0.13, 0.014, 1.06)
   const frontLip = new THREE.Mesh(frontLipGeom, skidMat)
-  frontLip.position.set(1.11, 0.022, 0)
+  frontLip.position.set(1.06, 0.02, 0)
   frontLip.rotation.z = 0.34
   skidGroup.add(frontLip)
 
@@ -406,16 +460,23 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     skidGroup.position.clone(),
   )
   skidBinding.solidMaterials.push(skidMat, skidRibMat)
+  tagSubPart(skidGroup, {
+    partId: 'underbody_skid_plate',
+    partName: 'IP67 Underbody Skid Plate',
+    category: 'body_safety',
+    subsystem: 'Body/Aero/ADAS',
+    subPartId: 'underbody_armor_skid',
+    subPartName: 'IP67 Underbody Battery Armor Skid Plate',
+    explodeVector: new THREE.Vector3(0, -0.46, 0),
+  })
   registerPartGroup(skidBinding, skidGroup, new THREE.Vector3(0, -0.46, 0), 'floor_pack')
 
-  // 23. EPS Steering Rack & Tie Rods handled cleanly in buildChassisAndSuspensionAssembly
-
-  // 24. Level 2 ADAS + Connected TCU Suite (Front radar + windshield camera + shark-fin TCU)
-  const adasMat = makePartMat(0x1b2430, 0.70, 0.32, 0x38bdf8)
-  const adasLensMat = makePartMat(0x38bdf8, 0.45, 0.20, 0x38bdf8)
+  // 24. Level 2 ADAS + Connected TCU Suite (Calibrated for all 6 archetype noses, windshields, roofs)
+  const adasMat = makePartMat(0x1b2430, 0.7, 0.32, 0x38bdf8)
+  const adasLensMat = makePartMat(0x38bdf8, 0.45, 0.2, 0x38bdf8)
 
   const adasRadarGroup = new THREE.Group()
-  adasRadarGroup.position.set(2.04, 0.42, 0.0)
+  adasRadarGroup.position.set(1.98, 0.42, 0.0)
   const radarGeom = new THREE.BoxGeometry(0.055, 0.095, 0.18)
   const radarMesh = new THREE.Mesh(radarGeom, adasMat)
   adasRadarGroup.add(radarMesh)
@@ -423,8 +484,8 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   root.add(adasRadarGroup)
 
   const adasCamGroup = new THREE.Group()
-  adasCamGroup.position.set(0.42, 1.40, 0.0)
-  const camHousingGeom = new THREE.BoxGeometry(0.11, 0.055, 0.14)
+  adasCamGroup.position.set(0.44, 1.38, 0.0)
+  const camHousingGeom = new THREE.BoxGeometry(0.11, 0.052, 0.14)
   adasCamGroup.add(new THREE.Mesh(camHousingGeom, adasMat))
   const lensGeom = new THREE.CylinderGeometry(0.014, 0.014, 0.02, 12)
   lensGeom.rotateZ(Math.PI / 2)
@@ -434,7 +495,7 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
   root.add(adasCamGroup)
 
   const adasFinGroup = new THREE.Group()
-  adasFinGroup.position.set(-1.04, 1.58, 0.0)
+  adasFinGroup.position.set(-0.92, 1.54, 0.0)
   const sharkFinShape = new THREE.Shape()
   sharkFinShape.moveTo(0.09, 0.0)
   sharkFinShape.lineTo(-0.08, 0.0)
@@ -455,9 +516,36 @@ export function buildInternalVehicleAssemblies(root: THREE.Group): InternalAssem
     'ADAS Radar, Camera & TCU',
     'body_safety',
     false,
-    new THREE.Vector3(0.42, 1.40, 0.0),
+    new THREE.Vector3(0.44, 1.38, 0.0),
   )
   adasBinding.solidMaterials.push(adasMat, adasLensMat)
+  tagSubPart(adasRadarGroup, {
+    partId: 'adas_tcu_suite',
+    partName: 'ADAS Radar, Camera & TCU',
+    category: 'body_safety',
+    subsystem: 'Body/Aero/ADAS',
+    subPartId: 'adas_front_radar',
+    subPartName: 'Front Millimeter-Wave ADAS Radar',
+    explodeVector: new THREE.Vector3(0.32, 0.04, 0.0),
+  })
+  tagSubPart(adasCamGroup, {
+    partId: 'adas_tcu_suite',
+    partName: 'ADAS Radar, Camera & TCU',
+    category: 'body_safety',
+    subsystem: 'Body/Aero/ADAS',
+    subPartId: 'adas_windshield_camera',
+    subPartName: 'Trifocal Windshield ADAS Camera',
+    explodeVector: new THREE.Vector3(0.0, 0.42, 0.0),
+  })
+  tagSubPart(adasFinGroup, {
+    partId: 'adas_tcu_suite',
+    partName: 'ADAS Radar, Camera & TCU',
+    category: 'body_safety',
+    subsystem: 'Body/Aero/ADAS',
+    subPartId: 'adas_sharkfin_tcu',
+    subPartName: 'Roof 5G/GNSS Shark-Fin TCU Antenna',
+    explodeVector: new THREE.Vector3(-0.08, 0.54, 0.0),
+  })
   registerPartGroup(adasBinding, adasRadarGroup, new THREE.Vector3(0.32, 0.04, 0.0), 'front_overhang')
   registerPartGroup(adasBinding, adasCamGroup, new THREE.Vector3(0.0, 0.42, 0.0), 'roof_mount')
   registerPartGroup(adasBinding, adasFinGroup, new THREE.Vector3(-0.08, 0.54, 0.0), 'roof_mount')

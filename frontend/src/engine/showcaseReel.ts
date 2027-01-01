@@ -52,10 +52,10 @@ export const SHOWCASE_CHAPTERS: readonly ShowcaseChapterDef[] = [
       stepIndex: 0,
       totalSteps: 6,
       codeLabel: '01 / 06',
-      title: 'VEHICLE ARCHITECTURE MORPH',
+      title: 'EXTERIOR SILHOUETTE MORPH',
       phaseTag: 'BODY SWAP',
       caption:
-        'Seamless 3D vehicle swap morphing wheelbase, track, roofline, and turbine alloys on the live road stage.',
+        'Stepped studio sweep across vehicle archetypes morphing wheelbase, track, roofline, and OEM wheels.',
     },
   },
   {
@@ -65,10 +65,10 @@ export const SHOWCASE_CHAPTERS: readonly ShowcaseChapterDef[] = [
       stepIndex: 1,
       totalSteps: 6,
       codeLabel: '02 / 06',
-      title: 'BODY SHELL X-RAY PEEL',
+      title: 'X-RAY PACKAGING REVIEW',
       phaseTag: 'X-RAY CAD',
       caption:
-        'Peeling painted exterior panels into blueprint translucency to expose active HV harnesses and coolant loops.',
+        'Dissolving exterior panels into clean X-ray view to verify HV harness, subframe, and coolant routing.',
     },
   },
   {
@@ -78,10 +78,10 @@ export const SHOWCASE_CHAPTERS: readonly ShowcaseChapterDef[] = [
       stepIndex: 2,
       totalSteps: 6,
       codeLabel: '03 / 06',
-      title: 'FULL MECHANICAL EXPLODE',
+      title: 'EXPLODED CHASSIS ASSEMBLY',
       phaseTag: 'CHASSIS EXPLODE',
       caption:
-        'Expanding all 24 modular subsystems along physical installation vectors with live rotating drivetrain hardware.',
+        'Controlled axial separation of all 24 modular subsystems with live drivetrain and brake rotation.',
     },
   },
   {
@@ -91,10 +91,10 @@ export const SHOWCASE_CHAPTERS: readonly ShowcaseChapterDef[] = [
       stepIndex: 3,
       totalSteps: 6,
       codeLabel: '04 / 06',
-      title: 'HV BATTERY BENCH & SECTION-CUT',
+      title: 'HV BATTERY TEARDOWN & CUTAWAY',
       phaseTag: 'PACK BENCH',
       caption:
-        'Macro turntable close-up: internal cover/busbar explode followed by live X-axis cross-section slice through cells.',
+        'Standalone teardown bench: top cover, busbars, BMS, and serpentine cold plate with X-axis section slice.',
     },
   },
   {
@@ -104,10 +104,10 @@ export const SHOWCASE_CHAPTERS: readonly ShowcaseChapterDef[] = [
       stepIndex: 4,
       totalSteps: 6,
       codeLabel: '05 / 06',
-      title: 'EDU BENCH & HELICAL GEAR SLICE',
+      title: 'EDU MOTOR & GEARBOX TEARDOWN',
       phaseTag: 'EDU BENCH',
       caption:
-        'Standalone Electric Drive Unit close-up with copper hairpin stator explode, 8.9:1 spinning gears, and Z-section cut.',
+        'Isolated Electric Drive Unit: hairpin stator windings, IPM rotor, 8.9:1 helical gears, and Z-axis cutaway.',
     },
   },
   {
@@ -117,10 +117,10 @@ export const SHOWCASE_CHAPTERS: readonly ShowcaseChapterDef[] = [
       stepIndex: 5,
       totalSteps: 6,
       codeLabel: '06 / 06',
-      title: 'LIVE THERMAL TELEMETRY & FLOW',
+      title: 'FLIR THERMAL TELEMETRY & FLOW',
       phaseTag: 'LIVE THERMAL',
       caption:
-        '45°C summer heatwave telemetry: physics-driven thermal shaders across 16 pack modules, rotors, and EDU housing.',
+        '45°C summer load profile mapped across a calibrated FLIR Ironbow scale on cells, rotors, and EDU.',
     },
   },
 ]
@@ -160,9 +160,9 @@ function lerp(a: number, b: number, t: number): number {
 }
 
 /**
- * Frame-accurate 60 FPS cinematic camera and CAD animation director for Showcase Reel Mode.
- * Drives polar camera paths, X-ray shell peel, chassis explode, standalone bench internal explode,
- * and cross-section sweeps synchronously inside ViewportEngine.renderFrame(dt).
+ * Frame-accurate 60 FPS automotive-OEM camera and CAD animation director for Showcase Reel Mode.
+ * Drives restrained polar camera paths, X-ray shell peel, chassis explode, isolated bench
+ * teardown separation, and axial section sweeps synchronously inside ViewportEngine.renderFrame(dt).
  */
 export class ShowcaseReelController {
   private active = false
@@ -212,11 +212,11 @@ export class ShowcaseReelController {
           explodeFactor: 0,
           internalExplodeFactor: 0,
           sectionCut: { enabled: false, axis: 'x', position: 0.5, flipped: false },
-          vehicleAzimuthRad: -0.58,
-          vehicleRadius: 4.55,
-          vehicleHeightY: 0.95,
+          vehicleAzimuthRad: -0.52,
+          vehicleRadius: 4.75,
+          vehicleHeightY: 0.92,
           vehicleTarget: this.targetVec.set(0.0, 0.54, 0.0),
-          benchAzimuthRad: 0.78,
+          benchAzimuthRad: 0.76,
           benchElevation: 0.36,
           benchDistanceScale: 1.0,
         },
@@ -265,91 +265,90 @@ export class ShowcaseReelController {
       flipped: false,
     }
 
-    let vehicleAzimuthRad = -0.58
-    let vehicleRadius = 4.55
-    let vehicleHeightY = 0.95
+    let vehicleAzimuthRad = -0.52
+    let vehicleRadius = 4.75
+    let vehicleHeightY = 0.92
     this.targetVec.set(0.0, 0.54, 0.0)
 
-    let benchAzimuthRad = 0.78
+    let benchAzimuthRad = 0.76
     let benchElevation = 0.36
     let benchDistanceScale = 1.0
 
     if (t < 6.0) {
-      // Beat 0: Architecture Morph under solid studio lighting
+      // Beat 0: Exterior silhouette & archetype morph under neutral studio lighting
       const u = win(t, 0.0, 6.0)
       shellOpacity = 1.0
-      vehicleAzimuthRad = lerp(-0.58, 0.88, u)
-      vehicleRadius = lerp(4.55, 4.75, Math.sin(u * Math.PI * 0.7))
-      vehicleHeightY = lerp(0.95, 1.55, u)
-      this.targetVec.set(lerp(0.1, 0.0, u), 0.54, 0.0)
+      vehicleAzimuthRad = lerp(-0.52, 0.84, u)
+      vehicleRadius = lerp(4.75, 4.9, Math.sin(u * Math.PI * 0.75))
+      vehicleHeightY = lerp(0.92, 1.44, u)
+      this.targetVec.set(lerp(0.08, 0.0, u), 0.54, 0.0)
     } else if (t < 11.5) {
-      // Beat 1: Body Shell X-Ray Peel
+      // Beat 1: Clean X-ray peel revealing packaging alignment
       const u = win(t, 6.0, 11.5)
-      shellOpacity = lerp(1.0, 0.15, win(t, 6.0, 8.9))
-      vehicleAzimuthRad = lerp(0.88, 1.72, u)
-      vehicleRadius = lerp(4.75, 4.6, u)
-      vehicleHeightY = lerp(1.55, 2.08, u)
-      this.targetVec.set(0.0, lerp(0.54, 0.48, u), 0.0)
+      shellOpacity = lerp(1.0, 0.14, win(t, 6.0, 9.1))
+      vehicleAzimuthRad = lerp(0.84, 1.66, u)
+      vehicleRadius = lerp(4.9, 4.7, u)
+      vehicleHeightY = lerp(1.44, 1.98, u)
+      this.targetVec.set(0.0, lerp(0.54, 0.5, u), 0.0)
     } else if (t < 18.0) {
-      // Beat 2: Full Mechanical Explode & Flyby
+      // Beat 2: Restrained exploded assembly sweep keeping full rig framed
       const u = win(t, 11.5, 18.0)
       shellOpacity = 0.14
       const rampUp = win(t, 11.5, 13.8)
       const rampDown = win(t, 16.2, 18.0)
-      explodeFactor = rampUp * (1.0 - rampDown) * 0.94
-      vehicleAzimuthRad = lerp(1.72, 2.92, u)
-      vehicleRadius = lerp(4.6, 5.28, Math.sin(u * Math.PI))
-      vehicleHeightY = lerp(2.08, 1.98, u)
-      this.targetVec.set(lerp(0.0, 0.12, Math.sin(u * Math.PI)), 0.46, 0.0)
+      explodeFactor = rampUp * (1.0 - rampDown) * 0.88
+      vehicleAzimuthRad = lerp(1.66, 2.92, u)
+      vehicleRadius = lerp(4.7, 5.25, Math.sin(u * Math.PI))
+      vehicleHeightY = lerp(1.98, 1.92, u)
+      this.targetVec.set(lerp(0.0, 0.08, Math.sin(u * Math.PI)), 0.48, 0.0)
     } else if (t < 25.0) {
-      // Beat 3: Standalone Battery Pack Bench + Internal Explode + X-Axis Section-Cut
+      // Beat 3: Standalone HV Battery Teardown Bench + Internal Explode + X-Axis Cutaway
       isBenchBeat = true
       const u = win(t, 18.0, 25.0)
-      const openExp = win(t, 18.3, 20.8)
+      const openExp = win(t, 18.4, 20.8)
       const settleForSlice = win(t, 21.7, 22.8)
-      internalExplodeFactor = openExp * lerp(1.0, 0.26, settleForSlice)
-      benchAzimuthRad = lerp(0.68, 2.18, u)
-      benchElevation = lerp(0.42, 0.26, Math.sin(u * Math.PI))
-      benchDistanceScale = lerp(1.06, 0.86, Math.sin(u * Math.PI * 0.85))
+      internalExplodeFactor = openExp * lerp(1.0, 0.28, settleForSlice)
+      benchAzimuthRad = lerp(0.72, 1.96, u)
+      benchElevation = lerp(0.4, 0.28, Math.sin(u * Math.PI))
+      benchDistanceScale = lerp(1.04, 0.88, Math.sin(u * Math.PI * 0.85))
       if (t >= 21.6) {
         const sU = win(t, 21.6, 24.8)
         sectionCut = {
           enabled: true,
           axis: 'x',
-          position: lerp(0.16, 0.82, Math.sin(sU * Math.PI * 0.85)),
+          position: lerp(0.18, 0.82, Math.sin(sU * Math.PI * 0.85)),
           flipped: false,
         }
       }
     } else if (t < 32.0) {
-      // Beat 4: Standalone EDU Bench + Internal Explode + Z-Axis Section-Cut
+      // Beat 4: Standalone EDU Teardown Bench + Internal Explode + Z-Axis Cutaway
       isBenchBeat = true
       const u = win(t, 25.0, 32.0)
-      const openExp = win(t, 25.3, 27.6)
+      const openExp = win(t, 25.4, 27.6)
       const settleForSlice = win(t, 28.4, 29.4)
       internalExplodeFactor = openExp * lerp(1.0, 0.3, settleForSlice)
-      benchAzimuthRad = lerp(-0.62, 1.05, u)
+      benchAzimuthRad = lerp(-0.55, 0.98, u)
       benchElevation = lerp(0.28, 0.38, Math.sin(u * Math.PI))
-      benchDistanceScale = lerp(1.0, 0.84, Math.sin(u * Math.PI * 0.9))
+      benchDistanceScale = lerp(1.0, 0.86, Math.sin(u * Math.PI * 0.9))
       if (t >= 28.4) {
         const sU = win(t, 28.4, 31.8)
         sectionCut = {
           enabled: true,
           axis: 'z',
-          position: lerp(0.2, 0.78, sU),
+          position: lerp(0.22, 0.78, sU),
           flipped: false,
         }
       }
     } else {
-      // Beat 5: Live Thermal Telemetry Heatwave Finale + seamless loop wrap back to Beat 0
+      // Beat 5: Live FLIR Thermal Telemetry + seamless loop wrap back to Beat 0
       const u = win(t, 32.0, 39.0)
       const loopRestore = win(t, 37.6, 39.0)
       shellOpacity = lerp(0.16, 1.0, loopRestore)
-      explodeFactor = lerp(0.24, 0.0, win(t, 36.2, 38.2))
-      // Wrap continuously from 2.92 rad -> 5.703 rad (-0.58 + 2*PI) so Beat 5 -> Beat 0 has zero seam
-      vehicleAzimuthRad = lerp(2.92, -0.58 + Math.PI * 2.0, u)
-      vehicleRadius = lerp(4.45, 4.55, u)
-      vehicleHeightY = lerp(1.75, 0.95, u)
-      this.targetVec.set(lerp(0.0, 0.1, loopRestore), lerp(0.42, 0.54, loopRestore), 0.0)
+      explodeFactor = lerp(0.22, 0.0, win(t, 36.2, 38.2))
+      vehicleAzimuthRad = lerp(2.92, -0.52 + Math.PI * 2.0, u)
+      vehicleRadius = lerp(4.55, 4.75, u)
+      vehicleHeightY = lerp(1.68, 0.92, u)
+      this.targetVec.set(lerp(0.0, 0.08, loopRestore), lerp(0.45, 0.54, loopRestore), 0.0)
     }
 
     this.currentShellOpacity = shellOpacity

@@ -2,9 +2,12 @@ import * as THREE from 'three'
 import {
   addWireframeOverlay,
   appendSubLocalExplode,
+  createInstancedGeometryMesh,
+  createInstancedHexFasteners,
   createPartBinding,
   registerPartGroup,
   tagSubAssembly,
+  type InstanceTransform,
 } from '../vehicle/geometryUtils'
 import { makePartMat } from '../vehicle/materials'
 import {
@@ -30,16 +33,45 @@ export interface BrakesAndWheelsBuildResult {
 
 const BRAKES_WHEELS_SUBSYSTEM = 'Chassis/Suspension/Brakes'
 
-function addCrossDrilledHoles(
+type SubPartMeta = Omit<Parameters<typeof tagSubAssembly>[1], 'subComponentName'> & {
+  subPartId: string
+  subPartName: string
+}
+
+function tagSubPart(rootObj: THREE.Object3D, meta: SubPartMeta): void {
+  tagSubAssembly(rootObj, {
+    partId: meta.partId,
+    partName: meta.partName,
+    category: meta.category,
+    subsystem: meta.subsystem,
+    subComponentName: meta.subPartName,
+    explodeVector: meta.explodeVector,
+  })
+  const assign = (target: THREE.Object3D) => {
+    target.userData.subPartId = meta.subPartId
+    target.userData.subPartName = meta.subPartName
+    target.userData.explodeVector = meta.explodeVector.clone()
+  }
+  assign(rootObj)
+  rootObj.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      assign(child)
+    }
+  })
+}
+
+function addCrossDrilledAndVentedDetail(
   rotorGroup: THREE.Group,
-  mat: THREE.Material,
+  drillMat: THREE.Material,
+  vaneMat: THREE.Material,
   side: number,
 ): void {
-  const holeGeom = new THREE.CylinderGeometry(0.0045, 0.0045, 0.027, 8)
+  // Cross-drilled friction face cooling holes
+  const holeGeom = new THREE.CylinderGeometry(0.0045, 0.0045, 0.026, 8)
   holeGeom.rotateX(Math.PI / 2)
   const radii = [0.108, 0.128, 0.148]
   const arcCount = 12
-  const inst = new THREE.InstancedMesh(holeGeom, mat, arcCount * radii.length)
+  const holeInst = new THREE.InstancedMesh(holeGeom, drillMat, arcCount * radii.length)
   const dummy = new THREE.Object3D()
   let idx = 0
   for (let a = 0; a < arcCount; a++) {
@@ -50,17 +82,30 @@ function addCrossDrilledHoles(
       dummy.position.set(Math.cos(ang) * r, Math.sin(ang) * r, 0)
       dummy.rotation.set(0, 0, 0)
       dummy.updateMatrix()
-      inst.setMatrixAt(idx++, dummy.matrix)
+      holeInst.setMatrixAt(idx++, dummy.matrix)
     }
   }
-  inst.instanceMatrix.needsUpdate = true
-  inst.computeBoundingSphere()
-  inst.userData.skipPick = true
-  rotorGroup.add(inst)
+  holeInst.instanceMatrix.needsUpdate = true
+  holeInst.computeBoundingSphere()
+  holeInst.userData.skipPick = true
+  rotorGroup.add(holeInst)
+
+  // 24 internal radial cooling vanes between rotor friction cheeks
+  const vaneGeom = new THREE.BoxGeometry(0.058, 0.006, 0.009)
+  const vaneTransforms: InstanceTransform[] = []
+  for (let v = 0; v < 24; v++) {
+    const ang = (v / 24) * Math.PI * 2
+    vaneTransforms.push({
+      position: [Math.cos(ang) * 0.132, Math.sin(ang) * 0.132, 0],
+      rotation: [0, 0, ang + 0.18],
+    })
+  }
+  const vanesInst = createInstancedGeometryMesh(vaneGeom, vaneMat, vaneTransforms)
+  vanesInst.userData.skipPick = true
+  rotorGroup.add(vanesInst)
 }
 
 export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheelsBuildResult {
-  // Isolated materials for Brakes vs Wheels so hover, glow, and health states remain independent
   const brakeRotorMat = makePartMat(0x64748b, 0.91, 0.22, 0xef4444, 1.55)
   brakeRotorMat.userData.thermalRole = 'brake_rotor'
   const brakeHatMat = makePartMat(0x28313e, 0.82, 0.34, 0x000000, 1.3)
@@ -70,6 +115,8 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
   const padFrictionMat = makePartMat(0x2b1d17, 0.15, 0.78)
   padFrictionMat.userData.thermalRole = 'brake_rotor'
   const drillDarkMat = makePartMat(0x0b0e14, 0.25, 0.7)
+  const hardwareSteelMat = makePartMat(0xa8b5c7, 0.94, 0.2, 0x000000, 1.55)
+  const brassBleederMat = makePartMat(0xd48c28, 0.88, 0.24)
 
   const tireMat = makePartMat(0x15181f, 0.04, 0.87, 0xf59e0b, 0.42)
   const alloyMat = makePartMat(0x7c8798, 0.92, 0.2, 0x38bdf8, 1.55)
@@ -89,6 +136,8 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
     knuckleMat,
     padFrictionMat,
     drillDarkMat,
+    hardwareSteelMat,
+    brassBleederMat,
   )
 
   const wheelBinding = createPartBinding(
@@ -130,15 +179,24 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
   const hubGeom = new THREE.CylinderGeometry(0.056, 0.062, 0.125, 18)
   hubGeom.rotateX(Math.PI / 2)
 
-  // Ventilated Rotor Cheeks + Anodized Hat + Caliper + Knuckle Geometries
+  // Ventilated Rotor Cheeks + Anodized Hat + Fixed Caliper + Knuckle + Hub Bearing Geometries
   const rotorOuterGeom = new THREE.CylinderGeometry(0.166, 0.166, 0.008, 28)
   rotorOuterGeom.rotateX(Math.PI / 2)
   const rotorHatGeom = new THREE.CylinderGeometry(0.084, 0.09, 0.032, 20)
   rotorHatGeom.rotateX(Math.PI / 2)
-  const caliperBodyGeom = new THREE.BoxGeometry(0.092, 0.125, 0.068)
-  const pistonBossGeom = new THREE.CylinderGeometry(0.015, 0.015, 0.012, 12)
+  const hubFlangeGeom = new THREE.CylinderGeometry(0.072, 0.072, 0.016, 20)
+  hubFlangeGeom.rotateX(Math.PI / 2)
+  const hubSpigotGeom = new THREE.CylinderGeometry(0.032, 0.034, 0.042, 18)
+  hubSpigotGeom.rotateX(Math.PI / 2)
+  const lugStudGeom = new THREE.CylinderGeometry(0.006, 0.006, 0.036, 10)
+  lugStudGeom.rotateX(Math.PI / 2)
+
+  const caliperBodyGeom = new THREE.BoxGeometry(0.092, 0.128, 0.068)
+  const pistonBossGeom = new THREE.CylinderGeometry(0.014, 0.014, 0.012, 12)
   pistonBossGeom.rotateX(Math.PI / 2)
-  const brakePadGeom = new THREE.BoxGeometry(0.064, 0.082, 0.044)
+  const brakePadGeom = new THREE.BoxGeometry(0.062, 0.082, 0.012)
+  const padShimGeom = new THREE.BoxGeometry(0.06, 0.08, 0.004)
+  const bleederGeom = new THREE.CylinderGeometry(0.0045, 0.006, 0.018, 8)
   const knuckleUprightGeom = new THREE.BoxGeometry(0.082, 0.185, 0.044)
   const knuckleBearingGeom = new THREE.CylinderGeometry(0.054, 0.054, 0.048, 16)
   knuckleBearingGeom.rotateX(Math.PI / 2)
@@ -152,14 +210,15 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
 
   for (const spec of cornerSpecs) {
     const isFront = spec.signX > 0
+    const cornerKey = `${isFront ? 'fl' : 'rl'}_${spec.side > 0 ? 'rh' : 'lh'}`
 
     // =========================================================================
-    // 1. BRAKE DISC (SPINNING VENTILATED ROTOR) + CALIPER/PADS + HUB KNUCKLE
+    // 1. KNUCKLE UPRIGHT, HUB BEARING & 5 LUG STUDS, VENTED ROTOR, FIXED CALIPER
     // =========================================================================
     const cornerBrake = new THREE.Group()
     cornerBrake.position.set(spec.x, WHEEL_RADIUS_M, spec.z - spec.side * 0.055)
 
-    // Stationary Steering/Hub Knuckle Upright (mounts lower/upper A-arm & steering arm)
+    // 1A. Wheel Knuckle / Upright (Stationary suspension & caliper carrier)
     const knuckleSubGroup = new THREE.Group()
     const bearingHousing = new THREE.Mesh(knuckleBearingGeom, knuckleMat)
     bearingHousing.position.set(0, 0, -spec.side * 0.032)
@@ -177,16 +236,42 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
     }
     cornerBrake.add(knuckleSubGroup)
 
-    // Spinning Ventilated Cross-Drilled Brake Rotor + Anodized Hat
+    // 1B. Hub Bearing Flange & 5 Lug Studs (Spinning with rotor & wheel)
+    const hubFlangeSpinSub = new THREE.Group()
+    hubFlangeSpinSub.userData.spinAxis = 'z'
+    hubFlangeSpinSub.userData.spinRatio = 1.0
+    hubFlangeSpinSub.userData.spinSource = 'wheel'
+    const hubFlange = new THREE.Mesh(hubFlangeGeom, hardwareSteelMat)
+    hubFlange.position.z = -spec.side * 0.008
+    hubFlangeSpinSub.add(hubFlange)
+
+    const hubSpigot = new THREE.Mesh(hubSpigotGeom, hardwareSteelMat)
+    hubSpigot.position.z = spec.side * 0.018
+    hubFlangeSpinSub.add(hubSpigot)
+
+    const studTransforms: InstanceTransform[] = []
+    for (let s = 0; s < 5; s++) {
+      const ang = (s / 5) * Math.PI * 2
+      studTransforms.push({
+        position: [Math.cos(ang) * 0.056, Math.sin(ang) * 0.056, spec.side * 0.012],
+      })
+    }
+    const lugStudsInst = createInstancedGeometryMesh(lugStudGeom, hardwareSteelMat, studTransforms)
+    lugStudsInst.userData.skipPick = true
+    hubFlangeSpinSub.add(lugStudsInst)
+    cornerBrake.add(hubFlangeSpinSub)
+    rotorSpinBindings.push({ obj: hubFlangeSpinSub, ratio: 1.0, spinDir: 1, spinSource: 'wheel' })
+
+    // 1C. Cross-Drilled & Radially Vented Cast-Iron Brake Rotor with Mounting Hat
     const rotorSpinSub = new THREE.Group()
     rotorSpinSub.userData.spinAxis = 'z'
     rotorSpinSub.userData.spinRatio = 1.0
     rotorSpinSub.userData.spinSource = 'wheel'
     const cheekFront = new THREE.Mesh(rotorOuterGeom, brakeRotorMat)
-    cheekFront.position.z = 0.008
+    cheekFront.position.z = 0.009
     rotorSpinSub.add(cheekFront)
     const cheekBack = new THREE.Mesh(rotorOuterGeom, brakeRotorMat)
-    cheekBack.position.z = -0.008
+    cheekBack.position.z = -0.009
     rotorSpinSub.add(cheekBack)
     addWireframeOverlay(cheekFront, rotorOuterGeom, 0x64748b, 0.4, 24)
 
@@ -194,11 +279,11 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
     hat.position.z = spec.side * 0.006
     rotorSpinSub.add(hat)
 
-    addCrossDrilledHoles(rotorSpinSub, drillDarkMat, spec.side)
+    addCrossDrilledAndVentedDetail(rotorSpinSub, drillDarkMat, brakeRotorMat, spec.side)
     cornerBrake.add(rotorSpinSub)
     rotorSpinBindings.push({ obj: rotorSpinSub, ratio: 1.0, spinDir: 1, spinSource: 'wheel' })
 
-    // Multi-Piston Painted Monobloc Brake Caliper + Internal Friction Pads
+    // 1D. Multi-Piston Fixed Brake Caliper + Brake Pads + Bridge Bolts + Bleed Nipples
     const caliperSub = new THREE.Group()
     caliperSub.position.set(isFront ? 0.112 : -0.108, 0.082, spec.side * 0.005)
     caliperSub.rotation.z = isFront ? -0.62 : 0.62
@@ -206,39 +291,75 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
     caliperSub.add(calBody)
     addWireframeOverlay(calBody, caliperBodyGeom, 0x94a3b8, 0.62, 20)
 
-    const pad = new THREE.Mesh(brakePadGeom, padFrictionMat)
-    pad.position.set(-0.014, -0.01, 0)
-    caliperSub.add(pad)
+    // Twin inner/outer NAO brake pads + backing shims flanking the rotor
+    for (const pSide of [-1, 1] as const) {
+      const pad = new THREE.Mesh(brakePadGeom, padFrictionMat)
+      pad.position.set(-0.012, -0.01, pSide * 0.021)
+      caliperSub.add(pad)
 
-    for (const py of [-0.032, 0.0, 0.032]) {
-      const boss = new THREE.Mesh(pistonBossGeom, brakeCaliperMat)
-      boss.position.set(0.012, py, spec.side * 0.036)
-      caliperSub.add(boss)
+      const shim = new THREE.Mesh(padShimGeom, hardwareSteelMat)
+      shim.position.set(-0.012, -0.01, pSide * 0.029)
+      caliperSub.add(shim)
+
+      for (const py of [-0.034, 0.0, 0.034]) {
+        const boss = new THREE.Mesh(pistonBossGeom, brakeCaliperMat)
+        boss.position.set(0.012, py, pSide * 0.038)
+        caliperSub.add(boss)
+      }
+    }
+
+    // 4 recessed caliper bridge bolts + dual brass bleed nipples
+    const bridgeBoltPos: Array<[number, number, number]> = [
+      [0.025, 0.044, -0.02],
+      [0.025, 0.044, 0.02],
+      [0.025, -0.044, -0.02],
+      [0.025, -0.044, 0.02],
+    ]
+    const bridgeBolts = createInstancedHexFasteners(bridgeBoltPos, hardwareSteelMat, 0.0055, 0.024)
+    bridgeBolts.userData.skipPick = true
+    caliperSub.add(bridgeBolts)
+
+    for (const bz of [-0.022, 0.022]) {
+      const bleeder = new THREE.Mesh(bleederGeom, brassBleederMat)
+      bleeder.position.set(-0.008, 0.072, bz)
+      caliperSub.add(bleeder)
     }
     cornerBrake.add(caliperSub)
 
-    tagSubAssembly(knuckleSubGroup, {
+    tagSubPart(knuckleSubGroup, {
       partId: 'brake_system',
       partName: 'Regen + Hydraulic Brakes',
       category: 'chassis_brakes',
       subsystem: BRAKES_WHEELS_SUBSYSTEM,
-      subComponentName: isFront ? 'Front Steering Knuckle Upright' : 'Rear Hub Carrier Knuckle',
+      subPartId: `${cornerKey}_wheel_knuckle`,
+      subPartName: isFront ? 'Front Steering Knuckle / Upright' : 'Rear Hub Carrier Upright',
       explodeVector: new THREE.Vector3(0, 0, -spec.side * 0.11),
     })
-    tagSubAssembly(rotorSpinSub, {
+    tagSubPart(hubFlangeSpinSub, {
       partId: 'brake_system',
       partName: 'Regen + Hydraulic Brakes',
       category: 'chassis_brakes',
       subsystem: BRAKES_WHEELS_SUBSYSTEM,
-      subComponentName: 'Ventilated Cross-Drilled Brake Rotor',
-      explodeVector: new THREE.Vector3(0, 0, spec.side * 0.03),
+      subPartId: `${cornerKey}_hub_bearing_studs`,
+      subPartName: 'Hub Bearing Flange & 5 Lug Studs',
+      explodeVector: new THREE.Vector3(0, 0, -spec.side * 0.04),
     })
-    tagSubAssembly(caliperSub, {
+    tagSubPart(rotorSpinSub, {
       partId: 'brake_system',
       partName: 'Regen + Hydraulic Brakes',
       category: 'chassis_brakes',
       subsystem: BRAKES_WHEELS_SUBSYSTEM,
-      subComponentName: 'Multi-Piston Painted Caliper & NAO Pads',
+      subPartId: `${cornerKey}_vented_brake_rotor`,
+      subPartName: 'Cross-Drilled Vented Rotor & Mounting Hat',
+      explodeVector: new THREE.Vector3(0, 0, spec.side * 0.04),
+    })
+    tagSubPart(caliperSub, {
+      partId: 'brake_system',
+      partName: 'Regen + Hydraulic Brakes',
+      category: 'chassis_brakes',
+      subsystem: BRAKES_WHEELS_SUBSYSTEM,
+      subPartId: `${cornerKey}_fixed_caliper`,
+      subPartName: 'Multi-Piston Fixed Caliper, Pads & Bleeders',
       explodeVector: new THREE.Vector3(0, 0.07, spec.side * 0.14),
     })
 
@@ -251,10 +372,11 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
       spec.signX,
       spec.side,
       BRAKES_WHEELS_SUBSYSTEM,
-      'Ventilated Cross-Drilled Rotor & Caliper',
+      'Cross-Drilled Rotor, Caliper & Knuckle',
     )
     appendSubLocalExplode(brakeBinding, knuckleSubGroup, new THREE.Vector3(0, 0, -spec.side * 0.11))
-    appendSubLocalExplode(brakeBinding, rotorSpinSub, new THREE.Vector3(0, 0, spec.side * 0.03))
+    appendSubLocalExplode(brakeBinding, hubFlangeSpinSub, new THREE.Vector3(0, 0, -spec.side * 0.04))
+    appendSubLocalExplode(brakeBinding, rotorSpinSub, new THREE.Vector3(0, 0, spec.side * 0.04))
     appendSubLocalExplode(brakeBinding, caliperSub, new THREE.Vector3(0, 0.07, spec.side * 0.14))
 
     // =========================================================================
@@ -266,28 +388,51 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
     spinGroup.userData.spinAxis = 'z'
     spinGroup.userData.spinRatio = 1.0
     spinGroup.userData.spinSource = 'wheel'
+
     const tireMesh = new THREE.Mesh(tireGeom, tireMat)
     spinGroup.add(tireMesh)
+
+    const barrelGroup = new THREE.Group()
     const rimMesh = new THREE.Mesh(rimGeom, alloyMat)
-    spinGroup.add(rimMesh)
+    barrelGroup.add(rimMesh)
     const innerStep = new THREE.Mesh(rimInnerStepGeom, wheelAccentMat)
     innerStep.position.z = spec.side * 0.056
-    spinGroup.add(innerStep)
+    barrelGroup.add(innerStep)
     const hubMesh = new THREE.Mesh(hubGeom, alloyMat)
     hubMesh.position.z = spec.side * 0.03
-    spinGroup.add(hubMesh)
+    barrelGroup.add(hubMesh)
+    spinGroup.add(barrelGroup)
 
     const spokesGroup = buildWheelSpokesForStyle('aero_turbine_5', alloyMat, wheelAccentMat, spec.side)
     spinGroup.add(spokesGroup)
     addWireframeOverlay(spinGroup, tireGeom, 0x334155, 0.36, 28)
 
-    tagSubAssembly(spinGroup, {
+    tagSubPart(tireMesh, {
       partId: 'tyres_hubs',
       partName: 'Tyres & Wheel Hubs',
       category: 'chassis_brakes',
       subsystem: BRAKES_WHEELS_SUBSYSTEM,
-      subComponentName: 'EV Low-RR Tire, Alloy Wheel & 5-Lug Hardware',
+      subPartId: `${cornerKey}_ev_tire`,
+      subPartName: 'EV Low-RR Radial Tire',
       explodeVector: new THREE.Vector3(0, 0, spec.side * 0.36),
+    })
+    tagSubPart(barrelGroup, {
+      partId: 'tyres_hubs',
+      partName: 'Tyres & Wheel Hubs',
+      category: 'chassis_brakes',
+      subsystem: BRAKES_WHEELS_SUBSYSTEM,
+      subPartId: `${cornerKey}_alloy_barrel`,
+      subPartName: 'Stepped Alloy Wheel Barrel & Hub',
+      explodeVector: new THREE.Vector3(0, 0, spec.side * 0.42),
+    })
+    tagSubPart(spokesGroup, {
+      partId: 'tyres_hubs',
+      partName: 'Tyres & Wheel Hubs',
+      category: 'chassis_brakes',
+      subsystem: BRAKES_WHEELS_SUBSYSTEM,
+      subPartId: `${cornerKey}_wheel_spokes`,
+      subPartName: 'OEM Spoke Face, Center Cap & 5 Lug Nuts',
+      explodeVector: new THREE.Vector3(0, 0, spec.side * 0.5),
     })
 
     cornerWheelMount.add(spinGroup)
@@ -303,8 +448,8 @@ export function buildBrakesAndWheelsAssembly(root: THREE.Group): BrakesAndWheels
       BRAKES_WHEELS_SUBSYSTEM,
       'EV Low-RR Tire, Alloy Wheel & 5-Lug Hardware',
     )
+    appendSubLocalExplode(wheelBinding, barrelGroup, new THREE.Vector3(0, 0, spec.side * 0.06))
     appendSubLocalExplode(wheelBinding, spokesGroup, new THREE.Vector3(0, 0, spec.side * 0.14))
-    appendSubLocalExplode(wheelBinding, rimMesh, new THREE.Vector3(0, 0, spec.side * 0.06))
   }
 
   return {

@@ -17,9 +17,9 @@ const DEFAULT_OPEN_WIDTH: Record<'left' | 'right', string> = {
 }
 
 const BADGE_COLOR: Record<'cyan' | 'amber' | 'crimson', string> = {
-  cyan: 'var(--cae-accent-cyan)',
-  amber: 'var(--cae-accent-amber)',
-  crimson: 'var(--cae-accent-crimson)',
+  cyan: 'var(--cae-accent-primary)',
+  amber: 'var(--cae-status-caution)',
+  crimson: 'var(--cae-status-fault)',
 }
 
 export function CollapsibleSideDrawer({
@@ -44,24 +44,24 @@ export function CollapsibleSideDrawer({
   return (
     <aside
       aria-label={`${title} Drawer`}
-      className={`relative shrink-0 h-full overflow-hidden bg-[var(--cae-bg-chassis)] ${borderClass} transition-[width] duration-200 ease-out`}
-      style={{ width: open ? targetWidth : '28px' }}
+      className={`relative z-10 shrink-0 h-full overflow-hidden bg-[var(--cae-bg-panel)] ${borderClass} transition-[width] duration-150 ease-out`}
+      style={{ width: open ? targetWidth : '26px' }}
     >
       <div
         aria-hidden={!open}
-        className={`h-full flex flex-col overflow-hidden transition-opacity duration-150 ${
+        className={`h-full flex flex-col overflow-hidden transition-opacity duration-100 ${
           open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none select-none'
         }`}
         style={{ width: targetWidth }}
       >
-        <div className="shrink-0 h-7 border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-surface)] px-2.5 flex items-center justify-between gap-2">
+        <div className="shrink-0 h-[30px] border-b border-[var(--cae-border-hairline)] bg-[var(--cae-bg-raised)] px-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[9px] cae-status font-semibold uppercase tracking-[0.12em] text-[var(--cae-text-secondary)] truncate">
+            <span className="text-[9.5px] cae-status font-semibold uppercase tracking-[0.1em] text-[var(--cae-text-secondary)] truncate">
               {title}
             </span>
             {badge !== undefined && (
               <span
-                className="shrink-0 px-1 py-px border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] text-[8px] cae-telemetry uppercase"
+                className="shrink-0 px-1.5 py-px border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] text-[8.5px] cae-telemetry font-semibold uppercase"
                 style={{ color: BADGE_COLOR[badgeTone] }}
               >
                 {badge}
@@ -75,13 +75,13 @@ export function CollapsibleSideDrawer({
             onClick={onToggle}
             title={`Collapse ${title} drawer [${hotkeyLabel}]`}
             aria-label={`Collapse ${title} drawer`}
-            className="cae-detent h-5 w-5 shrink-0"
+            className="cae-detent h-5 w-5 shrink-0 cursor-pointer"
           >
             <CollapseIcon className="h-3 w-3" />
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden bg-[var(--cae-bg-chassis)]">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden bg-[var(--cae-bg-panel)]">
           {children}
         </div>
       </div>
@@ -92,14 +92,14 @@ export function CollapsibleSideDrawer({
           onClick={onToggle}
           title={`Expand ${title} drawer [${hotkeyLabel}]`}
           aria-label={`Expand ${title} drawer`}
-          className="absolute inset-0 flex flex-col items-center justify-between py-2.5 bg-[var(--cae-bg-surface)] hover:bg-[var(--cae-bg-elevated)] text-[var(--cae-text-secondary)] hover:text-[var(--cae-text-primary)] transition-colors"
+          className="absolute inset-0 flex flex-col items-center justify-between py-2 bg-[var(--cae-bg-panel)] hover:bg-[var(--cae-bg-raised)] text-[var(--cae-text-secondary)] hover:text-[var(--cae-text-primary)] transition-colors cursor-pointer"
         >
-          <span className="flex items-center justify-center h-5 w-5 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] text-[var(--cae-accent-cyan)]">
+          <span className="flex items-center justify-center h-[18px] w-[18px] border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] text-[var(--cae-accent-primary)]">
             <ExpandIcon className="h-3 w-3" />
           </span>
 
           <span
-            className="text-[9px] cae-status uppercase tracking-[0.16em] whitespace-nowrap"
+            className="text-[9px] cae-status font-medium uppercase tracking-[0.14em] whitespace-nowrap"
             style={{ writingMode: 'vertical-rl', transform: side === 'left' ? 'rotate(180deg)' : 'none' }}
           >
             {title}
@@ -107,12 +107,12 @@ export function CollapsibleSideDrawer({
 
           {badge !== undefined ? (
             <span
-              className="h-2 w-2 shrink-0"
+              className="h-2 w-2 rounded-[1px] shrink-0"
               style={{ backgroundColor: BADGE_COLOR[badgeTone] }}
               title={badge}
             />
           ) : (
-            <span className="text-[8px] cae-telemetry text-[var(--cae-text-muted)]">
+            <span className="text-[8.5px] cae-telemetry text-[var(--cae-text-muted)]">
               {hotkeyLabel}
             </span>
           )}

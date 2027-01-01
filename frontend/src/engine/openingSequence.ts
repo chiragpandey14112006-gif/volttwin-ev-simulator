@@ -78,36 +78,36 @@ const CALLOUT_STAGES: ReadonlyArray<
   {
     stageIndex: 0,
     totalStages: 5,
-    startS: 4.5,
-    endS: 5.2,
-    rampStartS: 4.5,
-    rampEndS: 4.95,
+    startS: 4.6,
+    endS: 5.28,
+    rampStartS: 4.6,
+    rampEndS: 5.05,
     partId: 'battery_pack',
     highlightPartIds: ['battery_pack', 'battery_thermal_plate', 'bms_controller'],
     partName: 'TRACTION BATTERY PACK',
-    keySpec: '45 kWh LFP · 16-Mod Extruded Tray · Serpentine Cold Plate',
+    keySpec: '16-Mod Extruded Tray · Copper Busbars · BMS & Serpentine Cold Plate',
     subsystemLabel: 'ENERGY & HV STORAGE',
   },
   {
     stageIndex: 1,
     totalStages: 5,
-    startS: 5.2,
-    endS: 5.9,
-    rampStartS: 4.95,
-    rampEndS: 5.45,
+    startS: 5.28,
+    endS: 5.96,
+    rampStartS: 5.02,
+    rampEndS: 5.52,
     partId: 'pmsm_motor',
     highlightPartIds: ['pmsm_motor', 'reduction_gearbox'],
     partName: 'ELECTRIC DRIVE UNIT (EDU)',
-    keySpec: 'Hairpin PMSM · 8.9:1 Helical Gearset · Pleated CV Axles',
+    keySpec: 'Ribbed PMSM Casing · Helical Gearset · Diff & Forged Half-Shafts',
     subsystemLabel: 'ELECTRIC DRIVE',
   },
   {
     stageIndex: 2,
     totalStages: 5,
-    startS: 5.9,
-    endS: 6.6,
-    rampStartS: 5.65,
-    rampEndS: 6.18,
+    startS: 5.96,
+    endS: 6.64,
+    rampStartS: 5.7,
+    rampEndS: 6.2,
     partId: 'traction_inverter',
     highlightPartIds: [
       'traction_inverter',
@@ -117,29 +117,29 @@ const CALLOUT_STAGES: ReadonlyArray<
       'obc_charger',
     ],
     partName: 'SIC INVERTER & HV BUS',
-    keySpec: '6-Pack MOSFET · DC-Link Cap Bank · Flanged HV Harness',
+    keySpec: 'Finned Cast SiC Inverter · DC-Link Cap · Shielded HV Glands',
     subsystemLabel: 'POWER ELECTRONICS',
   },
   {
     stageIndex: 3,
     totalStages: 5,
-    startS: 6.6,
-    endS: 7.3,
-    rampStartS: 6.35,
-    rampEndS: 6.88,
+    startS: 6.64,
+    endS: 7.32,
+    rampStartS: 6.38,
+    rampEndS: 6.9,
     partId: 'cooling_loop',
     highlightPartIds: ['cooling_loop', 'hvac_heat_pump', 'radiator_fan_module'],
     partName: 'DUAL THERMAL LOOP',
-    keySpec: 'LT/AC Condenser Cores · Chiller Block · 5-Way Heat Valve',
+    keySpec: 'Louvered Condenser · Volute Pump · Chiller · Octovalve Manifold',
     subsystemLabel: 'THERMAL MANAGEMENT',
   },
   {
     stageIndex: 4,
     totalStages: 5,
-    startS: 7.3,
+    startS: 7.32,
     endS: 8.0,
-    rampStartS: 7.05,
-    rampEndS: 7.62,
+    rampStartS: 7.06,
+    rampEndS: 7.64,
     partId: 'suspension_struts',
     highlightPartIds: [
       'suspension_struts',
@@ -149,7 +149,7 @@ const CALLOUT_STAGES: ReadonlyArray<
       'body_safety_cage',
     ],
     partName: 'COILOVER CHASSIS & BRAKES',
-    keySpec: 'Hydroformed Subframe · Helical Struts · Cross-Drilled Rotors',
+    keySpec: 'Hydroformed Subframe · Helical Coilovers · Cross-Drilled Rotors',
     subsystemLabel: 'CHASSIS & DYNAMICS',
   },
 ]
@@ -229,66 +229,66 @@ export class OpeningSequenceController {
     const t = this.elapsedS
     const overallProgress = clamp01(t / OPENING_SEQUENCE_DURATION_S)
 
-    // Precompute exact end pose of Phase 3 so Phase 4 blends smoothly into HERO ISO without jumps
-    const p3AzEnd = 1.04
-    const p3RadEnd = 5.15
-    const p3HeightEnd = 2.18
+    // Precompute exact end pose of Phase 3 for seamless transition into HERO ISO view
+    const p3AzEnd = 1.02
+    const p3RadEnd = 5.1
+    const p3HeightEnd = 2.12
     polarToCartesian(p3RadEnd, p3AzEnd, p3HeightEnd, this.tmpEndPhase3Pos)
-    this.tmpEndPhase3Target.set(0.05, 0.48, 0.0)
+    this.tmpEndPhase3Target.set(0.04, 0.5, 0.0)
 
     let phase: OpeningPhaseId = 'reveal'
     let phaseCode = '01 / 04'
-    let phaseLabel = 'Studio Reveal Sweep'
+    let phaseLabel = 'Studio Silhouette Sweep'
     let shellOpacity = 0.56
     let shellLiftFactor = 0.0
     const partExplodeFactors: Partial<Record<DesignPartId, number>> = {}
     let activeStage: OpeningCalloutStage | null = null
 
-    if (t < 2.0) {
-      // Phase 1 (0 - 2.0s): Solid painted EV under softbox lighting on low-angle studio reveal arc
-      const u = windowEase(t, 0.0, 2.0)
+    if (t < 2.2) {
+      // Phase 1 (0 - 2.2s): Low-angle automotive studio sweep across exterior body silhouette
+      const u = windowEase(t, 0.0, 2.2)
       phase = 'reveal'
       phaseCode = '01 / 04'
-      phaseLabel = 'Studio Reveal Sweep'
+      phaseLabel = 'Studio Silhouette Sweep'
       shellOpacity = lerp(1.0, 0.96, u)
       shellLiftFactor = 0.0
 
-      const az = lerp(-0.28, 0.42, u)
-      const rad = lerp(4.35, 4.65, u)
-      const height = lerp(0.88, 1.18, u)
+      const az = lerp(-0.35, 0.48, u)
+      const rad = lerp(4.45, 4.72, u)
+      const height = lerp(0.86, 1.24, u)
       polarToCartesian(rad, az, height, this.tmpPos)
-      this.tmpTarget.set(lerp(0.15, 0.04, u), lerp(0.48, 0.52, u), 0.0)
-    } else if (t < 4.5) {
-      // Phase 2 (2.0 - 4.5s): Architectural X-ray wireframe ghosting + upward Y shell lift
-      const u = windowEase(t, 2.0, 4.5)
+      this.tmpTarget.set(lerp(0.12, 0.03, u), lerp(0.5, 0.52, u), 0.0)
+    } else if (t < 4.6) {
+      // Phase 2 (2.2 - 4.6s): Restrained X-ray transparency transition & canopy lift
+      const u = windowEase(t, 2.2, 4.6)
       phase = 'ghost_lift'
       phaseCode = '02 / 04'
-      phaseLabel = 'Body Shell X-Ray & Canopy Lift'
+      phaseLabel = 'X-Ray Mechanical Peel'
       shellOpacity = lerp(0.96, 0.14, u)
-      shellLiftFactor = u
+      shellLiftFactor = u * 0.85
 
-      const az = lerp(0.42, 0.62, u)
-      const rad = lerp(4.65, 5.05, u)
-      const height = lerp(1.18, 1.88, u)
+      const az = lerp(0.48, 0.64, u)
+      const rad = lerp(4.72, 5.0, u)
+      const height = lerp(1.24, 1.84, u)
       polarToCartesian(rad, az, height, this.tmpPos)
-      this.tmpTarget.set(lerp(0.04, 0.02, u), lerp(0.52, 0.54, u), 0.0)
+      this.tmpTarget.set(lerp(0.03, 0.02, u), lerp(0.52, 0.53, u), 0.0)
     } else if (t < 8.0) {
-      // Phase 3 (4.5 - 8.0s): Staged multi-axis CAD explosion & sequential technical callouts
-      const u = windowEase(t, 4.5, 8.0)
+      // Phase 3 (4.6 - 8.0s): Restrained multi-axis CAD separation & subsystem trace
+      const u = windowEase(t, 4.6, 8.0)
       phase = 'staged_explode'
       phaseCode = '03 / 04'
-      phaseLabel = 'Staged CAD Explode & Subsystem Trace'
+      phaseLabel = 'Staged Subsystem Trace'
       shellOpacity = 0.14
-      shellLiftFactor = 1.0
+      shellLiftFactor = 0.85
 
-      const az = lerp(0.62, p3AzEnd, u)
-      const rad = lerp(5.05, p3RadEnd, u)
-      const height = lerp(1.88, p3HeightEnd, u)
+      const az = lerp(0.64, p3AzEnd, u)
+      const rad = lerp(5.0, p3RadEnd, u)
+      const height = lerp(1.84, p3HeightEnd, u)
       polarToCartesian(rad, az, height, this.tmpPos)
-      this.tmpTarget.set(lerp(0.02, 0.05, u), lerp(0.54, 0.48, u), 0.0)
+      this.tmpTarget.set(lerp(0.02, 0.04, u), lerp(0.53, 0.5, u), 0.0)
 
       for (const stage of CALLOUT_STAGES) {
-        const expFactor = windowEase(t, stage.rampStartS, stage.rampEndS)
+        const expFactor = windowEase(t, stage.rampStartS, stage.rampEndS) * 0.92
         for (const pid of stage.highlightPartIds) {
           partExplodeFactors[pid] = expFactor
         }
@@ -310,17 +310,16 @@ export class OpeningSequenceController {
       const collapse = 1.0 - u
       phase = 'reassembly'
       phaseCode = '04 / 04'
-      phaseLabel = 'Precision Reassembly & Hero Handoff'
+      phaseLabel = 'Hero Studio Settlement'
       shellOpacity = lerp(0.14, restXRayOpacity, u)
-      shellLiftFactor = collapse
+      shellLiftFactor = collapse * 0.85
 
       for (const stage of CALLOUT_STAGES) {
         for (const pid of stage.highlightPartIds) {
-          partExplodeFactors[pid] = collapse
+          partExplodeFactors[pid] = collapse * 0.92
         }
       }
 
-      // Smooth polar curve from Phase 3 end pose right to exact CAMERA_PRESETS.iso
       const az = lerp(p3AzEnd, DEFAULT_HERO_AZIMUTH, u)
       const rad = lerp(p3RadEnd, DEFAULT_HERO_RADIUS, u)
       const height = lerp(p3HeightEnd, DEFAULT_HERO_POS.y, u)

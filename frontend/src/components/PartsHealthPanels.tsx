@@ -148,13 +148,13 @@ export function PartsLeftTreePanel({
   const alertCount = parts.filter((p) => p.status !== 'NOMINAL' || p.dtc_codes.length > 0).length
 
   return (
-    <div className="p-3.5 space-y-3">
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+    <div className="divide-y divide-[var(--cae-border-hairline)]">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <CaeSectionHeader
           icon={Layers}
           title="ASSEMBLY VIEW"
           right={
-            <span className="text-[9px] cae-telemetry text-[var(--cae-accent-cyan)]">
+            <span className="text-[9.5px] cae-telemetry text-[var(--cae-accent-primary)]">
               {parts.length} PARTS
             </span>
           }
@@ -166,7 +166,7 @@ export function PartsLeftTreePanel({
             data-active={isExploded ? 'true' : 'false'}
             data-tone="cyan"
             onClick={onToggleExplode}
-            className="cae-detent h-7 px-2 gap-1 text-[9px] cae-status uppercase tracking-wider"
+            className="cae-detent h-6 px-2 gap-1 text-[9.5px] cae-status uppercase tracking-wider cursor-pointer"
           >
             <Layers className="h-3 w-3 shrink-0" />
             <span>{isExploded ? 'COLLAPSE' : 'EXPLODE'}</span>
@@ -177,7 +177,7 @@ export function PartsLeftTreePanel({
             data-active={isIsolated ? 'true' : 'false'}
             data-tone="cyan"
             onClick={onToggleIsolate}
-            className="cae-detent h-7 px-2 gap-1 text-[9px] cae-status uppercase tracking-wider"
+            className="cae-detent h-6 px-2 gap-1 text-[9.5px] cae-status uppercase tracking-wider cursor-pointer"
           >
             <Focus className="h-3 w-3 shrink-0" />
             <span>{isIsolated ? 'SHOW ALL' : 'ISOLATE'}</span>
@@ -190,7 +190,7 @@ export function PartsLeftTreePanel({
             data-active="false"
             data-tone="cyan"
             onClick={() => onInspect3D(selectedPartId)}
-            className="cae-detent w-full h-7 px-2 gap-1.5 text-[9px] cae-status uppercase tracking-wider text-[var(--cae-accent-cyan)]"
+            className="cae-detent w-full h-6 px-2 gap-1.5 text-[9.5px] cae-status uppercase tracking-wider text-[var(--cae-accent-primary)] cursor-pointer"
             title="Open selected part on standalone CAD macro inspection bench"
           >
             <Maximize2 className="h-3 w-3 shrink-0" />
@@ -209,7 +209,7 @@ export function PartsLeftTreePanel({
           hint="Hides surrounding hardware to spotlight only the selected component."
         />
 
-        <div className="pt-2 border-t border-[var(--cae-border-hairline)] flex flex-col gap-1.5">
+        <div className="pt-2 border-t border-[var(--cae-border-subtle)] flex flex-col gap-1.5">
           <div className="relative flex items-center">
             <label htmlFor="parts-health-search" className="sr-only">
               Search 24 EV parts
@@ -221,7 +221,7 @@ export function PartsLeftTreePanel({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter parts..."
-              className="w-full border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] pl-6 pr-2 py-1 text-[10px] cae-telemetry text-[var(--cae-text-primary)] placeholder:text-[var(--cae-text-muted)] focus:border-[var(--cae-accent-cyan-border)]"
+              className="w-full h-6 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] pl-6 pr-2 text-[10px] cae-telemetry text-[var(--cae-text-primary)] placeholder:text-[var(--cae-text-muted)] focus:border-[var(--cae-accent-primary)] focus:outline-none"
             />
           </div>
 
@@ -230,7 +230,7 @@ export function PartsLeftTreePanel({
             data-active={alertsOnly ? 'true' : 'false'}
             data-tone="amber"
             onClick={() => setAlertsOnly((prev) => !prev)}
-            className="cae-detent w-full h-6 px-2 justify-between text-[9px] cae-status uppercase"
+            className="cae-detent w-full h-6 px-2 justify-between text-[9.5px] cae-status uppercase cursor-pointer"
           >
             <span className="flex items-center gap-1 min-w-0 truncate">
               <Filter className="h-2.5 w-2.5 shrink-0" />
@@ -242,12 +242,12 @@ export function PartsLeftTreePanel({
       </section>
 
       <section
-        className="cae-panel divide-y divide-[var(--cae-border-hairline)]"
+        className="divide-y divide-[var(--cae-border-hairline)]"
         onMouseLeave={() => onHoverPart?.(null)}
       >
-        <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[9px] cae-status uppercase tracking-wider text-[var(--cae-text-secondary)]">
+        <div className="px-3 py-1.5 bg-[var(--cae-bg-raised)] flex items-center justify-between gap-2 text-[8.5px] cae-status font-semibold uppercase tracking-[0.08em] text-[var(--cae-text-secondary)]">
           <span className="truncate">COMPONENT</span>
-          <span className="shrink-0">TEMP · SOH</span>
+          <span className="shrink-0">TEMP · SOH / STATUS</span>
         </div>
 
         {SUBSYSTEM_ORDER.map((group) => {
@@ -256,7 +256,7 @@ export function PartsLeftTreePanel({
           if (groupParts.length === 0) return null
           return (
             <div key={group} className="flex flex-col">
-              <div className="bg-[var(--cae-bg-elevated)] px-2.5 py-1 flex items-center justify-between text-[8px] cae-status uppercase tracking-widest text-[var(--cae-text-muted)]">
+              <div className="bg-[var(--cae-bg-recessed)] border-b border-[var(--cae-border-subtle)] px-3 py-1 flex items-center justify-between text-[8.5px] cae-status font-semibold uppercase tracking-[0.08em] text-[var(--cae-text-muted)]">
                 <span className="truncate">{group}</span>
                 <span className="cae-telemetry shrink-0">
                   {groupParts.length === allGroupParts.length
@@ -269,55 +269,78 @@ export function PartsLeftTreePanel({
                   const isSelected = part.part_id === selectedPartId
                   const isHovered = part.part_id === hoveredPartId
                   const dotColor = statusColor(part.status)
+                  const tone = statusToCaeTone(part.status)
                   const partIsolated = isolatedPartId === part.part_id
                   const clampedHealth = Math.min(Math.max(part.health_pct, 0), 100)
                   return (
-                    <button
+                    <div
                       key={part.part_id}
-                      ref={(el) => {
-                        itemButtonRefs.current[part.part_id] = el
-                      }}
-                      type="button"
                       onMouseEnter={() => onHoverPart?.(part.part_id)}
                       onMouseLeave={() => onHoverPart?.(null)}
-                      onClick={() => onSelectPart(part.part_id)}
-                      className={`w-full px-2.5 py-1.5 flex flex-col gap-1 text-left transition-colors border-l-2 ${
+                      className={`group flex items-stretch border-l-2 transition-colors ${
                         isSelected
-                          ? 'bg-[var(--cae-bg-elevated)] border-l-[var(--cae-accent-cyan)]'
+                          ? 'bg-[var(--cae-bg-raised)] border-l-[var(--cae-accent-primary)]'
                           : isHovered
-                            ? 'bg-[var(--cae-bg-hover)] border-l-[#7dd3fc]'
-                            : 'bg-[var(--cae-bg-chassis)] hover:bg-[var(--cae-bg-hover)] border-l-transparent'
+                            ? 'bg-[var(--cae-bg-hover)] border-l-[var(--cae-border-active)]'
+                            : 'bg-[var(--cae-bg-panel)] hover:bg-[var(--cae-bg-hover)] border-l-transparent'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className="h-1.5 w-1.5 shrink-0"
-                            style={{ backgroundColor: dotColor }}
+                      <button
+                        ref={(el) => {
+                          itemButtonRefs.current[part.part_id] = el
+                        }}
+                        type="button"
+                        onClick={() => onSelectPart(part.part_id)}
+                        className="flex-1 min-w-0 px-2.5 py-1.5 flex flex-col gap-1 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className="h-1.5 w-1.5 rounded-[1px] shrink-0"
+                              style={{ backgroundColor: dotColor }}
+                            />
+                            <span className="text-[10.5px] cae-status text-[var(--cae-text-primary)] truncate">
+                              {part.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 cae-telemetry text-[9.5px]">
+                            {partIsolated && (
+                              <Focus className="h-2.5 w-2.5 text-[var(--cae-accent-primary)]" />
+                            )}
+                            <span className="text-[var(--cae-text-secondary)]">
+                              {part.temp_c.toFixed(0)}°C
+                            </span>
+                            <CaeStatusBadge
+                              label={`${clampedHealth.toFixed(0)}%`}
+                              tone={tone}
+                            />
+                          </div>
+                        </div>
+                        <div className="h-[2px] w-full rounded-[1px] bg-[var(--cae-bg-recessed)] overflow-hidden">
+                          <div
+                            className="h-full transition-[width] duration-150"
+                            style={{ width: `${clampedHealth}%`, backgroundColor: dotColor }}
                           />
-                          <span className="text-[10px] cae-status text-[var(--cae-text-primary)] truncate">
-                            {part.name}
-                          </span>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0 cae-telemetry text-[9px]">
-                          {partIsolated && (
-                            <Focus className="h-2.5 w-2.5 text-[var(--cae-accent-cyan)]" />
-                          )}
-                          <span className="text-[var(--cae-text-secondary)]">
-                            {part.temp_c.toFixed(0)}°
-                          </span>
-                          <span className="font-semibold" style={{ color: dotColor }}>
-                            {clampedHealth.toFixed(0)}%
-                          </span>
-                        </div>
-                      </div>
-                      <div className="h-[2px] w-full bg-[var(--cae-bg-recessed)]">
-                        <div
-                          className="h-full transition-[width] duration-150"
-                          style={{ width: `${clampedHealth}%`, backgroundColor: dotColor }}
-                        />
-                      </div>
-                    </button>
+                      </button>
+
+                      {onInspect3D && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectPart(part.part_id)
+                            onInspect3D(part.part_id)
+                          }}
+                          title={`Inspect ${part.name} on standalone 3D bench`}
+                          aria-label={`Inspect ${part.name} in 3D bench`}
+                          className={`shrink-0 w-6 border-l border-[var(--cae-border-subtle)] flex items-center justify-center text-[var(--cae-text-muted)] hover:text-[var(--cae-accent-primary)] hover:bg-[var(--cae-bg-recessed)] transition-colors cursor-pointer ${
+                            isSelected ? 'opacity-100' : 'opacity-40 group-hover:opacity-100'
+                          }`}
+                        >
+                          <Maximize2 className="h-2.5 w-2.5" />
+                        </button>
+                      )}
+                    </div>
                   )
                 })}
               </div>
@@ -362,10 +385,10 @@ function PartTempSparkline({
     ctx.save()
     ctx.scale(dpr, dpr)
     ctx.clearRect(0, 0, width, height)
-    ctx.fillStyle = '#080a0d'
+    ctx.fillStyle = '#0c0e11'
     ctx.fillRect(0, 0, width, height)
 
-    ctx.strokeStyle = '#181c24'
+    ctx.strokeStyle = '#20252d'
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(0, height / 2)
@@ -417,7 +440,7 @@ function PartTempSparkline({
   return (
     <canvas
       ref={canvasRef}
-      className="h-10 w-full border border-[var(--cae-border-hairline)] block"
+      className="h-10 w-full border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] block"
     />
   )
 }
@@ -460,10 +483,10 @@ export function PartsRightInspectorPanel({
 
   if (part === undefined) {
     return (
-      <div className="p-3.5">
-        <section className="cae-panel p-3.5 text-[10px] cae-status text-[var(--cae-text-secondary)]">
+      <div className="p-3">
+        <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] p-3 text-[10px] cae-status text-[var(--cae-text-secondary)]">
           SELECT ANY 3D COMPONENT TO INSPECT TELEMETRY &amp; RUN DIAGNOSTICS.
-        </section>
+        </div>
       </div>
     )
   }
@@ -472,7 +495,7 @@ export function PartsRightInspectorPanel({
   const specLabel =
     catalogItem?.specs.find((s) => s.spec_id === part.active_spec)?.label ?? part.active_spec
 
-  const sohRadius = 33
+  const sohRadius = 31
   const sohCirc = 2 * Math.PI * sohRadius
   const clampedHealth = Math.min(Math.max(part.health_pct, 0), 100)
   const sohDash = sohCirc * (clampedHealth / 100)
@@ -526,22 +549,22 @@ export function PartsRightInspectorPanel({
   }
 
   return (
-    <div className="p-3.5 space-y-3">
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+    <div className="divide-y divide-[var(--cae-border-hairline)]">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <CaeSectionHeader
           title="PART HEALTH INSPECTOR"
           right={<CaeStatusBadge label={part.status} tone={statusToCaeTone(part.status)} />}
         />
 
         <div className="flex flex-col gap-1 min-w-0">
-          <span className="text-[9px] cae-status uppercase text-[var(--cae-text-muted)] truncate">
+          <span className="text-[8.5px] cae-status uppercase tracking-[0.08em] text-[var(--cae-text-muted)] truncate">
             {part.subsystem}
           </span>
           <span className="text-xs cae-status font-semibold text-[var(--cae-text-primary)] leading-tight">
             {part.name}
           </span>
           <div className="mt-0.5 flex items-center justify-between gap-1.5 flex-wrap min-w-0">
-            <span className="border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-elevated)] px-1.5 py-0.5 text-[9px] cae-telemetry text-[var(--cae-accent-cyan)] truncate max-w-full">
+            <span className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] px-1.5 py-0.5 text-[9.5px] cae-telemetry text-[var(--cae-accent-primary)] truncate max-w-full">
               {specLabel}
             </span>
             {onInspect3D && (
@@ -550,7 +573,7 @@ export function PartsRightInspectorPanel({
                 data-active="false"
                 data-tone="cyan"
                 onClick={() => onInspect3D(part.part_id)}
-                className="cae-detent h-6 px-2 gap-1 text-[9px] cae-status uppercase text-[var(--cae-accent-cyan)] shrink-0"
+                className="cae-detent h-6 px-2 gap-1 text-[9.5px] cae-status uppercase text-[var(--cae-accent-primary)] shrink-0 cursor-pointer"
                 title="Open component on standalone CAD macro bench"
               >
                 <Maximize2 className="h-2.5 w-2.5 shrink-0" />
@@ -560,30 +583,30 @@ export function PartsRightInspectorPanel({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 py-2 border-y border-[var(--cae-border-hairline)]">
-          <div className="relative h-20 w-20 shrink-0 flex items-center justify-center">
-            <svg viewBox="0 0 80 80" className="h-20 w-20">
+        <div className="flex items-center gap-2.5 py-2 border-y border-[var(--cae-border-subtle)]">
+          <div className="relative h-16 w-16 shrink-0 flex items-center justify-center">
+            <svg viewBox="0 0 76 76" className="h-16 w-16">
               <circle
-                cx="40"
-                cy="40"
+                cx="38"
+                cy="38"
                 r={sohRadius}
                 fill="none"
-                stroke="#181c24"
-                strokeWidth="6"
+                stroke="#20252d"
+                strokeWidth="5.5"
               />
               <circle
-                cx="40"
-                cy="40"
+                cx="38"
+                cy="38"
                 r={sohRadius}
                 fill="none"
                 stroke={badgeColor}
-                strokeWidth="6"
+                strokeWidth="5.5"
                 strokeDasharray={`${sohDash} ${sohCirc}`}
-                transform="rotate(-90 40 40)"
+                transform="rotate(-90 38 38)"
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-sm cae-telemetry font-semibold text-[var(--cae-text-primary)]">
+              <span className="text-xs cae-telemetry font-semibold text-[var(--cae-text-primary)]">
                 {clampedHealth.toFixed(1)}%
               </span>
               <span className="text-[8px] cae-status uppercase text-[var(--cae-text-muted)]">
@@ -592,14 +615,14 @@ export function PartsRightInspectorPanel({
             </div>
           </div>
 
-          <div className="flex-1 min-w-0 divide-y divide-[var(--cae-border-subtle)] border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] text-[10px] cae-telemetry">
+          <div className="flex-1 min-w-0 divide-y divide-[var(--cae-border-subtle)] border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] text-[10px] cae-telemetry">
             <div className="px-2 py-1 flex items-center justify-between">
               <span className="text-[var(--cae-text-secondary)]">STRESS</span>
               <span className="text-[var(--cae-text-primary)] font-semibold">{stressPct}%</span>
             </div>
             <div className="px-2 py-1 flex items-center justify-between">
               <span className="text-[var(--cae-text-secondary)]">EFF</span>
-              <span className="text-[var(--cae-accent-cyan)] font-semibold">
+              <span className="text-[var(--cae-accent-primary)] font-semibold">
                 {part.efficiency_pct.toFixed(1)}%
               </span>
             </div>
@@ -615,7 +638,7 @@ export function PartsRightInspectorPanel({
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between text-[9px] cae-status uppercase tracking-wider text-[var(--cae-text-secondary)]">
             <span className="flex items-center gap-1">
-              <Thermometer className="h-3 w-3 text-[var(--cae-accent-cyan)]" />
+              <Thermometer className="h-3 w-3 text-[var(--cae-accent-primary)]" />
               <span>THERMAL TRACE</span>
             </span>
             <span className="text-xs font-semibold cae-telemetry text-[var(--cae-text-primary)]">
@@ -630,22 +653,22 @@ export function PartsRightInspectorPanel({
             <span>LOAD STRESS INDEX</span>
             <span className="cae-telemetry text-[var(--cae-text-primary)]">{stressPct}%</span>
           </div>
-          <div className="grid grid-cols-12 gap-0.5 border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-recessed)] p-0.5">
+          <div className="grid grid-cols-12 gap-0.5 border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] p-0.5">
             {Array.from({ length: STRESS_SEGMENTS }, (_, idx) => {
               const threshold = ((idx + 1) / STRESS_SEGMENTS) * 100
               const filled = stressPct >= threshold - 4
               const segColor =
                 idx >= 9
-                  ? 'var(--cae-accent-crimson)'
+                  ? 'var(--cae-status-fault)'
                   : idx >= 5
-                    ? 'var(--cae-accent-amber)'
-                    : 'var(--cae-accent-cyan)'
+                    ? 'var(--cae-status-caution)'
+                    : 'var(--cae-accent-primary)'
               return (
                 <div
                   key={idx}
-                  className="h-1.5"
+                  className="h-1.5 rounded-[1px]"
                   style={{
-                    backgroundColor: filled ? segColor : 'var(--cae-bg-elevated)',
+                    backgroundColor: filled ? segColor : 'var(--cae-bg-raised)',
                   }}
                 />
               )
@@ -654,7 +677,7 @@ export function PartsRightInspectorPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <CaeSectionHeader
           icon={AlertTriangle}
           title="ACTIVE PART DTCS"
@@ -668,11 +691,11 @@ export function PartsRightInspectorPanel({
         />
 
         {part.dtc_codes.length === 0 ? (
-          <div className="cae-well px-2.5 py-1.5 text-[10px] cae-status text-[var(--cae-accent-cyan)]">
+          <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] px-2.5 py-1.5 text-[10px] cae-status text-[var(--cae-status-nominal)]">
             ZERO ACTIVE DIAGNOSTIC TROUBLE CODES
           </div>
         ) : (
-          <div className="divide-y divide-[var(--cae-border-hairline)] border border-[var(--cae-accent-crimson-border)] bg-[var(--cae-bg-recessed)]">
+          <div className="divide-y divide-[var(--cae-border-subtle)] border border-[var(--cae-status-fault-border)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)]">
             {part.dtc_codes.map((code) => (
               <div
                 key={code}
@@ -685,13 +708,13 @@ export function PartsRightInspectorPanel({
         )}
       </section>
 
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <CaeSectionHeader icon={Cpu} title="SENSOR BUS TELEMETRY" />
 
-        <div className="border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-chassis)] divide-y divide-[var(--cae-border-subtle)] text-[10px] cae-telemetry">
+        <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] divide-y divide-[var(--cae-border-subtle)] text-[10px] cae-telemetry">
           {metricEntries.map(([key, val]) => (
-            <div key={key} className="px-2.5 py-1.5 flex items-center justify-between gap-2 min-w-0">
-              <span className="text-[9px] uppercase text-[var(--cae-text-secondary)] truncate">
+            <div key={key} className="px-2.5 py-1 flex items-center justify-between gap-2 min-w-0">
+              <span className="text-[9px] cae-status uppercase text-[var(--cae-text-secondary)] truncate">
                 {key.replaceAll('_', ' ')}
               </span>
               <span className="font-semibold text-[var(--cae-text-primary)] shrink-0">
@@ -702,7 +725,7 @@ export function PartsRightInspectorPanel({
         </div>
       </section>
 
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
@@ -710,7 +733,7 @@ export function PartsRightInspectorPanel({
             data-tone="cyan"
             disabled={inspectLoading}
             onClick={() => void runSelfTest()}
-            className="cae-detent h-7 px-2 gap-1 text-[9px] cae-status uppercase text-[var(--cae-accent-cyan)]"
+            className="cae-detent h-6 px-2 gap-1 text-[9.5px] cae-status uppercase text-[var(--cae-accent-primary)] cursor-pointer"
           >
             <CheckCircle2 className="h-3 w-3 shrink-0" />
             <span>{inspectLoading ? 'TESTING...' : 'SELF-TEST'}</span>
@@ -727,9 +750,9 @@ export function PartsRightInspectorPanel({
                 onRepairPart(part.part_id)
               }
             }}
-            className="cae-detent h-7 px-2 gap-1 text-[9px] cae-status uppercase text-[var(--cae-text-primary)]"
+            className="cae-detent h-6 px-2 gap-1 text-[9.5px] cae-status uppercase text-[var(--cae-text-primary)] cursor-pointer"
           >
-            <Wrench className="h-3 w-3 shrink-0 text-[var(--cae-accent-cyan)]" />
+            <Wrench className="h-3 w-3 shrink-0 text-[var(--cae-accent-primary)]" />
             <span className="truncate">
               {isLegacyPartId(part.part_id) ? 'REPAIR' : 'COUPLED'}
             </span>
@@ -748,20 +771,20 @@ export function PartsRightInspectorPanel({
         />
 
         {inspectError !== null && (
-          <div className="border border-[var(--cae-accent-crimson-border)] bg-[var(--cae-bg-recessed)] p-2 text-[10px] cae-telemetry text-[var(--cae-accent-crimson)]">
+          <div className="border border-[var(--cae-status-fault-border)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-status-fault-bg)] p-2 text-[10px] cae-telemetry text-[var(--cae-status-fault)]">
             {inspectError}
           </div>
         )}
 
         {scopedResult !== null && (
-          <div className="cae-well p-2.5 flex flex-col gap-1.5 cae-telemetry">
+          <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] p-2 flex flex-col gap-1.5 cae-telemetry">
             <div className="flex items-center justify-between text-[9px] border-b border-[var(--cae-border-hairline)] pb-1">
-              <span className="text-[var(--cae-text-secondary)]">BENCH SELF-TEST</span>
+              <span className="cae-status text-[var(--cae-text-secondary)]">BENCH SELF-TEST</span>
               <CaeStatusBadge
                 label={scopedResult.overall_result}
                 tone={
                   scopedResult.overall_result === 'PASS'
-                    ? 'cyan'
+                    ? 'emerald'
                     : scopedResult.overall_result === 'FAIL'
                       ? 'crimson'
                       : 'amber'
@@ -769,7 +792,7 @@ export function PartsRightInspectorPanel({
               />
             </div>
 
-            <div className="divide-y divide-[var(--cae-border-subtle)] text-[9px]">
+            <div className="divide-y divide-[var(--cae-border-subtle)] text-[9.5px]">
               {scopedResult.checks.map((chk) => (
                 <div key={chk.check} className="py-1 flex items-center justify-between gap-2">
                   <span className="text-[var(--cae-text-primary)] truncate">{chk.check}</span>
@@ -780,7 +803,7 @@ export function PartsRightInspectorPanel({
               ))}
             </div>
 
-            <div className="text-[9px] text-[var(--cae-text-secondary)] pt-1 border-t border-[var(--cae-border-hairline)]">
+            <div className="text-[9.5px] text-[var(--cae-text-secondary)] pt-1 border-t border-[var(--cae-border-hairline)]">
               {scopedResult.recommended_action}
             </div>
           </div>

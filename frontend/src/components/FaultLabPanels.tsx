@@ -150,9 +150,17 @@ export function FaultLabLeftSwitchesPanel({
   const activeFaultSet = new Set(frame?.active_faults ?? [])
   const overloadActive = activeFaultSet.has('aggressive_thermal_load')
 
+  const isPartFaultActive = (partId: PartId) =>
+    activeFaultSet.has(`${partId}_fault`) ||
+    (partId === 'battery_pack' && activeFaultSet.has('hot_cell_mod04')) ||
+    (partId === 'cooling_loop' && activeFaultSet.has('coolant_pump_failure'))
+
+  const totalInjectedCount =
+    catalog.filter((entry) => isPartFaultActive(entry.part_id)).length + (overloadActive ? 1 : 0)
+
   return (
-    <div className="p-3.5 space-y-3">
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+    <div className="divide-y divide-[var(--cae-border-hairline)]">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <CaeSectionHeader
           icon={Flame}
           title="STRESS PRESETS"
@@ -185,7 +193,7 @@ export function FaultLabLeftSwitchesPanel({
                     onApplyStressScenario(scen.presetId, matched?.config, scen.overload)
                     onInspectFaultPart?.(scen.focusPartId)
                   }}
-                  className="cae-detent w-full p-2 flex-col items-start text-left"
+                  className="cae-detent w-full px-2.5 py-1.5 flex-col items-start text-left cursor-pointer"
                 >
                   <div className="text-[10px] cae-status font-semibold text-[var(--cae-text-primary)] truncate w-full">
                     {scen.label}
@@ -217,10 +225,11 @@ export function FaultLabLeftSwitchesPanel({
                 onClearIsolation?.()
               }
             }}
-            className="w-full border bg-[var(--cae-bg-chassis)] hover:bg-[var(--cae-bg-hover)] p-2 flex items-center justify-between gap-2 cursor-pointer transition-colors"
+            className="w-full border rounded-[var(--cae-radius-xs)] px-2.5 py-1.5 flex items-center justify-between gap-2 cursor-pointer transition-colors"
             style={{
+              backgroundColor: overloadActive ? 'var(--cae-status-fault-bg)' : 'var(--cae-bg-recessed)',
               borderColor: overloadActive
-                ? 'var(--cae-accent-crimson-border)'
+                ? 'var(--cae-status-fault-border)'
                 : 'var(--cae-border-hairline)',
             }}
           >
@@ -252,43 +261,61 @@ export function FaultLabLeftSwitchesPanel({
       </section>
 
       <section
-        className="cae-panel divide-y divide-[var(--cae-border-hairline)]"
+        className="divide-y divide-[var(--cae-border-hairline)]"
         onMouseLeave={() => onHoverPart?.(null)}
       >
-        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[10px] cae-status font-semibold uppercase tracking-wider text-[var(--cae-text-secondary)] min-w-0">
-            <ShieldAlert className="h-3.5 w-3.5 text-[var(--cae-accent-crimson)] shrink-0" />
-            <span className="truncate">FAULT SWITCHES</span>
+        <div className="px-3 py-2 bg-[var(--cae-bg-raised)] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[10px] cae-status font-semibold uppercase tracking-[0.08em] text-[var(--cae-text-secondary)] min-w-0">
+            <ShieldAlert className="h-3.5 w-3.5 text-[var(--cae-status-fault)] shrink-0" />
+            <span className="truncate">FAULT MATRIX</span>
           </div>
-          {isolatedPartId !== null && onClearIsolation && (
-            <button
-              type="button"
-              data-active="true"
-              data-tone="cyan"
-              onClick={onClearIsolation}
-              className="cae-detent h-5 px-1.5 gap-1 text-[8px] cae-status uppercase shrink-0"
-              title="Exit 3D fault isolation and show entire vehicle"
-            >
-              <Focus className="h-2.5 w-2.5" />
-              <span>SHOW ALL</span>
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <CaeStatusBadge
+              label={`${totalInjectedCount} ON`}
+              tone={totalInjectedCount > 0 ? 'crimson' : 'muted'}
+            />
+            {isolatedPartId !== null && onClearIsolation && (
+              <button
+                type="button"
+                data-active="true"
+                data-tone="cyan"
+                onClick={onClearIsolation}
+                className="cae-detent h-5 px-1.5 gap-1 text-[8.5px] cae-status uppercase shrink-0 cursor-pointer"
+                title="Exit 3D fault isolation and show entire vehicle"
+              >
+                <Focus className="h-2.5 w-2.5" />
+                <span>SHOW ALL</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="px-3 py-1 bg-[var(--cae-bg-panel)] grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-[8px] cae-status font-semibold uppercase tracking-[0.08em] text-[var(--cae-text-muted)]">
+          <span>SUBSYSTEM / FAULT CHANNEL</span>
+          <span>TEMP · SOH · ARM</span>
         </div>
 
         {SUBSYSTEM_GROUPS.map((group) => {
           const groupEntries = catalog.filter((entry) => entry.subsystem === group)
+          const groupActiveCount = groupEntries.filter((entry) => isPartFaultActive(entry.part_id)).length
           return (
             <div key={group} className="flex flex-col">
-              <div className="bg-[var(--cae-bg-elevated)] px-2.5 py-1 text-[8px] cae-status uppercase tracking-widest text-[var(--cae-text-muted)]">
-                {group}
+              <div className="bg-[var(--cae-bg-recessed)] border-b border-[var(--cae-border-subtle)] px-3 py-1 flex items-center justify-between text-[8.5px] cae-status font-semibold uppercase tracking-[0.08em] text-[var(--cae-text-muted)]">
+                <span className="truncate">{group}</span>
+                <span
+                  className="cae-telemetry shrink-0"
+                  style={{
+                    color:
+                      groupActiveCount > 0 ? 'var(--cae-status-fault)' : 'var(--cae-text-muted)',
+                  }}
+                >
+                  {groupActiveCount}/{groupEntries.length} ARMED
+                </span>
               </div>
               <div className="divide-y divide-[var(--cae-border-subtle)]">
                 {groupEntries.map((entry) => {
                   const live = partMap.get(entry.part_id)
-                  const active =
-                    activeFaultSet.has(`${entry.part_id}_fault`) ||
-                    (entry.part_id === 'battery_pack' && activeFaultSet.has('hot_cell_mod04')) ||
-                    (entry.part_id === 'cooling_loop' && activeFaultSet.has('coolant_pump_failure'))
+                  const active = isPartFaultActive(entry.part_id)
                   const hasAutoDtc = (live?.dtc_codes.length ?? 0) > 0 && !active
                   const isFocused = focusedFaultPartId === entry.part_id
                   const isHovered = hoveredFaultPartId === entry.part_id
@@ -306,50 +333,61 @@ export function FaultLabLeftSwitchesPanel({
                         onSelectPart(entry.part_id)
                         onInspectFaultPart?.(entry.part_id)
                       }}
-                      className={`px-2.5 py-2 flex flex-col gap-1.5 cursor-pointer transition-colors border-l-2 ${
+                      className={`px-2.5 py-1.5 flex flex-col gap-1 cursor-pointer transition-colors border-l-2 ${
                         active
-                          ? 'bg-[#191014] border-l-[var(--cae-accent-crimson)]'
+                          ? 'bg-[var(--cae-status-fault-bg)] border-l-[var(--cae-status-fault)]'
                           : isFocused
-                            ? 'bg-[var(--cae-bg-elevated)] border-l-[var(--cae-accent-cyan)]'
+                            ? 'bg-[var(--cae-bg-raised)] border-l-[var(--cae-accent-primary)]'
                             : isHovered
-                              ? 'bg-[var(--cae-bg-hover)] border-l-[#7dd3fc]'
-                              : 'bg-[var(--cae-bg-chassis)] hover:bg-[var(--cae-bg-hover)] border-l-transparent'
+                              ? 'bg-[var(--cae-bg-hover)] border-l-[var(--cae-border-active)]'
+                              : 'bg-[var(--cae-bg-panel)] hover:bg-[var(--cae-bg-hover)] border-l-transparent'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1 min-w-0">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className="h-1.5 w-1.5 rounded-[1px] shrink-0"
+                              style={{
+                                backgroundColor: active
+                                  ? 'var(--cae-status-fault)'
+                                  : hasAutoDtc
+                                    ? 'var(--cae-status-caution)'
+                                    : 'var(--cae-border-strong)',
+                              }}
+                            />
                             <span className="text-[10px] cae-status font-semibold text-[var(--cae-text-primary)] truncate">
                               {entry.fault_label}
                             </span>
                             {active && <CaeStatusBadge label="FAULT" tone="crimson" />}
                             {hasAutoDtc && <CaeStatusBadge label="DTC" tone="amber" />}
                             {isIso && (
-                              <Focus className="h-2.5 w-2.5 text-[var(--cae-accent-cyan)] shrink-0" />
+                              <Focus className="h-2.5 w-2.5 text-[var(--cae-accent-primary)] shrink-0" />
                             )}
-                          </div>
-                          <div className="text-[9px] cae-telemetry text-[var(--cae-text-secondary)] mt-0.5 flex items-center gap-2">
-                            <span>{(live?.temp_c ?? 25).toFixed(1)}°C</span>
-                            <span>{(live?.health_pct ?? 100).toFixed(1)}% SoH</span>
                           </div>
                         </div>
 
-                        <CaeTactileSwitch
-                          checked={active}
-                          tone="crimson"
-                          ariaLabel={`Toggle ${entry.fault_label}`}
-                          stopPropagation
-                          onToggle={() => {
-                            const nextActive = !active
-                            onSelectPart(entry.part_id)
-                            onTriggerPartFault(entry.part_id, nextActive)
-                            if (nextActive) {
-                              onInspectFaultPart?.(entry.part_id)
-                            } else if (isolatedPartId === entry.part_id) {
-                              onClearIsolation?.()
-                            }
-                          }}
-                        />
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[9px] cae-telemetry text-[var(--cae-text-secondary)]">
+                            {(live?.temp_c ?? 25).toFixed(0)}°C · {(live?.health_pct ?? 100).toFixed(0)}%
+                          </span>
+                          <CaeTactileSwitch
+                            checked={active}
+                            tone="crimson"
+                            ariaLabel={`Toggle ${entry.fault_label}`}
+                            stopPropagation
+                            onToggle={() => {
+                              const nextActive = !active
+                              onSelectPart(entry.part_id)
+                              onTriggerPartFault(entry.part_id, nextActive)
+                              if (nextActive) {
+                                onInspectFaultPart?.(entry.part_id)
+                              } else if (isolatedPartId === entry.part_id) {
+                                onClearIsolation?.()
+                              }
+                            }}
+                          />
+                        </div>
                       </div>
 
                       <ToggleHint
@@ -394,10 +432,10 @@ export function FaultLabRightDiagnosticsPanel({
   const riskTone = riskScore >= 0.75 ? 'crimson' : riskScore >= 0.4 ? 'amber' : 'cyan'
   const riskColor =
     riskTone === 'crimson'
-      ? 'var(--cae-accent-crimson)'
+      ? 'var(--cae-status-fault)'
       : riskTone === 'amber'
-        ? 'var(--cae-accent-amber)'
-        : 'var(--cae-accent-cyan)'
+        ? 'var(--cae-status-caution)'
+        : 'var(--cae-accent-primary)'
   const riskTier = riskScore >= 0.75 ? 'CRITICAL' : riskScore >= 0.4 ? 'ELEVATED' : 'NOMINAL'
 
   const resolvePartIdForAlert = (alertStr: string): PartId | null => {
@@ -411,10 +449,10 @@ export function FaultLabRightDiagnosticsPanel({
   const recentEvents = eventLog.slice(0, 24)
 
   return (
-    <div className="p-3.5 space-y-3">
+    <div className="divide-y divide-[var(--cae-border-hairline)]">
       <section
-        className={`cae-panel p-3.5 flex flex-col gap-2.5 transition-colors ${
-          highlightRisk ? 'border-[var(--cae-accent-cyan-border)] bg-[var(--cae-bg-elevated)]' : ''
+        className={`px-3 py-2.5 flex flex-col gap-2 transition-colors ${
+          highlightRisk ? 'bg-[var(--cae-bg-raised)]' : ''
         }`}
       >
         <CaeSectionHeader
@@ -423,13 +461,13 @@ export function FaultLabRightDiagnosticsPanel({
         />
 
         <div className="flex items-baseline justify-between cae-telemetry">
-          <span className="text-xl font-semibold text-[var(--cae-text-primary)]">{riskPct}%</span>
+          <span className="text-lg font-semibold text-[var(--cae-text-primary)]">{riskPct}%</span>
           <span className="text-[10px] text-[var(--cae-text-secondary)]">
             VEH HEALTH {(frame?.vehicle_health_score ?? 100).toFixed(1)}%
           </span>
         </div>
 
-        <div className="h-2 w-full bg-[var(--cae-bg-recessed)] border border-[var(--cae-border-hairline)]">
+        <div className="h-1.5 w-full rounded-[1px] bg-[var(--cae-bg-recessed)] border border-[var(--cae-border-hairline)]">
           <div
             className="h-full transition-all duration-150"
             style={{ width: `${riskPct}%`, backgroundColor: riskColor }}
@@ -443,7 +481,7 @@ export function FaultLabRightDiagnosticsPanel({
       </section>
 
       <section
-        className="cae-panel p-3.5 flex flex-col gap-2.5"
+        className="px-3 py-2.5 flex flex-col gap-2"
         onMouseLeave={() => onHoverPart?.(null)}
       >
         <CaeSectionHeader
@@ -458,51 +496,53 @@ export function FaultLabRightDiagnosticsPanel({
           }
         />
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           {dtcAlerts.length === 0 ? (
-            <div className="cae-well p-2.5 text-[10px] cae-status text-[var(--cae-accent-cyan)]">
+            <div className="border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] px-2.5 py-1.5 text-[10px] cae-status text-[var(--cae-status-nominal)]">
               ALL SYSTEMS NOMINAL :: ZERO DTCS
             </div>
           ) : (
-            dtcAlerts.map((alertStr) => {
-              const splitIdx = alertStr.indexOf(' ')
-              const code = splitIdx > 0 ? alertStr.slice(0, splitIdx) : alertStr
-              const desc = splitIdx > 0 ? alertStr.slice(splitIdx + 1) : ''
-              const targetPart = resolvePartIdForAlert(alertStr)
-              return (
-                <button
-                  key={alertStr}
-                  type="button"
-                  onMouseEnter={() => {
-                    if (targetPart !== null) onHoverPart?.(targetPart)
-                  }}
-                  onMouseLeave={() => onHoverPart?.(null)}
-                  onClick={() => {
-                    if (targetPart !== null) {
-                      onInspectFailingPart(targetPart)
-                    }
-                  }}
-                  className="border border-[var(--cae-accent-crimson-border)] bg-[var(--cae-bg-recessed)] hover:bg-[var(--cae-bg-elevated)] p-2 flex items-center justify-between gap-2 text-left transition-colors"
-                >
-                  <div className="flex items-center gap-1.5 min-w-0 text-[10px] cae-telemetry">
-                    <span className="px-1 py-0.5 font-semibold shrink-0 bg-[var(--cae-accent-crimson)] text-[var(--cae-text-inverse)]">
-                      {code}
-                    </span>
-                    <span className="text-[var(--cae-text-primary)] truncate">{desc}</span>
-                  </div>
-                  {targetPart !== null && (
-                    <span className="text-[8px] cae-status uppercase text-[var(--cae-accent-cyan)] shrink-0">
-                      ISOLATE
-                    </span>
-                  )}
-                </button>
-              )
-            })
+            <div className="border border-[var(--cae-status-fault-border)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] divide-y divide-[var(--cae-border-subtle)]">
+              {dtcAlerts.map((alertStr) => {
+                const splitIdx = alertStr.indexOf(' ')
+                const code = splitIdx > 0 ? alertStr.slice(0, splitIdx) : alertStr
+                const desc = splitIdx > 0 ? alertStr.slice(splitIdx + 1) : ''
+                const targetPart = resolvePartIdForAlert(alertStr)
+                return (
+                  <button
+                    key={alertStr}
+                    type="button"
+                    onMouseEnter={() => {
+                      if (targetPart !== null) onHoverPart?.(targetPart)
+                    }}
+                    onMouseLeave={() => onHoverPart?.(null)}
+                    onClick={() => {
+                      if (targetPart !== null) {
+                        onInspectFailingPart(targetPart)
+                      }
+                    }}
+                    className="w-full hover:bg-[var(--cae-bg-hover)] px-2 py-1.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0 text-[10px] cae-telemetry">
+                      <span className="px-1 py-px rounded-[var(--cae-radius-xs)] font-semibold shrink-0 bg-[var(--cae-status-fault)] text-[var(--cae-text-inverse)]">
+                        {code}
+                      </span>
+                      <span className="text-[var(--cae-text-primary)] truncate">{desc}</span>
+                    </div>
+                    {targetPart !== null && (
+                      <span className="text-[8.5px] cae-status uppercase text-[var(--cae-accent-primary)] shrink-0">
+                        ISOLATE
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
           )}
         </div>
       </section>
 
-      <section className="cae-panel p-3.5 flex flex-col gap-2.5">
+      <section className="px-3 py-2.5 flex flex-col gap-2">
         <CaeSectionHeader
           icon={Terminal}
           title="EVENT LOG"
@@ -512,7 +552,7 @@ export function FaultLabRightDiagnosticsPanel({
               data-active="false"
               data-tone="cyan"
               onClick={onRepairAllParts}
-              className="cae-detent h-5 px-1.5 gap-1 text-[8px] cae-status uppercase text-[var(--cae-accent-cyan)] shrink-0"
+              className="cae-detent h-5 px-1.5 gap-1 text-[8.5px] cae-status uppercase text-[var(--cae-accent-primary)] shrink-0 cursor-pointer"
             >
               <Wrench className="h-2.5 w-2.5" />
               <span>CLEAR ALL</span>
@@ -525,7 +565,7 @@ export function FaultLabRightDiagnosticsPanel({
           hint="Resets all injected faults and restores temperatures and health."
         />
 
-        <div className="max-h-56 overflow-y-auto border border-[var(--cae-border-hairline)] bg-[var(--cae-bg-recessed)] divide-y divide-[var(--cae-border-subtle)] cae-telemetry text-[9px]">
+        <div className="max-h-56 overflow-y-auto border border-[var(--cae-border-hairline)] rounded-[var(--cae-radius-xs)] bg-[var(--cae-bg-recessed)] divide-y divide-[var(--cae-border-subtle)] cae-telemetry text-[9.5px]">
           {recentEvents.length === 0 ? (
             <div className="p-2.5 text-[var(--cae-text-muted)]">
               Awaiting telemetry stream events...
@@ -541,10 +581,10 @@ export function FaultLabRightDiagnosticsPanel({
               )
               const sevColor =
                 tone === 'crimson'
-                  ? 'var(--cae-accent-crimson)'
+                  ? 'var(--cae-status-fault)'
                   : tone === 'amber'
-                    ? 'var(--cae-accent-amber)'
-                    : 'var(--cae-accent-cyan)'
+                    ? 'var(--cae-status-caution)'
+                    : 'var(--cae-accent-primary)'
               return (
                 <div key={ev.id} className="px-2 py-1.5 flex items-start gap-1.5">
                   <span className="text-[var(--cae-text-muted)] shrink-0">
@@ -553,7 +593,9 @@ export function FaultLabRightDiagnosticsPanel({
                   <span className="font-semibold shrink-0" style={{ color: sevColor }}>
                     {ev.source}
                   </span>
-                  <span className="text-[var(--cae-text-primary)] leading-snug min-w-0 break-words">{ev.message}</span>
+                  <span className="text-[var(--cae-text-primary)] leading-snug min-w-0 break-words">
+                    {ev.message}
+                  </span>
                 </div>
               )
             })

@@ -65,9 +65,15 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
   const shellScaleX = t.rawLengthMm / Math.max(ref.length_mm, 1)
   const shellScaleZ = t.rawWidthMm / Math.max(ref.width_mm, 1)
   const shellHeightScale = t.rawHeightMm / Math.max(ref.height_mm, 1)
-  const shellRideDelta = ((t.rawClearanceMm - ref.ground_clearance_mm) / 1000.0) * 1.25
+  const shellRideDelta = Math.max(
+    -0.06,
+    ((t.rawClearanceMm - ref.ground_clearance_mm) / 1000.0) * 1.25,
+  )
   const isPickup = rig.archetype === 'pickup_utility'
-  const effectiveTrackDeltaZ = (t.rawTrackWidthMm / 1000.0) * 0.5 - BASE_TRACK_HALF_Z
+  const halfBodyWidthM = (t.rawWidthMm / 1000.0) * 0.5
+  const rawHalfTrackM = (t.rawTrackWidthMm / 1000.0) * 0.5
+  const clampedHalfTrackM = Math.max(0.68, Math.min(rawHalfTrackM, halfBodyWidthM - 0.085))
+  const effectiveTrackDeltaZ = clampedHalfTrackM - BASE_TRACK_HALF_Z
 
   const applyEntry = (entry: PartMovableEntry): void => {
     const ba = entry.baseAssembledPosition
@@ -166,7 +172,7 @@ export function applyProportionTransformToRig(rig: VehicleRig, t: ProportionTran
   // Dynamically align subframes, control arms, coilovers, sway bars, steering tie-rods, and CV half-shafts
   // to the active vehicle's wheelbase_mm, track_width_mm, and ground_clearance_mm.
   const kin = rig.specHooks.chassisKinematics
-  const halfTrackM = (t.rawTrackWidthMm / 1000.0) * 0.5
+  const halfTrackM = clampedHalfTrackM
   const trackRatio = Math.max(0.75, halfTrackM / BASE_TRACK_HALF_Z)
 
   kin.frontSubframe?.scale.set(1.0, 1.0, trackRatio)
@@ -271,6 +277,11 @@ export function swapRigShellArchetype(
   for (const grp of rig.shellGroups) {
     grp.traverse((obj) => {
       if (obj instanceof THREE.InstancedMesh) {
+        if (Array.isArray(obj.material)) {
+          for (const m of obj.material) mats.add(m)
+        } else {
+          mats.add(obj.material)
+        }
         obj.dispose()
       }
       if (
@@ -297,6 +308,7 @@ export function swapRigShellArchetype(
     aeroPackage: arch.aero_package,
   })
   for (const grp of shellResult.groups) {
+    grp.updateMatrixWorld(true)
     rig.root.add(grp)
   }
   rig.archetype = arch.body_archetype

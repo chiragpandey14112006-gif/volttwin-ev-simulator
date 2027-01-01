@@ -3,42 +3,70 @@
 :root {
   color-scheme: dark;
 
-  /* Matte anodized slate surfaces */
-  --cae-bg-chassis: #0b0d10;
-  --cae-bg-surface: #12151b;
-  --cae-bg-elevated: #181c24;
-  --cae-bg-recessed: #080a0d;
-  --cae-bg-hover: #1d222c;
-  --cae-bg-active: #222834;
+  /* Neutral dark-slate engineering surfaces (flat matte graphite) */
+  --cae-bg-canvas: #101216;
+  --cae-bg-panel: #16191f;
+  --cae-bg-raised: #1d2129;
+  --cae-bg-recessed: #0c0e11;
+  --cae-bg-hover: #232832;
+  --cae-bg-active: #2a303c;
 
-  /* 1px precision hairline borders */
-  --cae-border-hairline: rgba(255, 255, 255, 0.08);
-  --cae-border-subtle: rgba(255, 255, 255, 0.05);
-  --cae-border-strong: rgba(255, 255, 255, 0.18);
-  --cae-border-active: rgba(255, 255, 255, 0.28);
+  /* Surface role aliases for existing components */
+  --cae-bg-chassis: var(--cae-bg-canvas);
+  --cae-bg-surface: var(--cae-bg-panel);
+  --cae-bg-elevated: var(--cae-bg-raised);
+
+  /* 1px precision structural borders */
+  --cae-border-hairline: #282e38;
+  --cae-border-subtle: #20252d;
+  --cae-border-strong: #39414f;
+  --cae-border-active: #4c5669;
+
+  /* Disciplined industrial corner radii (2px - 4px) */
+  --cae-radius-xs: 2px;
+  --cae-radius-sm: 3px;
+  --cae-radius-md: 4px;
 
   /* Muted engineering steel text hierarchy */
-  --cae-text-primary: #e6eaf0;
-  --cae-text-secondary: #8c96a6;
-  --cae-text-muted: #5f6878;
-  --cae-text-inverse: #0b0d10;
+  --cae-text-primary: #e4e7ec;
+  --cae-text-secondary: #98a2b3;
+  --cae-text-muted: #667085;
+  --cae-text-inverse: #101216;
 
-  /* Restrained functional accents (zero decorative glow) */
-  --cae-accent-amber: #e59a2b;
-  --cae-accent-amber-bg: rgba(229, 154, 43, 0.12);
-  --cae-accent-amber-border: rgba(229, 154, 43, 0.55);
+  /* Restrained semantic status colors (nominal, caution, fault) */
+  --cae-status-nominal: #3a9d74;
+  --cae-status-nominal-bg: rgba(58, 157, 116, 0.12);
+  --cae-status-nominal-border: rgba(58, 157, 116, 0.48);
 
-  --cae-accent-cyan: #38bdf8;
-  --cae-accent-cyan-bg: rgba(56, 189, 248, 0.1);
-  --cae-accent-cyan-border: rgba(56, 189, 248, 0.55);
+  --cae-status-caution: #d99026;
+  --cae-status-caution-bg: rgba(217, 144, 38, 0.12);
+  --cae-status-caution-border: rgba(217, 144, 38, 0.5);
 
-  --cae-accent-crimson: #ef4444;
-  --cae-accent-crimson-bg: rgba(239, 68, 68, 0.12);
-  --cae-accent-crimson-border: rgba(239, 68, 68, 0.6);
+  --cae-status-fault: #d44848;
+  --cae-status-fault-bg: rgba(212, 72, 72, 0.12);
+  --cae-status-fault-border: rgba(212, 72, 72, 0.52);
+
+  /* Restrained industrial primary selection accent (zero decorative glow) */
+  --cae-accent-primary: #4d8cc4;
+  --cae-accent-primary-bg: rgba(77, 140, 196, 0.12);
+  --cae-accent-primary-border: rgba(77, 140, 196, 0.5);
+
+  /* Functional tone aliases mapped to flat industrial palette */
+  --cae-accent-amber: var(--cae-status-caution);
+  --cae-accent-amber-bg: var(--cae-status-caution-bg);
+  --cae-accent-amber-border: var(--cae-status-caution-border);
+
+  --cae-accent-cyan: var(--cae-accent-primary);
+  --cae-accent-cyan-bg: var(--cae-accent-primary-bg);
+  --cae-accent-cyan-border: var(--cae-accent-primary-border);
+
+  --cae-accent-crimson: var(--cae-status-fault);
+  --cae-accent-crimson-bg: var(--cae-status-fault-bg);
+  --cae-accent-crimson-border: var(--cae-status-fault-border);
 
   /* Typography & layout geometry */
-  --cae-font-sans: "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --cae-font-mono: "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --cae-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --cae-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --cae-topbar-h: 84px;
   --rail-left-w: 260px;
   --rail-right-w: 300px;
@@ -56,19 +84,20 @@
 }
 
 @theme {
-  --color-chassis: #0b0d10;
-  --color-surface: #12151b;
-  --color-elevated: #181c24;
-  --color-hairline: rgba(255, 255, 255, 0.08);
-  --color-signal-hv: #e59a2b;
-  --color-signal-nominal: #38bdf8;
-  --color-signal-warn: #e59a2b;
-  --color-signal-critical: #ef4444;
-  --color-text-primary: #e6eaf0;
-  --color-text-secondary: #8c96a6;
-  --color-text-muted: #5f6878;
-  --font-sans: "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --color-chassis: #101216;
+  --color-surface: #16191f;
+  --color-elevated: #1d2129;
+  --color-recessed: #0c0e11;
+  --color-hairline: #282e38;
+  --color-signal-hv: #d99026;
+  --color-signal-nominal: #3a9d74;
+  --color-signal-warn: #d99026;
+  --color-signal-critical: #d44848;
+  --color-text-primary: #e4e7ec;
+  --color-text-secondary: #98a2b3;
+  --color-text-muted: #667085;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 @layer base {
@@ -77,7 +106,8 @@
   #root {
     height: 100%;
     margin: 0;
-    background-color: var(--cae-bg-chassis);
+    background-color: var(--cae-bg-canvas);
+    background-image: none;
     color: var(--cae-text-primary);
     font-family: var(--cae-font-sans);
     font-variant-numeric: tabular-nums;
@@ -87,7 +117,7 @@
   }
 
   ::selection {
-    background-color: rgba(56, 189, 248, 0.22);
+    background-color: rgba(77, 140, 196, 0.24);
     color: var(--cae-text-primary);
   }
 
@@ -110,35 +140,42 @@
   select,
   input {
     font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
   }
 
+  /* Crisp desktop CAE scrollbars */
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.14) var(--cae-bg-chassis);
+    scrollbar-color: #2f3642 var(--cae-bg-canvas);
   }
 
   *::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
   }
 
   *::-webkit-scrollbar-track {
-    background: var(--cae-bg-chassis);
+    background: var(--cae-bg-canvas);
   }
 
   *::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0.14);
+    background-color: #2f3642;
+    border-radius: var(--cae-radius-xs);
   }
 
   *::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(255, 255, 255, 0.26);
+    background-color: #424b5c;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: var(--cae-bg-canvas);
   }
 
   button:focus-visible,
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 1px solid var(--cae-accent-cyan);
+    outline: 1px solid var(--cae-accent-primary);
     outline-offset: -1px;
     box-shadow: none;
   }
@@ -147,7 +184,8 @@
     -webkit-appearance: none;
     appearance: none;
     height: 2px;
-    background: rgba(255, 255, 255, 0.16);
+    background: var(--cae-border-strong);
+    border-radius: var(--cae-radius-xs);
     cursor: pointer;
   }
 
@@ -156,23 +194,26 @@
     appearance: none;
     width: 8px;
     height: 12px;
-    background: var(--cae-accent-cyan);
-    border: 1px solid var(--cae-bg-chassis);
-    border-radius: 0;
+    background: var(--cae-accent-primary);
+    border: 1px solid var(--cae-bg-canvas);
+    border-radius: var(--cae-radius-xs);
+    box-shadow: none;
   }
 
   input[type="range"].cae-slider::-moz-range-thumb {
     width: 8px;
     height: 12px;
-    background: var(--cae-accent-cyan);
-    border: 1px solid var(--cae-bg-chassis);
-    border-radius: 0;
+    background: var(--cae-accent-primary);
+    border: 1px solid var(--cae-bg-canvas);
+    border-radius: var(--cae-radius-xs);
+    box-shadow: none;
   }
 }
 
 @layer components {
   .font-mono,
   .tabular-nums,
+  .cae-tabular,
   .metric-value,
   .cae-telemetry,
   .cae-dimension,
@@ -182,19 +223,36 @@
     font-feature-settings: "tnum" 1, "zero" 1;
   }
 
+  .cae-tabular-sans {
+    font-family: var(--cae-font-sans);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+
   .cae-panel {
-    background-color: var(--cae-bg-surface);
+    background-color: var(--cae-bg-panel);
     background-image: none;
+    backdrop-filter: none;
     border: 1px solid var(--cae-border-hairline);
-    border-radius: 0;
+    border-radius: var(--cae-radius-sm);
     box-shadow: none;
   }
 
   .cae-well {
-    background-color: var(--cae-bg-chassis);
+    background-color: var(--cae-bg-recessed);
     background-image: none;
+    backdrop-filter: none;
     border: 1px solid var(--cae-border-hairline);
-    border-radius: 0;
+    border-radius: var(--cae-radius-xs);
+    box-shadow: none;
+  }
+
+  .cae-raised {
+    background-color: var(--cae-bg-raised);
+    background-image: none;
+    backdrop-filter: none;
+    border: 1px solid var(--cae-border-hairline);
+    border-radius: var(--cae-radius-sm);
     box-shadow: none;
   }
 
@@ -204,9 +262,10 @@
     align-items: center;
     justify-content: center;
     border: 1px solid var(--cae-border-hairline);
-    border-radius: 0;
-    background-color: var(--cae-bg-chassis);
+    border-radius: var(--cae-radius-xs);
+    background-color: var(--cae-bg-recessed);
     background-image: none;
+    backdrop-filter: none;
     color: var(--cae-text-secondary);
     box-shadow: none;
     transition:
@@ -230,12 +289,12 @@
 
   .cae-detent:hover:not(:disabled) {
     border-color: var(--cae-border-strong);
-    background-color: var(--cae-bg-elevated);
+    background-color: var(--cae-bg-raised);
     color: var(--cae-text-primary);
   }
 
   .cae-detent:hover:not(:disabled)::after {
-    background-color: rgba(255, 255, 255, 0.22);
+    background-color: var(--cae-border-active);
   }
 
   .cae-detent:active:not(:disabled) {
@@ -252,51 +311,52 @@
   .cae-detent-segment {
     border-color: transparent;
     background-color: transparent;
+    border-radius: var(--cae-radius-xs);
   }
 
   .cae-detent[data-active="true"] {
-    background-color: var(--cae-bg-elevated);
+    background-color: var(--cae-bg-raised);
     color: var(--cae-text-primary);
-    border-color: var(--cae-accent-cyan-border);
+    border-color: var(--cae-accent-primary-border);
   }
 
   .cae-detent[data-active="true"]::after {
-    background-color: var(--cae-accent-cyan);
+    background-color: var(--cae-accent-primary);
   }
 
   .cae-detent[data-active="true"][data-tone="cyan"] {
-    color: var(--cae-accent-cyan);
-    border-color: var(--cae-accent-cyan-border);
+    color: var(--cae-accent-primary);
+    border-color: var(--cae-accent-primary-border);
   }
 
   .cae-detent[data-active="true"][data-tone="cyan"]::after {
-    background-color: var(--cae-accent-cyan);
+    background-color: var(--cae-accent-primary);
   }
 
   .cae-detent[data-active="true"][data-tone="amber"] {
-    color: var(--cae-accent-amber);
-    border-color: var(--cae-accent-amber-border);
+    color: var(--cae-status-caution);
+    border-color: var(--cae-status-caution-border);
   }
 
   .cae-detent[data-active="true"][data-tone="amber"]::after {
-    background-color: var(--cae-accent-amber);
+    background-color: var(--cae-status-caution);
   }
 
   .cae-detent[data-active="true"][data-tone="crimson"] {
-    color: var(--cae-accent-crimson);
-    border-color: var(--cae-accent-crimson-border);
+    color: var(--cae-status-fault);
+    border-color: var(--cae-status-fault-border);
   }
 
   .cae-detent[data-active="true"][data-tone="crimson"]::after {
-    background-color: var(--cae-accent-crimson);
+    background-color: var(--cae-status-fault);
   }
 
   .cae-detent[data-tone="amber"]:hover:not(:disabled) {
-    border-color: var(--cae-accent-amber-border);
+    border-color: var(--cae-status-caution-border);
   }
 
   .cae-detent[data-tone="crimson"]:hover:not(:disabled) {
-    border-color: var(--cae-accent-crimson-border);
+    border-color: var(--cae-status-fault-border);
   }
 
   .cae-tab {
@@ -306,7 +366,11 @@
     height: 100%;
     border-left: 1px solid transparent;
     border-right: 1px solid transparent;
+    border-radius: 0;
     background-color: transparent;
+    background-image: none;
+    backdrop-filter: none;
+    box-shadow: none;
     color: var(--cae-text-secondary);
     white-space: nowrap;
     transition:
@@ -329,14 +393,14 @@
   }
 
   .cae-tab:hover {
-    background-color: var(--cae-bg-elevated);
+    background-color: var(--cae-bg-raised);
     border-left-color: var(--cae-border-hairline);
     border-right-color: var(--cae-border-hairline);
     color: var(--cae-text-primary);
   }
 
   .cae-tab:hover::after {
-    background-color: rgba(255, 255, 255, 0.24);
+    background-color: var(--cae-border-active);
   }
 
   .cae-tab:active {
@@ -345,22 +409,22 @@
   }
 
   .cae-tab[data-active="true"] {
-    background-color: var(--cae-bg-elevated);
+    background-color: var(--cae-bg-raised);
     border-left-color: var(--cae-border-hairline);
     border-right-color: var(--cae-border-hairline);
     color: var(--cae-text-primary);
   }
 
   .cae-tab[data-active="true"]::after {
-    background-color: var(--cae-accent-cyan);
+    background-color: var(--cae-accent-primary);
   }
 
   .cae-tab[data-active="true"][data-tone="amber"]::after {
-    background-color: var(--cae-accent-amber);
+    background-color: var(--cae-status-caution);
   }
 
   .cae-tab[data-active="true"][data-tone="crimson"]::after {
-    background-color: var(--cae-accent-crimson);
+    background-color: var(--cae-status-fault);
   }
 
   .cae-no-scrollbar,

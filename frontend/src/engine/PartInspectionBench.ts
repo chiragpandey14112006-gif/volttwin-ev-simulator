@@ -11,6 +11,58 @@ import { WHEEL_RADIUS_M, type VehicleRig } from './vehicle/types'
 export type BenchCameraPreset = 'iso' | 'front' | 'side' | 'top' | 'underbody'
 export type SectionAxis = 'x' | 'y' | 'z'
 
+export interface TeardownRegistryEntry {
+  id: string
+  label: string
+  kind: 'assembly' | 'subpart'
+  parentPartId: DesignPartId
+  subsystem: string
+  subPartIds?: readonly string[]
+  defaultPreset: BenchCameraPreset
+}
+
+export const TEARDOWN_PART_REGISTRY: readonly TeardownRegistryEntry[] = [
+  // Full Subsystems
+  { id: 'battery_pack', label: 'HV Skateboard Battery Pack', kind: 'assembly', parentPartId: 'battery_pack', subsystem: 'Battery & HV Pack', defaultPreset: 'iso' },
+  { id: 'bms_controller', label: 'BMS Controller & Slave CSCs', kind: 'assembly', parentPartId: 'bms_controller', subsystem: 'Battery & HV Pack', defaultPreset: 'iso' },
+  { id: 'battery_thermal_plate', label: 'Serpentine Liquid Cold Plate', kind: 'assembly', parentPartId: 'battery_thermal_plate', subsystem: 'Thermal Management', defaultPreset: 'top' },
+  { id: 'traction_inverter', label: 'SiC Traction Inverter', kind: 'assembly', parentPartId: 'traction_inverter', subsystem: 'Power Electronics', defaultPreset: 'iso' },
+  { id: 'obc_charger', label: 'On-Board Charger (OBC)', kind: 'assembly', parentPartId: 'obc_charger', subsystem: 'Power Electronics', defaultPreset: 'iso' },
+  { id: 'dcdc_converter', label: 'HV-to-12V DC-DC Converter', kind: 'assembly', parentPartId: 'dcdc_converter', subsystem: 'Power Electronics', defaultPreset: 'iso' },
+  { id: 'hv_pdu_junction', label: 'HV PDU Contactor Box', kind: 'assembly', parentPartId: 'hv_pdu_junction', subsystem: 'Power Electronics', defaultPreset: 'iso' },
+  { id: 'hv_busbar_harness', label: 'Shielded Orange HV Harness', kind: 'assembly', parentPartId: 'hv_busbar_harness', subsystem: 'Power Electronics', defaultPreset: 'iso' },
+  { id: 'pmsm_motor', label: 'PMSM Traction Motor & EDU', kind: 'assembly', parentPartId: 'pmsm_motor', subsystem: 'Electric Drive Unit (EDU)', defaultPreset: 'iso' },
+  { id: 'reduction_gearbox', label: 'Reduction Gearbox & Half-Shafts', kind: 'assembly', parentPartId: 'reduction_gearbox', subsystem: 'Electric Drive Unit (EDU)', defaultPreset: 'iso' },
+  { id: 'cooling_loop', label: 'Thermal Cooling Loop & Chiller', kind: 'assembly', parentPartId: 'cooling_loop', subsystem: 'Thermal Management', defaultPreset: 'iso' },
+  { id: 'hvac_heat_pump', label: 'HVAC Heat Pump & Octovalve', kind: 'assembly', parentPartId: 'hvac_heat_pump', subsystem: 'Thermal Management', defaultPreset: 'iso' },
+  { id: 'radiator_fan_module', label: 'Condenser & Dual Cooling Fans', kind: 'assembly', parentPartId: 'radiator_fan_module', subsystem: 'Thermal Management', defaultPreset: 'front' },
+  { id: 'suspension_struts', label: 'Double-Wishbone & Coilover Suspension', kind: 'assembly', parentPartId: 'suspension_struts', subsystem: 'Chassis/Suspension/Brakes', defaultPreset: 'iso' },
+  { id: 'eps_steering_rack', label: 'EPS Steering Rack & Column', kind: 'assembly', parentPartId: 'eps_steering_rack', subsystem: 'Body/Aero/ADAS', defaultPreset: 'top' },
+  { id: 'brake_system', label: 'Disc Brake Corner & Knuckle', kind: 'assembly', parentPartId: 'brake_system', subsystem: 'Chassis/Suspension/Brakes', defaultPreset: 'side' },
+  { id: 'tyres_hubs', label: 'EV Wheel & Tire Assembly', kind: 'assembly', parentPartId: 'tyres_hubs', subsystem: 'Chassis/Suspension/Brakes', defaultPreset: 'side' },
+  { id: 'body_safety_cage', label: 'Safety Cage & Subframes', kind: 'assembly', parentPartId: 'body_safety_cage', subsystem: 'Body/Aero/ADAS', defaultPreset: 'iso' },
+
+  // Granular Standalone Sub-Parts
+  { id: 'cell_module', label: 'Cell Module Array', kind: 'subpart', parentPartId: 'battery_pack', subsystem: 'Battery & HV Pack', subPartIds: ['battery_cell_modules'], defaultPreset: 'iso' },
+  { id: 'bms_master_slave', label: 'BMS Master PCB', kind: 'subpart', parentPartId: 'bms_controller', subsystem: 'Battery & HV Pack', subPartIds: ['bms_master_pcb', 'bms_master_enclosure', 'bms_shield_cover'], defaultPreset: 'iso' },
+  { id: 'hv_contactor_box', label: 'HV Contactor Box & Pyrofuse', kind: 'subpart', parentPartId: 'battery_pack', subsystem: 'Battery & HV Pack', subPartIds: ['battery_hv_junction_pyrofuse'], defaultPreset: 'iso' },
+  { id: 'serpentine_cold_plate', label: 'Serpentine Cold Plate & Ports', kind: 'subpart', parentPartId: 'battery_thermal_plate', subsystem: 'Thermal Management', subPartIds: ['cold_plate_serpentine', 'cold_plate_base', 'cold_plate_ports'], defaultPreset: 'top' },
+  { id: 'sic_inverter_stack', label: 'SiC Power Module Stack', kind: 'subpart', parentPartId: 'traction_inverter', subsystem: 'Power Electronics', subPartIds: ['inverter_sic_power_stack'], defaultPreset: 'iso' },
+  { id: 'dc_link_capacitor', label: 'DC-Link Film Capacitor Brick', kind: 'subpart', parentPartId: 'traction_inverter', subsystem: 'Power Electronics', subPartIds: ['inverter_dc_link_cap'], defaultPreset: 'iso' },
+  { id: 'obc_unit', label: 'OBC Magnetics & Core', kind: 'subpart', parentPartId: 'obc_charger', subsystem: 'Power Electronics', subPartIds: ['obc_cast_housing', 'obc_pfc_magnetics', 'obc_finned_cover'], defaultPreset: 'iso' },
+  { id: 'pmsm_stator_rotor', label: 'PMSM Stator Core & Rotor', kind: 'subpart', parentPartId: 'pmsm_motor', subsystem: 'Electric Drive Unit (EDU)', subPartIds: ['front_pmsm_stator_windings', 'front_pmsm_rotor_shaft', 'rear_pmsm_stator_windings', 'rear_pmsm_rotor_shaft'], defaultPreset: 'iso' },
+  { id: 'reduction_gearbox_core', label: 'Helical Reduction Gearset', kind: 'subpart', parentPartId: 'reduction_gearbox', subsystem: 'Electric Drive Unit (EDU)', subPartIds: ['front_helical_gearset', 'front_gearbox_casing', 'rear_helical_gearset', 'rear_gearbox_casing'], defaultPreset: 'iso' },
+  { id: 'differential_half_shafts', label: 'Differential & CV Half-Shafts', kind: 'subpart', parentPartId: 'reduction_gearbox', subsystem: 'Electric Drive Unit (EDU)', subPartIds: ['front_differential_housing', 'front_forged_half_shafts', 'front_cv_boots', 'rear_differential_housing', 'rear_forged_half_shafts', 'rear_cv_boots'], defaultPreset: 'top' },
+  { id: 'octovalve_manifold', label: 'Octovalve Distribution Manifold', kind: 'subpart', parentPartId: 'hvac_heat_pump', subsystem: 'Thermal Management', subPartIds: ['octovalve_manifold'], defaultPreset: 'iso' },
+  { id: 'electric_coolant_pump', label: 'Electric Coolant Pump', kind: 'subpart', parentPartId: 'cooling_loop', subsystem: 'Thermal Management', subPartIds: ['electric_coolant_pump'], defaultPreset: 'iso' },
+  { id: 'dual_fan_radiator', label: 'Dual-Fan Radiator & Condenser', kind: 'subpart', parentPartId: 'radiator_fan_module', subsystem: 'Thermal Management', subPartIds: ['dual_electric_fans', 'ac_condenser_core'], defaultPreset: 'front' },
+  { id: 'macpherson_strut', label: 'Helical Coilover & Damper Strut', kind: 'subpart', parentPartId: 'suspension_struts', subsystem: 'Chassis/Suspension/Brakes', subPartIds: ['fl_rh_helical_coil_spring', 'fl_rh_damper_tube'], defaultPreset: 'front' },
+  { id: 'control_arm_knuckle', label: 'Control Arms & Knuckle', kind: 'subpart', parentPartId: 'suspension_struts', subsystem: 'Chassis/Suspension/Brakes', subPartIds: ['fl_rh_lower_control_arm', 'fl_rh_upper_control_arm', 'fl_rh_wheel_knuckle'], defaultPreset: 'iso' },
+  { id: 'steering_rack', label: 'EPS Steering Rack & Tie-Rods', kind: 'subpart', parentPartId: 'eps_steering_rack', subsystem: 'Body/Aero/ADAS', subPartIds: ['eps_rack_housing', 'eps_corrugated_boots', 'eps_tie_rod_ends'], defaultPreset: 'top' },
+  { id: 'vented_brake_rotor', label: 'Vented Cross-Drilled Brake Rotor', kind: 'subpart', parentPartId: 'brake_system', subsystem: 'Chassis/Suspension/Brakes', subPartIds: ['fl_rh_vented_brake_rotor', 'fl_rh_hub_bearing_studs'], defaultPreset: 'side' },
+  { id: 'multi_piston_caliper', label: 'Multi-Piston Fixed Caliper', kind: 'subpart', parentPartId: 'brake_system', subsystem: 'Chassis/Suspension/Brakes', subPartIds: ['fl_rh_fixed_caliper'], defaultPreset: 'iso' },
+]
+
 export interface SectionPlaneBounds {
   minX: number
   maxX: number
@@ -31,6 +83,12 @@ export interface BenchFramingPose {
 export interface BenchEnterResult {
   info: PartBenchSceneInfo
   framing: BenchFramingPose
+}
+
+export interface BenchSubPartHit {
+  subPartId: string
+  subPartName: string
+  hitPoint: THREE.Vector3
 }
 
 export interface BenchTelemetryInput {
@@ -59,6 +117,8 @@ type ShaderKind = 'thermal_module' | 'energy_flow' | 'coolant_flow'
 
 interface ClonedMeshRecord {
   mesh: THREE.Mesh
+  subPartId: string
+  subPartName: string
   subComponentName: string
   clonedMat: THREE.Material | null
   baseColorHex: number
@@ -74,6 +134,7 @@ interface ClonedMeshRecord {
 
 interface ClonedEdgeRecord {
   line: THREE.LineSegments
+  subPartId: string
   subComponentName: string
   baseColorHex: number
   baseOpacity: number
@@ -99,10 +160,10 @@ interface DimensionBadgeEntry {
 }
 
 const PRESET_VIEW_DIRS: Record<BenchCameraPreset, THREE.Vector3> = {
-  iso: new THREE.Vector3(0.76, 0.48, 0.80).normalize(),
-  front: new THREE.Vector3(1.0, 0.14, 0.0).normalize(),
-  side: new THREE.Vector3(0.0, 0.16, 1.0).normalize(),
-  top: new THREE.Vector3(0.001, 1.0, 0.001).normalize(),
+  iso: new THREE.Vector3(0.76, 0.52, 0.78).normalize(),
+  front: new THREE.Vector3(1.0, 0.06, 0.0).normalize(),
+  side: new THREE.Vector3(0.0, 0.08, 1.0).normalize(),
+  top: new THREE.Vector3(0.0005, 1.0, 0.0005).normalize(),
   underbody: new THREE.Vector3(0.45, -0.78, 0.65).normalize(),
 }
 
@@ -115,10 +176,10 @@ const SINGLE_SPECIMEN_MULTI_CORNER_PARTS = new Set<DesignPartId>([
 ])
 
 const HEALTH_COLORS_HEX: Record<PartStatus, number> = {
-  NOMINAL: 0x38bdf8,
-  ELEVATED: 0xf59e0b,
+  NOMINAL: 0x3b82f6,
+  ELEVATED: 0xd97706,
   DEGRADED: 0xea580c,
-  CRITICAL: 0xef4444,
+  CRITICAL: 0xdc2626,
 }
 
 const STOP_WORDS = new Set([
@@ -143,16 +204,16 @@ const STOP_WORDS = new Set([
 const SUB_COMPONENT_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   cell_module_array: ['cell module', 'prismatic', 'cylindrical'],
   hv_pack_busbar_stack: ['busbar', 'interconnect'],
-  bdu_pyro_shunt: ['pyro', 'shunt', 'contactor', 'msd', 'disconnect'],
-  pack_structural_tray: ['crash-frame', 'tray', 'flange'],
+  bdu_pyro_shunt: ['pyro', 'pyrofuse', 'shunt', 'contactor', 'msd', 'disconnect'],
+  pack_structural_tray: ['crash-frame', 'structural tray', 'tray', 'flange'],
   vent_breather_valve: ['top cover', 'cover plate', 'bolted'],
-  flat_wire_stator: ['stator', 'hairpin', 'winding'],
-  hairpin_stator: ['stator', 'hairpin', 'winding'],
-  ipm_rotor: ['rotor', 'shaft'],
-  ipm_magnet_rotor: ['rotor', 'shaft'],
-  rotor_bearings: ['motor housing', 'split cast-al'],
-  hybrid_shaft_bearings: ['motor housing', 'split cast-al'],
-  rotor_resolver: ['subframe mount', 'bushing'],
+  flat_wire_stator: ['stator', 'hairpin', 'end-windings'],
+  hairpin_stator: ['stator', 'hairpin', 'end-windings'],
+  ipm_rotor: ['rotor', 'splined', 'shaft'],
+  ipm_magnet_rotor: ['rotor', 'splined', 'shaft'],
+  rotor_bearings: ['motor casing', 'end bell'],
+  hybrid_shaft_bearings: ['motor casing', 'end bell'],
+  rotor_resolver: ['subframe mount', 'bushing', 'resolver'],
   resolver_angle_sensor: ['rotor', 'shaft'],
   input_pinion: ['helical', 'gearset'],
   input_pinion_shaft: ['helical', 'gearset'],
@@ -160,41 +221,41 @@ const SUB_COMPONENT_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   intermediate_gear_pair: ['helical', 'gearset'],
   diff_carrier: ['differential', 'carrier', 'cage'],
   open_bevel_differential: ['differential', 'carrier', 'cage'],
-  park_pawl_seals: ['gearbox housing', 'half-shaft', 'boot'],
-  park_pawl_lubrication: ['gearbox housing', 'half-shaft', 'boot'],
-  igbt_bridge: ['igbt', 'mosfet', 'power module'],
-  six_pack_power_stage: ['igbt', 'mosfet', 'power module'],
+  park_pawl_seals: ['gearbox casing', 'half-shaft', 'boot'],
+  park_pawl_lubrication: ['gearbox casing', 'half-shaft', 'boot'],
+  igbt_bridge: ['igbt', 'sic', 'power module'],
+  six_pack_power_stage: ['igbt', 'sic', 'power module'],
   dc_link_caps: ['dc-link', 'capacitor'],
   dc_link_film_cap: ['dc-link', 'capacitor'],
   gate_driver_pcb: ['gate driver', 'control pcb'],
   isolated_gate_drivers: ['gate driver', 'control pcb'],
-  hall_current_sensors: ['inverter cover', 'finned'],
-  phase_current_sensors: ['inverter cover', 'finned'],
-  centrifugal_pumps: ['coolant pump', 'centrifugal'],
-  mixing_valve: ['hose', 'manifold', 'branch loop'],
+  hall_current_sensors: ['service cover', 'finned'],
+  phase_current_sensors: ['service cover', 'finned'],
+  centrifugal_pumps: ['coolant pump', 'volute'],
+  mixing_valve: ['hose', 'manifold', 'octovalve', 'branch loop'],
   brazed_chiller: ['chiller', 'heat exchanger'],
   expansion_reservoir: ['reservoir', 'expansion'],
   scroll_compressor: ['scroll compressor'],
-  ptc_heater_core: ['manifold valve', 'heat pump'],
-  exv_manifold: ['manifold valve', 'heat pump'],
+  ptc_heater_core: ['octovalve', 'manifold', 'heat pump', 'airbox'],
+  exv_manifold: ['octovalve', 'manifold', 'heat pump'],
   cabin_blower: ['cooling fan', 'heat pump'],
   lt_radiator: ['radiator', 'louver'],
   ac_condenser: ['condenser', 'core', 'fin array'],
-  pwm_puller_fan: ['cooling fan', 'shroud', 'brushless'],
+  pwm_puller_fan: ['fan shroud', 'curved blades', 'cooling fan'],
   aero_shutters: ['condenser', 'shroud'],
-  brake_discs: ['brake rotor', 'cross-drilled'],
-  calipers_pads: ['caliper', 'nao'],
+  brake_discs: ['brake rotor', 'cross-drilled', 'vented'],
+  calipers_pads: ['caliper', 'pads', 'bleeder'],
   epb_actuators: ['caliper', 'knuckle'],
   hydraulic_hoses: ['knuckle', 'upright'],
-  strut_cartridges: ['coilover', 'damper'],
-  helical_springs: ['coilover', 'spring'],
+  strut_cartridges: ['damper', 'strut'],
+  helical_springs: ['coilover', 'helical', 'spring'],
   control_arms: ['wishbone', 'a-arm', 'control arm', 'camber'],
-  sway_bar: ['sway bar', 'drop link'],
+  sway_bar: ['sway bar', 'end links'],
   ev_tyre: ['tire', 'tyre', 'wheel', 'alloy', 'lug'],
   alloy_wheel: ['tire', 'tyre', 'wheel', 'alloy', 'lug'],
-  wheel_bearing: ['wheel', 'hub', 'knuckle'],
+  wheel_bearing: ['hub bearing', 'lug studs', 'knuckle'],
   uhss_rocker_sills: ['safety cage', 'monocoque', 'boron'],
-  front_crash_rails: ['crash beam', 'crush-can', 'front subframe'],
+  front_crash_rails: ['crash beam', 'crush-can', 'front aluminum subframe'],
   pack_crossmembers: ['subframe', 'safety cage'],
 }
 
@@ -208,9 +269,16 @@ function extractTokens(text: string): string[] {
     .filter((tok) => tok.length >= 3 && !STOP_WORDS.has(tok))
 }
 
-function matchesSubComponentQuery(meshSubName: string, query: string): boolean {
-  if (!meshSubName || !query) return false
+function matchesSubComponentQuery(
+  meshSubName: string,
+  meshSubPartId: string,
+  query: string,
+): boolean {
+  if ((!meshSubName && !meshSubPartId) || !query) return false
+  if (meshSubPartId && query === meshSubPartId) return true
   const [rawId, rawLabel] = query.includes(':::') ? query.split(':::', 2) : [query, query]
+  if (meshSubPartId && rawId === meshSubPartId) return true
+
   const normMesh = normalizeText(meshSubName)
   const normQueryLabel = normalizeText(rawLabel)
   if (!normMesh || !normQueryLabel) return false
@@ -264,8 +332,8 @@ function createBenchContactTexture(): THREE.CanvasTexture {
 function createDimensionBadgeSprite(
   label: string,
   accentHex: string,
-  ownedTextures: THREE.Texture[],
-  ownedMaterials: THREE.Material[],
+  ownedTextures: Set<THREE.Texture>,
+  ownedMaterials: Set<THREE.Material>,
 ): DimensionBadgeEntry {
   const canvas = document.createElement('canvas')
   canvas.width = 320
@@ -273,17 +341,17 @@ function createDimensionBadgeSprite(
   const ctx = canvas.getContext('2d')
   if (ctx) {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.fillStyle = 'rgba(11, 13, 16, 0.94)'
+    ctx.fillStyle = 'rgba(20, 23, 28, 0.96)'
     ctx.fillRect(2, 4, canvas.width - 4, canvas.height - 8)
     ctx.strokeStyle = accentHex
-    ctx.lineWidth = 3
+    ctx.lineWidth = 2
     ctx.strokeRect(2, 4, canvas.width - 4, canvas.height - 8)
 
     ctx.fillStyle = accentHex
-    ctx.fillRect(2, 4, 10, canvas.height - 8)
+    ctx.fillRect(2, 4, 8, canvas.height - 8)
 
     ctx.fillStyle = '#E6EDF3'
-    ctx.font = '600 30px "JetBrains Mono", "Consolas", monospace'
+    ctx.font = '600 28px "JetBrains Mono", "Consolas", monospace'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText(label, canvas.width / 2 + 4, canvas.height / 2 + 1)
@@ -291,7 +359,7 @@ function createDimensionBadgeSprite(
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.needsUpdate = true
-  ownedTextures.push(texture)
+  ownedTextures.add(texture)
 
   const mat = new THREE.SpriteMaterial({
     map: texture,
@@ -299,7 +367,7 @@ function createDimensionBadgeSprite(
     depthTest: false,
     depthWrite: false,
   })
-  ownedMaterials.push(mat)
+  ownedMaterials.add(mat)
 
   const sprite = new THREE.Sprite(mat)
   sprite.renderOrder = 25
@@ -308,9 +376,10 @@ function createDimensionBadgeSprite(
 }
 
 /**
- * Isolated CAD macro metrology bench for inspecting a single EV component in detail.
- * Supports internal sub-assembly explode, local section clipping, live mechanical rotation,
- * directional flow shaders, and physics-driven thermal overlay tinting.
+ * Isolated CAD macro metrology & teardown bench for inspecting full subsystems
+ * and standalone sub-parts. Supports continuous explode separation, axial cutaway
+ * clipping, raycast hover + click-to-isolate, calibrated engineering floor grid,
+ * CAD camera presets, and leak-free GPU resource disposal.
  */
 export class PartInspectionBench {
   readonly group = new THREE.Group()
@@ -318,8 +387,11 @@ export class PartInspectionBench {
   private readonly turntableGroup = new THREE.Group()
   private readonly partHolderGroup = new THREE.Group()
   private readonly cadOverlayGroup = new THREE.Group()
+  private readonly raycaster = new THREE.Raycaster()
+  private readonly localSectionPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 10)
 
   private activePartId: DesignPartId | null = null
+  private activeSubPartTargetId: string | null = null
   private boxCenter = new THREE.Vector3(0, 0.25, 0)
   private boxSize = new THREE.Vector3(1, 0.4, 1)
   private baseHolderPos = new THREE.Vector3()
@@ -335,17 +407,29 @@ export class PartInspectionBench {
   private subComponentNames3D: string[] = []
 
   private clonedMeshes: ClonedMeshRecord[] = []
+  private pickableMeshes: THREE.Mesh[] = []
   private clonedEdges: ClonedEdgeRecord[] = []
   private explodeRecords: ExplodeNodeRecord[] = []
   private spinRecords: SpinNodeRecord[] = []
   private badgeEntries: DimensionBadgeEntry[] = []
 
-  private ownedGeometries: THREE.BufferGeometry[] = []
-  private ownedMaterials: THREE.Material[] = []
-  private ownedTextures: THREE.Texture[] = []
+  private ownedGeometries = new Set<THREE.BufferGeometry>()
+  private ownedMaterials = new Set<THREE.Material>()
+  private ownedTextures = new Set<THREE.Texture>()
 
   private clipPlanes: THREE.Plane[] = []
   private highlightedQuery: string | null = null
+  private hoveredSubPartId: string | null = null
+  private isolatedSubPartId: string | null = null
+  private isolateSoloVisibility = false
+
+  private axialCutawayState = {
+    enabled: false,
+    axis: 'x' as SectionAxis,
+    position: 0.5,
+    flipped: false,
+  }
+
   private targetInternalExplode = 0.0
   private displayedInternalExplode = 0.0
 
@@ -356,12 +440,20 @@ export class PartInspectionBench {
     this.group.add(this.cadOverlayGroup)
   }
 
+  getRegistry(): readonly TeardownRegistryEntry[] {
+    return TEARDOWN_PART_REGISTRY
+  }
+
   isActive(): boolean {
     return this.activePartId !== null
   }
 
   getActivePartId(): DesignPartId | null {
     return this.activePartId
+  }
+
+  getActiveSubPartId(): string | null {
+    return this.activeSubPartTargetId
   }
 
   getLiveDimensionsMm(): BenchBoxDimensionsMm {
@@ -380,6 +472,10 @@ export class PartInspectionBench {
     return this.targetInternalExplode
   }
 
+  getDisplayedExplodeFactor(): number {
+    return this.displayedInternalExplode
+  }
+
   setClippingPlanes(planes: THREE.Plane[]): void {
     this.clipPlanes = planes
     for (const rec of this.clonedMeshes) {
@@ -395,6 +491,46 @@ export class PartInspectionBench {
         edge.line.material.clippingPlanes = planes
       }
     }
+  }
+
+  setAxialCutaway(
+    enabled: boolean,
+    axis: SectionAxis = this.axialCutawayState.axis,
+    positionNorm: number = this.axialCutawayState.position,
+    flipped: boolean = this.axialCutawayState.flipped,
+  ): THREE.Plane {
+    const posClamped = Math.min(Math.max(positionNorm, 0.0), 1.0)
+    this.axialCutawayState = { enabled, axis, position: posClamped, flipped }
+
+    if (!enabled) {
+      this.setClippingPlanes([])
+      return this.localSectionPlane
+    }
+
+    const b = this.getSectionBounds()
+    const sign = flipped ? 1 : -1
+    if (axis === 'x') {
+      const coord = THREE.MathUtils.lerp(b.minX, b.maxX, posClamped)
+      this.localSectionPlane.set(new THREE.Vector3(sign, 0, 0), -sign * coord)
+    } else if (axis === 'y') {
+      const coord = THREE.MathUtils.lerp(b.minY, b.maxY, posClamped)
+      this.localSectionPlane.set(new THREE.Vector3(0, sign, 0), -sign * coord)
+    } else {
+      const coord = THREE.MathUtils.lerp(b.minZ, b.maxZ, posClamped)
+      this.localSectionPlane.set(new THREE.Vector3(0, 0, sign), -sign * coord)
+    }
+    this.setClippingPlanes([this.localSectionPlane])
+    return this.localSectionPlane
+  }
+
+  getAxialCutawayState(): {
+    enabled: boolean
+    axis: SectionAxis
+    position: number
+    flipped: boolean
+    plane: THREE.Plane
+  } {
+    return { ...this.axialCutawayState, plane: this.localSectionPlane }
   }
 
   getSectionBounds(): SectionPlaneBounds {
@@ -441,9 +577,98 @@ export class PartInspectionBench {
     return cloned
   }
 
+  private filterCloneToSubParts(rootObj: THREE.Object3D, subPartIds: Set<string>): boolean {
+    let anyMatch = false
+    const toRemove: THREE.Object3D[] = []
+
+    const visit = (node: THREE.Object3D): boolean => {
+      const nodeSubId = typeof node.userData.subPartId === 'string' ? node.userData.subPartId : ''
+      if (subPartIds.has(nodeSubId)) {
+        anyMatch = true
+        return true
+      }
+      if (node.children.length === 0) {
+        return false
+      }
+      let childKept = false
+      for (const child of [...node.children]) {
+        if (visit(child)) {
+          childKept = true
+        } else {
+          toRemove.push(child)
+        }
+      }
+      return childKept
+    }
+
+    visit(rootObj)
+    for (const rem of toRemove) {
+      rem.parent?.remove(rem)
+    }
+    return anyMatch
+  }
+
+  enterTarget(
+    targetId: string,
+    rig: VehicleRig,
+    aspect = 1.5,
+    fovDeg = 42,
+  ): BenchEnterResult {
+    const regEntry = TEARDOWN_PART_REGISTRY.find((r) => r.id === targetId)
+    if (regEntry && regEntry.kind === 'subpart' && regEntry.subPartIds) {
+      return this.enterSubPart(
+        regEntry.parentPartId,
+        regEntry.subPartIds,
+        rig,
+        aspect,
+        fovDeg,
+        regEntry.id,
+        regEntry.label,
+        regEntry.defaultPreset,
+      )
+    }
+    const resolvedPartId = (regEntry?.parentPartId ?? targetId) as DesignPartId
+    return this.enter(resolvedPartId, rig, aspect, fovDeg)
+  }
+
+  enterSubPart(
+    partId: DesignPartId,
+    subPartIds: readonly string[] | string,
+    rig: VehicleRig,
+    aspect = 1.5,
+    fovDeg = 42,
+    registryId?: string,
+    customLabel?: string,
+    preset: BenchCameraPreset = 'iso',
+  ): BenchEnterResult {
+    const filterSet = new Set(Array.isArray(subPartIds) ? subPartIds : [subPartIds])
+    return this.enterInternal(partId, rig, aspect, fovDeg, {
+      filterSubPartIds: filterSet,
+      activeSubPartId: registryId ?? Array.from(filterSet)[0] ?? null,
+      overrideName: customLabel,
+      preset,
+    })
+  }
+
   enter(partId: DesignPartId, rig: VehicleRig, aspect = 1.5, fovDeg = 42): BenchEnterResult {
+    return this.enterInternal(partId, rig, aspect, fovDeg, {})
+  }
+
+  private enterInternal(
+    partId: DesignPartId,
+    rig: VehicleRig,
+    aspect: number,
+    fovDeg: number,
+    options: {
+      filterSubPartIds?: Set<string>
+      activeSubPartId?: string | null
+      overrideName?: string
+      preset?: BenchCameraPreset
+    },
+  ): BenchEnterResult {
     this.clear()
     this.activePartId = partId
+    this.activeSubPartTargetId = options.activeSubPartId ?? null
     this.group.visible = true
 
     const binding = rig.parts[partId]
@@ -451,7 +676,11 @@ export class PartInspectionBench {
     const visibleTop = topEntries.filter((e) => e.obj.visible)
     let chosenEntries = visibleTop.length > 0 ? visibleTop : topEntries
 
-    if (SINGLE_SPECIMEN_MULTI_CORNER_PARTS.has(partId) && chosenEntries.length > 1) {
+    if (
+      !options.filterSubPartIds &&
+      SINGLE_SPECIMEN_MULTI_CORNER_PARTS.has(partId) &&
+      chosenEntries.length > 1
+    ) {
       chosenEntries = [chosenEntries[0]]
     }
 
@@ -462,6 +691,10 @@ export class PartInspectionBench {
 
     for (const entry of chosenEntries) {
       const cloned = this.normalizeEntryToRigRoot(entry.obj, entry.assembledPosition, rig, invRigRoot)
+      if (options.filterSubPartIds) {
+        const matched = this.filterCloneToSubParts(cloned, options.filterSubPartIds)
+        if (!matched) continue
+      }
       this.normalizeCloneTree(cloned, subNamesSet)
       this.partHolderGroup.add(cloned)
 
@@ -469,10 +702,13 @@ export class PartInspectionBench {
         const delta = entry.baseExplodedPosition.clone().sub(entry.baseAssembledPosition)
         topExplodeEntries.push({ cloned, offset: delta })
       }
+      if (options.filterSubPartIds && this.partHolderGroup.children.length >= 1) {
+        break
+      }
     }
 
-    // Companion under-cell serpentine cold plate for Battery Pack internal inspection
-    if (partId === 'battery_pack') {
+    // Companion under-cell serpentine cold plate for full Battery Pack inspection
+    if (!options.filterSubPartIds && partId === 'battery_pack') {
       const cpBinding = rig.parts.battery_thermal_plate
       const cpEntry = cpBinding.movableEntries.find((e) => e.anchorMode !== 'sub_local')
       if (cpEntry) {
@@ -492,8 +728,8 @@ export class PartInspectionBench {
       }
     }
 
-    // Companion helical gearset & gearbox shell for EDU (PMSM Motor) inspection
-    if (partId === 'pmsm_motor') {
+    // Companion helical gearset & gearbox shell for full EDU (PMSM Motor) inspection
+    if (!options.filterSubPartIds && partId === 'pmsm_motor') {
       const primaryMotorObj = chosenEntries[0]?.obj
       const isRearOnly = primaryMotorObj === rig.specHooks.rearEduGroup
       const targetGearbox = isRearOnly
@@ -508,7 +744,6 @@ export class PartInspectionBench {
           rig,
           invRigRoot,
         )
-        // Keep gearbox housing, helical gears & differential cage while stripping wide CV half-shafts
         const toStrip: THREE.Object3D[] = []
         gbClone.traverse((child) => {
           if (
@@ -526,8 +761,8 @@ export class PartInspectionBench {
       }
     }
 
-    // Fan out multi-group parts (safety cage, ADAS suite, HV cable harness) cleanly
-    if (topExplodeEntries.length > 1) {
+    // Fan out multi-group parts cleanly
+    if (!options.filterSubPartIds && topExplodeEntries.length > 1) {
       const isHvHarness = partId === 'hv_busbar_harness'
       if (!isHvHarness) {
         for (const item of topExplodeEntries) {
@@ -540,7 +775,11 @@ export class PartInspectionBench {
       }
     }
 
-    if (partId === 'hv_busbar_harness' && this.partHolderGroup.children.length > 0) {
+    if (
+      !options.filterSubPartIds &&
+      partId === 'hv_busbar_harness' &&
+      this.partHolderGroup.children.length > 0
+    ) {
       const rootHarness = this.partHolderGroup.children[0]
       const branches = rootHarness.children
       const center = new THREE.Vector3(1.05, 0.48, 0.0)
@@ -562,7 +801,6 @@ export class PartInspectionBench {
       }
     }
 
-    // Generic fallback radial/layered explode for single-body parts with multiple child meshes
     if (this.explodeRecords.length === 0) {
       this.buildFallbackChildExplodeRecords()
     }
@@ -591,7 +829,6 @@ export class PartInspectionBench {
     this.assembledBounds.getSize(this.boxSize)
     this.assembledBounds.getCenter(this.boxCenter)
 
-    // Precompute exploded envelope & bottom clearance compensation so exploded layers never clip through turntable
     this.applyExplodePositions(1.0)
     this.partHolderGroup.updateMatrixWorld(true)
     const rawExplodedBox = this.computeTightHardwareBox(this.partHolderGroup)
@@ -600,7 +837,6 @@ export class PartInspectionBench {
     this.partHolderGroup.updateMatrixWorld(true)
     this.explodedBounds = this.computeTightHardwareBox(this.partHolderGroup)
 
-    // Reset to assembled (0%) state
     this.applyExplodePositions(0.0)
     this.partHolderGroup.position.copy(this.baseHolderPos)
     this.partHolderGroup.updateMatrixWorld(true)
@@ -616,14 +852,14 @@ export class PartInspectionBench {
       this.setClippingPlanes(this.clipPlanes)
     }
 
-    this.buildMacroTurntable()
+    this.buildCalibratedMeasurementGrid()
     this.buildCadWireframeAndDimensions(this.assembledBounds)
 
-    const framing = this.getFramingPose('iso', aspect, fovDeg)
+    const framing = this.getFramingPose(options.preset ?? 'iso', aspect, fovDeg)
     return {
       info: {
         partId,
-        partName: binding.name,
+        partName: options.overrideName ?? binding.name,
         liveDimensionsMm: { ...this.liveDimensionsMm },
         subComponentNames3D: [...this.subComponentNames3D],
       },
@@ -657,7 +893,7 @@ export class PartInspectionBench {
         dir.set(0, 1, 0)
       }
       dir.normalize().multiplyScalar(scaleStep)
-      dir.y += (i % 2 === 0 ? 0.02 : 0.06)
+      dir.y += i % 2 === 0 ? 0.02 : 0.06
       this.explodeRecords.push({
         obj: child,
         assembledPos: child.position.clone(),
@@ -677,6 +913,8 @@ export class PartInspectionBench {
     rootObj: THREE.Object3D,
     subNamesSet: Set<string>,
   ): void {
+    const recordedSubPartAncestors = new Map<THREE.Object3D, string>()
+
     rootObj.traverse((obj) => {
       if (
         obj !== rootObj &&
@@ -689,8 +927,35 @@ export class PartInspectionBench {
           assembledPos: obj.userData.assembledPosition.clone(),
           explodedPos: obj.userData.explodedPosition.clone(),
         })
+        const spId = typeof obj.userData.subPartId === 'string' ? obj.userData.subPartId : ''
+        if (spId) recordedSubPartAncestors.set(obj, spId)
       } else if (obj !== rootObj && obj.userData.assembledPosition instanceof THREE.Vector3) {
         obj.position.copy(obj.userData.assembledPosition)
+      } else if (
+        obj !== rootObj &&
+        obj.userData.explodeVector instanceof THREE.Vector3 &&
+        obj.userData.explodeVector.lengthSq() > 1e-6
+      ) {
+        const spId = typeof obj.userData.subPartId === 'string' ? obj.userData.subPartId : ''
+        const rootSubId =
+          typeof rootObj.userData.subPartId === 'string' ? rootObj.userData.subPartId : ''
+        let coveredByAncestor = spId.length > 0 && spId === rootSubId
+        let cur: THREE.Object3D | null = obj.parent
+        while (!coveredByAncestor && cur && cur !== rootObj) {
+          const ancId = recordedSubPartAncestors.get(cur)
+          if (ancId !== undefined && ancId === spId) {
+            coveredByAncestor = true
+          }
+          cur = cur.parent
+        }
+        if (!coveredByAncestor && spId.length > 0) {
+          recordedSubPartAncestors.set(obj, spId)
+          this.explodeRecords.push({
+            obj,
+            assembledPos: obj.position.clone(),
+            explodedPos: obj.position.clone().add(obj.userData.explodeVector),
+          })
+        }
       }
 
       if (
@@ -723,14 +988,25 @@ export class PartInspectionBench {
           obj.computeBoundingSphere()
         }
 
-        const subName =
-          typeof obj.userData.subComponentName === 'string' &&
-          obj.userData.subComponentName.trim().length > 0
-            ? obj.userData.subComponentName
-            : typeof obj.userData.partName === 'string'
-              ? obj.userData.partName
-              : 'Component Assembly'
-        subNamesSet.add(subName)
+        const subPartId =
+          typeof obj.userData.subPartId === 'string' && obj.userData.subPartId.trim().length > 0
+            ? obj.userData.subPartId.trim()
+            : typeof obj.parent?.userData.subPartId === 'string'
+              ? obj.parent.userData.subPartId.trim()
+              : ''
+
+        const subPartName =
+          typeof obj.userData.subPartName === 'string' &&
+          obj.userData.subPartName.trim().length > 0
+            ? obj.userData.subPartName
+            : typeof obj.userData.subComponentName === 'string' &&
+                obj.userData.subComponentName.trim().length > 0
+              ? obj.userData.subComponentName
+              : typeof obj.userData.partName === 'string'
+                ? obj.userData.partName
+                : 'Component Assembly'
+
+        subNamesSet.add(subPartName)
 
         const origMat = Array.isArray(obj.material) ? obj.material[0] : obj.material
         let clonedMat: THREE.Material | null = null
@@ -783,7 +1059,7 @@ export class PartInspectionBench {
           stdClone.clipShadows = true
           obj.material = stdClone
           clonedMat = stdClone
-          this.ownedMaterials.push(stdClone)
+          this.ownedMaterials.add(stdClone)
         } else if (origMat instanceof THREE.ShaderMaterial) {
           const shClone = origMat.clone()
           const rawKind = origMat.userData.shaderKind
@@ -798,12 +1074,14 @@ export class PartInspectionBench {
           shClone.clippingPlanes = this.clipPlanes
           obj.material = shClone
           clonedMat = shClone
-          this.ownedMaterials.push(shClone)
+          this.ownedMaterials.add(shClone)
         }
 
-        this.clonedMeshes.push({
+        const record: ClonedMeshRecord = {
           mesh: obj,
-          subComponentName: subName,
+          subPartId,
+          subPartName,
+          subComponentName: subPartName,
           clonedMat,
           baseColorHex,
           baseEmissiveHex,
@@ -814,16 +1092,28 @@ export class PartInspectionBench {
           shaderKind,
           moduleId,
           thermalRole,
-        })
+        }
+        this.clonedMeshes.push(record)
+        if (obj.userData.skipPick !== true) {
+          this.pickableMeshes.push(obj)
+        }
       } else if (obj instanceof THREE.LineSegments) {
         obj.visible = true
-        const subName =
-          typeof obj.userData.subComponentName === 'string' &&
-          obj.userData.subComponentName.trim().length > 0
-            ? obj.userData.subComponentName
-            : typeof obj.parent?.userData.subComponentName === 'string'
-              ? obj.parent.userData.subComponentName
+        const subPartId =
+          typeof obj.userData.subPartId === 'string'
+            ? obj.userData.subPartId
+            : typeof obj.parent?.userData.subPartId === 'string'
+              ? obj.parent.userData.subPartId
               : ''
+        const subName =
+          typeof obj.userData.subPartName === 'string' && obj.userData.subPartName.trim().length > 0
+            ? obj.userData.subPartName
+            : typeof obj.userData.subComponentName === 'string' &&
+                obj.userData.subComponentName.trim().length > 0
+              ? obj.userData.subComponentName
+              : typeof obj.parent?.userData.subComponentName === 'string'
+                ? obj.parent.userData.subComponentName
+                : ''
         if (obj.material instanceof THREE.LineBasicMaterial) {
           const edgeClone = obj.material.clone()
           edgeClone.color.setHex(0x64748b)
@@ -831,9 +1121,10 @@ export class PartInspectionBench {
           edgeClone.transparent = true
           edgeClone.clippingPlanes = this.clipPlanes
           obj.material = edgeClone
-          this.ownedMaterials.push(edgeClone)
+          this.ownedMaterials.add(edgeClone)
           this.clonedEdges.push({
             line: obj,
+            subPartId,
             subComponentName: subName,
             baseColorHex: 0x64748b,
             baseOpacity: 0.42,
@@ -862,7 +1153,8 @@ export class PartInspectionBench {
         } else {
           obj.geometry.computeBoundingBox()
         }
-        const geomBox = obj instanceof THREE.InstancedMesh ? obj.boundingBox : obj.geometry.boundingBox
+        const geomBox =
+          obj instanceof THREE.InstancedMesh ? obj.boundingBox : obj.geometry.boundingBox
         if (geomBox) {
           temp.copy(geomBox).applyMatrix4(obj.matrixWorld)
           box.union(temp)
@@ -875,107 +1167,121 @@ export class PartInspectionBench {
     return box
   }
 
-  private buildMacroTurntable(): void {
+  /**
+   * Calibrated matte graphite CAE metrology floor grid with Cartesian scale graduations
+   * and contact shadow grounding — clean desktop engineering aesthetic without decorative glow.
+   */
+  private buildCalibratedMeasurementGrid(): void {
     const horizSpan = Math.max(this.boxSize.x, this.boxSize.z, 0.24)
-    const radius = Math.max(horizSpan * 0.88, 0.24)
-    const pedestalHeight = Math.min(Math.max(radius * 0.06, 0.016), 0.045)
+    const halfGrid = Math.max(horizSpan * 1.15, 0.4)
+    const stepMinor = halfGrid > 1.2 ? 0.1 : 0.05
+    const stepMajor = stepMinor * 4
 
-    const platterGeom = new THREE.CylinderGeometry(radius, radius * 1.03, pedestalHeight, 72)
-    this.ownedGeometries.push(platterGeom)
-    const platterMat = new THREE.MeshStandardMaterial({
-      color: 0x0e1218,
-      metalness: 0.36,
-      roughness: 0.72,
-      envMapIntensity: 0.65,
+    // Subtle matte graphite inspection floor disc
+    const baseGeom = new THREE.CylinderGeometry(halfGrid * 1.04, halfGrid * 1.06, 0.014, 64)
+    this.ownedGeometries.add(baseGeom)
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: 0x111419,
+      metalness: 0.2,
+      roughness: 0.88,
+      envMapIntensity: 0.25,
     })
-    this.ownedMaterials.push(platterMat)
-    const platter = new THREE.Mesh(platterGeom, platterMat)
-    platter.position.y = -pedestalHeight * 0.5 - 0.002
-    platter.receiveShadow = true
-    this.turntableGroup.add(platter)
+    this.ownedMaterials.add(baseMat)
+    const floorDisc = new THREE.Mesh(baseGeom, baseMat)
+    floorDisc.position.y = -0.008
+    floorDisc.receiveShadow = true
+    this.turntableGroup.add(floorDisc)
 
-    const deckGeom = new THREE.CylinderGeometry(radius * 0.92, radius * 0.92, 0.003, 72)
-    this.ownedGeometries.push(deckGeom)
-    const deckMat = new THREE.MeshStandardMaterial({
-      color: 0x131820,
-      metalness: 0.24,
-      roughness: 0.86,
-      envMapIntensity: 0.35,
-    })
-    this.ownedMaterials.push(deckMat)
-    const deck = new THREE.Mesh(deckGeom, deckMat)
-    deck.position.y = -0.001
-    deck.receiveShadow = true
-    this.turntableGroup.add(deck)
-
+    // Soft contact shadow decal directly underneath specimen
     const contactTex = createBenchContactTexture()
-    this.ownedTextures.push(contactTex)
+    this.ownedTextures.add(contactTex)
     const contactGeom = new THREE.PlaneGeometry(this.boxSize.x * 1.38, this.boxSize.z * 1.38)
     contactGeom.rotateX(-Math.PI / 2)
-    this.ownedGeometries.push(contactGeom)
+    this.ownedGeometries.add(contactGeom)
     const contactMat = new THREE.MeshBasicMaterial({
       map: contactTex,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.72,
       depthWrite: false,
     })
-    this.ownedMaterials.push(contactMat)
+    this.ownedMaterials.add(contactMat)
     const contactMesh = new THREE.Mesh(contactGeom, contactMat)
-    contactMesh.position.y = 0.001
+    contactMesh.position.y = 0.0005
     this.turntableGroup.add(contactMesh)
 
-    const ringSpecs = [
-      { factor: 0.34, color: 0x334155, opacity: 0.35 },
-      { factor: 0.66, color: 0x334155, opacity: 0.42 },
-      { factor: 0.92, color: 0x38bdf8, opacity: 0.52 },
-    ]
-    const segments = 96
-    for (const spec of ringSpecs) {
-      const pts: THREE.Vector3[] = []
-      const rr = radius * spec.factor
-      for (let i = 0; i < segments; i++) {
-        const a0 = (i / segments) * Math.PI * 2
-        const a1 = ((i + 1) / segments) * Math.PI * 2
-        pts.push(new THREE.Vector3(Math.cos(a0) * rr, 0.002, Math.sin(a0) * rr))
-        pts.push(new THREE.Vector3(Math.cos(a1) * rr, 0.002, Math.sin(a1) * rr))
-      }
-      const g = new THREE.BufferGeometry().setFromPoints(pts)
-      this.ownedGeometries.push(g)
-      const m = new THREE.LineBasicMaterial({
-        color: spec.color,
-        transparent: true,
-        opacity: spec.opacity,
-        depthWrite: false,
-      })
-      this.ownedMaterials.push(m)
-      this.turntableGroup.add(new THREE.LineSegments(g, m))
+    // Minor and major Cartesian engineering measurement lines clipped softly to inspection circle
+    const minorPts: THREE.Vector3[] = []
+    const majorPts: THREE.Vector3[] = []
+    const steps = Math.floor(halfGrid / stepMinor)
+    for (let i = -steps; i <= steps; i++) {
+      const coord = i * stepMinor
+      if (Math.abs(coord) >= halfGrid) continue
+      const chord = Math.sqrt(Math.max(0, halfGrid * halfGrid - coord * coord))
+      const isMajor = Math.abs(Math.round(coord / stepMajor) * stepMajor - coord) < 1e-4
+      const targetArr = isMajor ? majorPts : minorPts
+      targetArr.push(
+        new THREE.Vector3(coord, 0.0012, -chord),
+        new THREE.Vector3(coord, 0.0012, chord),
+        new THREE.Vector3(-chord, 0.0012, coord),
+        new THREE.Vector3(chord, 0.0012, coord),
+      )
     }
 
-    const tickPts: THREE.Vector3[] = [
-      new THREE.Vector3(-radius * 0.92, 0.0022, 0),
-      new THREE.Vector3(radius * 0.92, 0.0022, 0),
-      new THREE.Vector3(0, 0.0022, -radius * 0.92),
-      new THREE.Vector3(0, 0.0022, radius * 0.92),
-    ]
-    for (let deg = 0; deg < 360; deg += 10) {
-      const rad = THREE.MathUtils.degToRad(deg)
-      const isMajor = deg % 90 === 0
-      const isMed = deg % 30 === 0
-      const inner = radius * (isMajor ? 0.84 : isMed ? 0.875 : 0.90)
-      const outer = radius * 0.92
-      tickPts.push(new THREE.Vector3(Math.cos(rad) * inner, 0.0022, Math.sin(rad) * inner))
-      tickPts.push(new THREE.Vector3(Math.cos(rad) * outer, 0.0022, Math.sin(rad) * outer))
+    if (minorPts.length > 0) {
+      const gMin = new THREE.BufferGeometry().setFromPoints(minorPts)
+      this.ownedGeometries.add(gMin)
+      const mMin = new THREE.LineBasicMaterial({
+        color: 0x222933,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+      })
+      this.ownedMaterials.add(mMin)
+      this.turntableGroup.add(new THREE.LineSegments(gMin, mMin))
     }
-    const tickGeom = new THREE.BufferGeometry().setFromPoints(tickPts)
-    this.ownedGeometries.push(tickGeom)
-    const tickMat = new THREE.LineBasicMaterial({
-      color: 0x38bdf8,
+
+    if (majorPts.length > 0) {
+      const gMaj = new THREE.BufferGeometry().setFromPoints(majorPts)
+      this.ownedGeometries.add(gMaj)
+      const mMaj = new THREE.LineBasicMaterial({
+        color: 0x353f4e,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+      this.ownedMaterials.add(mMaj)
+      this.turntableGroup.add(new THREE.LineSegments(gMaj, mMaj))
+    }
+
+    // Perimeter degree ring + restrained datum ticks
+    const ringPts: THREE.Vector3[] = []
+    const segs = 96
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2
+      const a1 = ((i + 1) / segs) * Math.PI * 2
+      ringPts.push(
+        new THREE.Vector3(Math.cos(a0) * halfGrid, 0.0016, Math.sin(a0) * halfGrid),
+        new THREE.Vector3(Math.cos(a1) * halfGrid, 0.0016, Math.sin(a1) * halfGrid),
+      )
+    }
+    for (let deg = 0; deg < 360; deg += 15) {
+      const rad = THREE.MathUtils.degToRad(deg)
+      const inner = halfGrid * (deg % 90 === 0 ? 0.91 : deg % 45 === 0 ? 0.94 : 0.97)
+      ringPts.push(
+        new THREE.Vector3(Math.cos(rad) * inner, 0.0016, Math.sin(rad) * inner),
+        new THREE.Vector3(Math.cos(rad) * halfGrid, 0.0016, Math.sin(rad) * halfGrid),
+      )
+    }
+    const ringGeom = new THREE.BufferGeometry().setFromPoints(ringPts)
+    this.ownedGeometries.add(ringGeom)
+    const ringMat = new THREE.LineBasicMaterial({
+      color: 0x4b5563,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.72,
       depthWrite: false,
     })
-    this.ownedMaterials.push(tickMat)
-    this.turntableGroup.add(new THREE.LineSegments(tickGeom, tickMat))
+    this.ownedMaterials.add(ringMat)
+    this.turntableGroup.add(new THREE.LineSegments(ringGeom, ringMat))
   }
 
   private buildCadWireframeAndDimensions(box: THREE.Box3): void {
@@ -996,15 +1302,15 @@ export class PartInspectionBench {
     const rawBoxGeom = new THREE.BoxGeometry(w, h, d)
     const edgesGeom = new THREE.EdgesGeometry(rawBoxGeom)
     rawBoxGeom.dispose()
-    this.ownedGeometries.push(edgesGeom)
+    this.ownedGeometries.add(edgesGeom)
 
     const boxEdgeMat = new THREE.LineBasicMaterial({
-      color: 0x38bdf8,
+      color: 0x475569,
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.24,
       depthWrite: false,
     })
-    this.ownedMaterials.push(boxEdgeMat)
+    this.ownedMaterials.add(boxEdgeMat)
     const boxEdges = new THREE.LineSegments(edgesGeom, boxEdgeMat)
     boxEdges.position.set((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
     this.cadOverlayGroup.add(boxEdges)
@@ -1025,33 +1331,34 @@ export class PartInspectionBench {
       }
     }
     const cornerGeom = new THREE.BufferGeometry().setFromPoints(cornerPts)
-    this.ownedGeometries.push(cornerGeom)
+    this.ownedGeometries.add(cornerGeom)
     const cornerMat = new THREE.LineBasicMaterial({
-      color: 0x38bdf8,
+      color: 0x64748b,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.65,
       depthWrite: false,
     })
-    this.ownedMaterials.push(cornerMat)
+    this.ownedMaterials.add(cornerMat)
     this.cadOverlayGroup.add(new THREE.LineSegments(cornerGeom, cornerMat))
 
     const offset = Math.min(Math.max(maxDim * 0.13, 0.036), 0.21)
     const gap = Math.min(Math.max(maxDim * 0.02, 0.006), 0.02)
     const tick = Math.min(Math.max(offset * 0.16, 0.008), 0.026)
 
-    const cyanMat = new THREE.LineBasicMaterial({
-      color: 0x38bdf8,
+    const dimPrimaryMat = new THREE.LineBasicMaterial({
+      color: 0x60a5fa,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    })
+    const dimHeightMat = new THREE.LineBasicMaterial({
+      color: 0xd97706,
       transparent: true,
       opacity: 0.78,
       depthWrite: false,
     })
-    const amberMat = new THREE.LineBasicMaterial({
-      color: 0xe59a2b,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    })
-    this.ownedMaterials.push(cyanMat, amberMat)
+    this.ownedMaterials.add(dimPrimaryMat)
+    this.ownedMaterials.add(dimHeightMat)
 
     const lz = maxZ + offset
     const lPts = [
@@ -1071,8 +1378,8 @@ export class PartInspectionBench {
       new THREE.Vector3(maxX - tick, minY, lz + tick * 0.55),
     ]
     const lGeom = new THREE.BufferGeometry().setFromPoints(lPts)
-    this.ownedGeometries.push(lGeom)
-    this.cadOverlayGroup.add(new THREE.LineSegments(lGeom, cyanMat))
+    this.ownedGeometries.add(lGeom)
+    this.cadOverlayGroup.add(new THREE.LineSegments(lGeom, dimPrimaryMat))
 
     const wx = maxX + offset
     const wPts = [
@@ -1092,8 +1399,8 @@ export class PartInspectionBench {
       new THREE.Vector3(wx + tick * 0.55, minY, maxZ - tick),
     ]
     const wGeom = new THREE.BufferGeometry().setFromPoints(wPts)
-    this.ownedGeometries.push(wGeom)
-    this.cadOverlayGroup.add(new THREE.LineSegments(wGeom, cyanMat))
+    this.ownedGeometries.add(wGeom)
+    this.cadOverlayGroup.add(new THREE.LineSegments(wGeom, dimPrimaryMat))
 
     const hx = minX - offset
     const hPts = [
@@ -1113,12 +1420,12 @@ export class PartInspectionBench {
       new THREE.Vector3(hx + tick * 0.55, maxY - tick, maxZ),
     ]
     const hGeom = new THREE.BufferGeometry().setFromPoints(hPts)
-    this.ownedGeometries.push(hGeom)
-    this.cadOverlayGroup.add(new THREE.LineSegments(hGeom, amberMat))
+    this.ownedGeometries.add(hGeom)
+    this.cadOverlayGroup.add(new THREE.LineSegments(hGeom, dimHeightMat))
 
     const badgeL = createDimensionBadgeSprite(
       `L ${this.liveDimensionsMm.lengthMm} mm`,
-      '#38BDF8',
+      '#60A5FA',
       this.ownedTextures,
       this.ownedMaterials,
     )
@@ -1127,7 +1434,7 @@ export class PartInspectionBench {
 
     const badgeW = createDimensionBadgeSprite(
       `W ${this.liveDimensionsMm.widthMm} mm`,
-      '#38BDF8',
+      '#60A5FA',
       this.ownedTextures,
       this.ownedMaterials,
     )
@@ -1136,7 +1443,7 @@ export class PartInspectionBench {
 
     const badgeH = createDimensionBadgeSprite(
       `H ${this.liveDimensionsMm.heightMm} mm`,
-      '#E59A2B',
+      '#D97706',
       this.ownedTextures,
       this.ownedMaterials,
     )
@@ -1173,33 +1480,116 @@ export class PartInspectionBench {
     }
   }
 
+  raycastSubPart(ndcX: number, ndcY: number, camera: THREE.Camera): BenchSubPartHit | null {
+    if (this.activePartId === null || this.pickableMeshes.length === 0) return null
+    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera)
+    const hits = this.raycaster.intersectObjects(this.pickableMeshes, false)
+    for (const hit of hits) {
+      if (!hit.object.visible) continue
+      const rec = this.clonedMeshes.find((m) => m.mesh === hit.object)
+      if (!rec) continue
+      return {
+        subPartId: rec.subPartId || rec.subComponentName,
+        subPartName: rec.subPartName,
+        hitPoint: hit.point.clone(),
+      }
+    }
+    return null
+  }
+
+  handlePointerMove(
+    ndcX: number,
+    ndcY: number,
+    camera: THREE.Camera,
+  ): { subPartId: string; subPartName: string } | null {
+    const hit = this.raycastSubPart(ndcX, ndcY, camera)
+    const nextHover = hit ? hit.subPartId : null
+    if (nextHover !== this.hoveredSubPartId) {
+      this.hoveredSubPartId = nextHover
+      if (!this.isolatedSubPartId) {
+        this.applySubPartHighlightState()
+      }
+    }
+    return hit ? { subPartId: hit.subPartId, subPartName: hit.subPartName } : null
+  }
+
+  handlePointerClick(
+    ndcX: number,
+    ndcY: number,
+    camera: THREE.Camera,
+    soloVisibility = false,
+  ): { subPartId: string; subPartName: string } | null {
+    const hit = this.raycastSubPart(ndcX, ndcY, camera)
+    if (!hit) {
+      this.setIsolatedSubPart(null)
+      return null
+    }
+    if (this.isolatedSubPartId === hit.subPartId) {
+      this.setIsolatedSubPart(null)
+      return null
+    }
+    this.setIsolatedSubPart(hit.subPartId, soloVisibility)
+    return { subPartId: hit.subPartId, subPartName: hit.subPartName }
+  }
+
+  setIsolatedSubPart(subPartIdOrQuery: string | null, soloVisibility = false): void {
+    const normalized =
+      subPartIdOrQuery && subPartIdOrQuery.trim().length > 0 ? subPartIdOrQuery.trim() : null
+    this.isolatedSubPartId = normalized
+    this.isolateSoloVisibility = soloVisibility
+    this.applySubPartHighlightState()
+  }
+
+  getIsolatedSubPart(): string | null {
+    return this.isolatedSubPartId
+  }
+
+  getHoveredSubPart(): string | null {
+    return this.hoveredSubPartId
+  }
+
   setHighlightedSubComponent(query: string | null): void {
     const normalized = query && query.trim().length > 0 ? query.trim() : null
     if (normalized === this.highlightedQuery) return
     this.highlightedQuery = normalized
+    this.applySubPartHighlightState()
+  }
 
-    if (normalized === null) {
+  private applySubPartHighlightState(): void {
+    const activeQuery =
+      this.isolatedSubPartId ?? this.highlightedQuery ?? this.hoveredSubPartId ?? null
+    if (activeQuery === null) {
+      for (const rec of this.clonedMeshes) {
+        if (rec.mesh.userData.preserveVisibility !== true) {
+          rec.mesh.visible = true
+        }
+      }
       this.restoreAllMeshAppearances()
       return
     }
 
     const matchedFlags = this.clonedMeshes.map((rec) =>
-      matchesSubComponentQuery(rec.subComponentName, normalized),
+      matchesSubComponentQuery(rec.subComponentName, rec.subPartId, activeQuery),
     )
     const matchCount = matchedFlags.filter(Boolean).length
     const isStrictSubset = matchCount > 0 && matchCount < this.clonedMeshes.length
+    const hideOthers = this.isolatedSubPartId !== null && this.isolateSoloVisibility && isStrictSubset
 
     for (let i = 0; i < this.clonedMeshes.length; i++) {
       const rec = this.clonedMeshes[i]
       const matched = matchCount === 0 || matchedFlags[i]
+      if (rec.mesh.userData.preserveVisibility !== true) {
+        rec.mesh.visible = hideOthers ? matched : true
+      }
+
       const mat = rec.clonedMat
       if (!mat) continue
 
       if (mat instanceof THREE.MeshStandardMaterial) {
         if (matched) {
           mat.color.setHex(rec.baseColorHex)
-          mat.emissive.setHex(0x38bdf8)
-          mat.emissiveIntensity = isStrictSubset ? 0.38 : 0.24
+          mat.emissive.setHex(0x60a5fa)
+          mat.emissiveIntensity = isStrictSubset ? 0.34 : 0.2
           mat.transparent = rec.baseTransparent
           mat.opacity = rec.baseOpacity
           mat.depthWrite = rec.baseDepthWrite
@@ -1226,14 +1616,15 @@ export class PartInspectionBench {
     }
 
     for (const edge of this.clonedEdges) {
+      edge.line.visible = !hideOthers || matchesSubComponentQuery(edge.subComponentName, edge.subPartId, activeQuery)
       if (!(edge.line.material instanceof THREE.LineBasicMaterial)) continue
       const matched =
         matchCount === 0 ||
-        (edge.subComponentName.length > 0 &&
-          matchesSubComponentQuery(edge.subComponentName, normalized))
+        ((edge.subComponentName.length > 0 || edge.subPartId.length > 0) &&
+          matchesSubComponentQuery(edge.subComponentName, edge.subPartId, activeQuery))
       if (matched) {
-        edge.line.material.color.setHex(0x38bdf8)
-        edge.line.material.opacity = isStrictSubset ? 0.96 : 0.85
+        edge.line.material.color.setHex(0x60a5fa)
+        edge.line.material.opacity = isStrictSubset ? 0.92 : 0.8
       } else {
         edge.line.material.color.setHex(0x334155)
         edge.line.material.opacity = isStrictSubset ? 0.12 : 0.42
@@ -1257,6 +1648,7 @@ export class PartInspectionBench {
       }
     }
     for (const edge of this.clonedEdges) {
+      edge.line.visible = true
       if (edge.line.material instanceof THREE.LineBasicMaterial) {
         edge.line.material.color.setHex(edge.baseColorHex)
         edge.line.material.opacity = edge.baseOpacity
@@ -1278,7 +1670,7 @@ export class PartInspectionBench {
       this.applyExplodePositions(this.displayedInternalExplode)
     }
 
-    // 2. Telemetry-driven rotational kinematics (rotor, helical gears, CV axles, brakes, wheels, fans)
+    // 2. Telemetry-driven rotational kinematics
     const wheelOmega = telemetry.speedMps / WHEEL_RADIUS_M
     const rawMotorOmega = (Math.abs(telemetry.motorRpm) * Math.PI * 2.0) / 60.0
     const dutyNorm = Math.min(Math.max(telemetry.pumpDutyPct / 100.0, 0.0), 1.0)
@@ -1308,7 +1700,10 @@ export class PartInspectionBench {
     const packHealthHex = HEALTH_COLORS_HEX[packStatus]
     const inHealthMode = telemetry.displayMode === 'health'
     const thermalActive = !inHealthMode && telemetry.thermalOverlayEnabled
-    const isSubHighlighted = this.highlightedQuery !== null
+    const isSubHighlighted =
+      this.isolatedSubPartId !== null ||
+      this.highlightedQuery !== null ||
+      this.hoveredSubPartId !== null
 
     for (let i = 0; i < this.clonedMeshes.length; i++) {
       const rec = this.clonedMeshes[i]
@@ -1427,7 +1822,11 @@ export class PartInspectionBench {
 
   clear(): void {
     this.activePartId = null
+    this.activeSubPartTargetId = null
     this.highlightedQuery = null
+    this.hoveredSubPartId = null
+    this.isolatedSubPartId = null
+    this.isolateSoloVisibility = false
     this.targetInternalExplode = 0.0
     this.displayedInternalExplode = 0.0
     this.maxExplodeDropY = 0.0
@@ -1443,6 +1842,7 @@ export class PartInspectionBench {
     this.partHolderGroup.position.set(0, 0, 0)
     this.cadOverlayGroup.clear()
     this.clonedMeshes = []
+    this.pickableMeshes = []
     this.clonedEdges = []
     this.explodeRecords = []
     this.spinRecords = []
@@ -1457,9 +1857,9 @@ export class PartInspectionBench {
     for (const tex of this.ownedTextures) {
       tex.dispose()
     }
-    this.ownedGeometries = []
-    this.ownedMaterials = []
-    this.ownedTextures = []
+    this.ownedGeometries.clear()
+    this.ownedMaterials.clear()
+    this.ownedTextures.clear()
   }
 
   dispose(): void {

@@ -253,7 +253,11 @@ export function addWiperPair(
       armLength: opts.armLength,
       bladeLength: opts.bladeLength,
     })
+    wiper.updateMatrix()
     const geoms = wiper.userData.geometries as THREE.BufferGeometry[]
+    for (const g of geoms) {
+      g.applyMatrix4(wiper.matrix)
+    }
     attachGroupGeometrySet(ctx, 'upper', geoms, ctx.palette.claddingMat, 0x475569, 0.22, 24)
   }
 }

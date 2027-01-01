@@ -34,13 +34,40 @@ export interface ChassisSuspensionBuildResult {
 const BODY_SUBSYSTEM = 'Body/Aero/ADAS'
 const CHASSIS_SUBSYSTEM = 'Chassis/Suspension/Brakes'
 
+type SubPartMeta = Omit<Parameters<typeof tagSubAssembly>[1], 'subComponentName'> & {
+  subPartId: string
+  subPartName: string
+}
+
+function tagSubPart(rootObj: THREE.Object3D, meta: SubPartMeta): void {
+  tagSubAssembly(rootObj, {
+    partId: meta.partId,
+    partName: meta.partName,
+    category: meta.category,
+    subsystem: meta.subsystem,
+    subComponentName: meta.subPartName,
+    explodeVector: meta.explodeVector,
+  })
+  const assign = (target: THREE.Object3D) => {
+    target.userData.subPartId = meta.subPartId
+    target.userData.subPartName = meta.subPartName
+    target.userData.explodeVector = meta.explodeVector.clone()
+  }
+  assign(rootObj)
+  rootObj.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      assign(child)
+    }
+  })
+}
+
 function createHelicalSpringGeometry(
   coilRadius: number,
   wireRadius: number,
   height: number,
-  turns = 7.5,
+  turns = 8.0,
 ): THREE.TubeGeometry {
-  const steps = Math.round(turns * 18)
+  const steps = Math.round(turns * 20)
   const pts: THREE.Vector3[] = []
   for (let i = 0; i <= steps; i++) {
     const t = i / steps
@@ -83,35 +110,54 @@ function createWishboneArmGeometry(side: number, spanZ: number, wide = true): TH
 function buildHydroformedSubframe(
   frameMat: THREE.Material,
   bushingMat: THREE.Material,
+  boltMat: THREE.Material,
+  isFront: boolean,
 ): THREE.Group {
   const sub = new THREE.Group()
+  const dirX = isFront ? 1 : -1
 
-  // Left and right swept hydroformed aluminum cradle rails at z = ±0.295
+  // Swept hydroformed aluminum side cradle rails kept clear of floor battery tray across all wheelbases
   const railCurveGeom = (side: number) => {
     const c = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.26, 0.03, side * 0.34),
-      new THREE.Vector3(-0.12, 0.015, side * 0.295),
-      new THREE.Vector3(0.12, 0.015, side * 0.295),
-      new THREE.Vector3(0.24, 0.04, side * 0.32),
+      new THREE.Vector3(-0.15 * dirX, 0.032, side * 0.34),
+      new THREE.Vector3(-0.07 * dirX, 0.014, side * 0.295),
+      new THREE.Vector3(0.11 * dirX, 0.014, side * 0.295),
+      new THREE.Vector3(0.22 * dirX, 0.042, side * 0.32),
     ])
-    return new THREE.TubeGeometry(c, 22, 0.022, 8, false)
+    return new THREE.TubeGeometry(c, 22, 0.022, 10, false)
   }
+
+  const bushBoltPts: Array<[number, number, number]> = []
   for (const side of [-1, 1] as const) {
     const rg = railCurveGeom(side)
     const rail = new THREE.Mesh(rg, frameMat)
     sub.add(rail)
     addWireframeOverlay(rail, rg, 0x94a3b8, 0.42, 22)
 
-    const bush = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.042, 12), bushingMat)
-    bush.position.set(0.22, 0.04, side * 0.32)
-    sub.add(bush)
-  }
+    for (const [bx, by, bz] of [
+      [-0.14 * dirX, 0.034, side * 0.34],
+      [0.21 * dirX, 0.044, side * 0.32],
+    ] as const) {
+      const bush = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.044, 14), bushingMat)
+      bush.position.set(bx, by, bz)
+      sub.add(bush)
 
-  // Front & rear welded hydroformed crossmembers with lightening pocket flanges
-  const xMemberGeom = new THREE.BoxGeometry(0.055, 0.032, 0.65)
-  for (const mx of [-0.21, 0.21]) {
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 12), boltMat)
+      collar.position.set(bx, by, bz)
+      sub.add(collar)
+
+      bushBoltPts.push([bx, by + 0.028, bz])
+    }
+  }
+  const subBolts = createInstancedHexFasteners(bushBoltPts, boltMat, 0.009, 0.012)
+  subBolts.userData.skipPick = true
+  sub.add(subBolts)
+
+  // Fore & aft welded hydroformed crossmembers with shear gussets
+  const xMemberGeom = new THREE.BoxGeometry(0.052, 0.032, 0.65)
+  for (const mx of [-0.12 * dirX, 0.19 * dirX]) {
     const xm = new THREE.Mesh(xMemberGeom, frameMat)
-    xm.position.set(mx, 0.02, 0)
+    xm.position.set(mx, 0.018, 0)
     sub.add(xm)
     addWireframeOverlay(xm, xMemberGeom, 0x94a3b8, 0.45, 20)
   }
@@ -123,6 +169,7 @@ function buildSwayBarAssembly(
   barMat: THREE.Material,
   linkMat: THREE.Material,
   bushingMat: THREE.Material,
+  bracketMat: THREE.Material,
 ): THREE.Group {
   const grp = new THREE.Group()
   const curve = new THREE.CatmullRomCurve3([
@@ -133,25 +180,38 @@ function buildSwayBarAssembly(
     new THREE.Vector3(0.0, 0.0, 0.52),
     new THREE.Vector3(-0.12, 0.02, 0.58),
   ])
-  const barGeom = new THREE.TubeGeometry(curve, 34, 0.011, 8, false)
+  const barGeom = new THREE.TubeGeometry(curve, 36, 0.0115, 10, false)
   grp.add(new THREE.Mesh(barGeom, barMat))
 
   const dBushGeom = new THREE.BoxGeometry(0.034, 0.028, 0.036)
-  const dropLinkGeom = new THREE.CylinderGeometry(0.006, 0.006, 0.095, 8)
+  const dClampGeom = new THREE.BoxGeometry(0.04, 0.032, 0.022)
+  const dropLinkGeom = new THREE.CylinderGeometry(0.006, 0.006, 0.095, 10)
+  const ballJointGeom = new THREE.CylinderGeometry(0.012, 0.012, 0.016, 12)
+  ballJointGeom.rotateX(Math.PI / 2)
+
   for (const side of [-1, 1] as const) {
     const bush = new THREE.Mesh(dBushGeom, bushingMat)
     bush.position.set(0.02, 0.0, side * 0.29)
     grp.add(bush)
 
+    const clamp = new THREE.Mesh(dClampGeom, bracketMat)
+    clamp.position.set(0.02, 0.002, side * 0.29)
+    grp.add(clamp)
+
     const drop = new THREE.Mesh(dropLinkGeom, linkMat)
     drop.position.set(-0.12, 0.065, side * 0.58)
     grp.add(drop)
+
+    for (const bjY of [0.02, 0.11]) {
+      const bj = new THREE.Mesh(ballJointGeom, bushingMat)
+      bj.position.set(-0.12, bjY, side * 0.58)
+      grp.add(bj)
+    }
   }
   return grp
 }
 
 export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSuspensionBuildResult {
-  // Isolated materials per DesignPartId
   const cageMat = makePartMat(0x334155, 0.82, 0.3, 0x38bdf8, 1.35)
   const subframeAluMat = makePartMat(0x6b7a8f, 0.88, 0.25, 0x38bdf8, 1.45)
   const crashCanMat = makePartMat(0x94a3b8, 0.9, 0.22, 0x000000, 1.5)
@@ -202,12 +262,12 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
   addStrutBeam(new THREE.Vector3(-1.18, 1.49, -0.6), new THREE.Vector3(-1.18, 1.49, 0.6), 0.02)
   addStrutBeam(new THREE.Vector3(-1.88, 0.56, -0.54), new THREE.Vector3(-1.88, 0.56, 0.54), 0.026)
 
-  // Hydroformed Front & Rear Aluminum Subframes (aligned dynamically with axles & track_width_mm)
-  const frontSubframe = buildHydroformedSubframe(subframeAluMat, cageBushMat)
+  // Hydroformed Front & Rear Aluminum Subframes with Bushing Mounts
+  const frontSubframe = buildHydroformedSubframe(subframeAluMat, cageBushMat, crashCanMat, true)
   frontSubframe.position.set(BASE_AXLE_HALF_X, 0.255, 0)
   root.add(frontSubframe)
 
-  const rearSubframe = buildHydroformedSubframe(subframeAluMat, cageBushMat)
+  const rearSubframe = buildHydroformedSubframe(subframeAluMat, cageBushMat, crashCanMat, false)
   rearSubframe.position.set(-BASE_AXLE_HALF_X, 0.265, 0)
   root.add(rearSubframe)
 
@@ -249,6 +309,43 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
   )
   cageBinding.solidMaterials.push(cageMat, subframeAluMat, crashCanMat, cageBushMat)
 
+  tagSubPart(cageGroup, {
+    partId: 'body_safety_cage',
+    partName: 'High-Tensile Safety Cage',
+    category: 'body_safety',
+    subsystem: BODY_SUBSYSTEM,
+    subPartId: 'safety_cage_monocoque',
+    subPartName: 'UHSS Boron Monocoque Safety Cage',
+    explodeVector: new THREE.Vector3(0, 0.24, 0),
+  })
+  tagSubPart(frontSubframe, {
+    partId: 'body_safety_cage',
+    partName: 'High-Tensile Safety Cage',
+    category: 'body_safety',
+    subsystem: BODY_SUBSYSTEM,
+    subPartId: 'front_hydroformed_subframe',
+    subPartName: 'Hydroformed Front Aluminum Subframe & Bushing Mounts',
+    explodeVector: new THREE.Vector3(0.08, -0.18, 0),
+  })
+  tagSubPart(rearSubframe, {
+    partId: 'body_safety_cage',
+    partName: 'High-Tensile Safety Cage',
+    category: 'body_safety',
+    subsystem: BODY_SUBSYSTEM,
+    subPartId: 'rear_hydroformed_subframe',
+    subPartName: 'Hydroformed Rear Aluminum Subframe & Bushing Mounts',
+    explodeVector: new THREE.Vector3(-0.08, -0.18, 0),
+  })
+  tagSubPart(frontCrashGroup, {
+    partId: 'body_safety_cage',
+    partName: 'High-Tensile Safety Cage',
+    category: 'body_safety',
+    subsystem: BODY_SUBSYSTEM,
+    subPartId: 'front_crash_beam',
+    subPartName: 'Extruded Crush-Can Front Crash Beam',
+    explodeVector: new THREE.Vector3(0.32, 0.04, 0),
+  })
+
   registerPartGroup(
     cageBinding,
     cageGroup,
@@ -267,7 +364,7 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     0,
     0,
     BODY_SUBSYSTEM,
-    'Hydroformed Front Aluminum Subframe',
+    'Hydroformed Front Aluminum Subframe & Bushing Mounts',
   )
   registerPartGroup(
     cageBinding,
@@ -277,7 +374,7 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     0,
     0,
     BODY_SUBSYSTEM,
-    'Hydroformed Rear Aluminum Subframe',
+    'Hydroformed Rear Aluminum Subframe & Bushing Mounts',
   )
   registerPartGroup(
     cageBinding,
@@ -291,7 +388,7 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
   )
 
   // =========================================================================
-  // 2. SUSPENSION (Double Wishbone / Multi-Link, True Helical Coilovers, Sway Bars)
+  // 2. SUSPENSION (Double Wishbone / MacPherson Arms, Helical Coilovers, Sway Bars)
   // =========================================================================
   const strutBinding = createPartBinding(
     'suspension_struts',
@@ -312,11 +409,11 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
   const strutDynamicGroups: Array<{ group: THREE.Group; baseY: number }> = []
   const corners: ChassisCornerKinematics[] = []
 
-  // Shared true helical coilover spring geometry (TubeGeometry spiral along 0..baseCoiloverLen)
   const baseCoiloverLen = 0.36
-  const helicalCoilGeom = createHelicalSpringGeometry(0.044, 0.0075, baseCoiloverLen * 0.62, 7.5)
+  const helicalCoilGeom = createHelicalSpringGeometry(0.045, 0.0078, baseCoiloverLen * 0.62, 8.0)
   const damperCylinderGeom = new THREE.CylinderGeometry(0.025, 0.025, baseCoiloverLen * 0.58, 14)
   const pistonShaftGeom = new THREE.CylinderGeometry(0.013, 0.013, baseCoiloverLen * 0.52, 12)
+  const perchGeom = new THREE.CylinderGeometry(0.049, 0.049, 0.01, 16)
   const topHatGeom = new THREE.CylinderGeometry(0.056, 0.048, 0.024, 16)
   const studPositions: Array<[number, number, number]> = [
     [0.036, 0.016, 0],
@@ -333,12 +430,12 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
 
   for (const spec of cornerDefs) {
     const isFront = spec.signX > 0
-    // Corner root anchored longitudinally at axle X; children align in exact vehicle YZ coordinates
+    const cornerKey = `${isFront ? 'fl' : 'rl'}_${spec.side > 0 ? 'rh' : 'lh'}`
     const cornerSuspRoot = new THREE.Group()
     cornerSuspRoot.position.set(spec.x, 0, 0)
     root.add(cornerSuspRoot)
 
-    // 2A. Lower Control A-Arm (Front Wishbone / Rear Multi-Link Lower Blade)
+    // 2A. Lower Control A-Arm with Inner Bushings & Outer Ball Joint
     const zInner = spec.side * 0.295
     const yInner = 0.29
     const zOuter = spec.side * 0.695
@@ -357,8 +454,10 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     addWireframeOverlay(armMesh, armGeom, 0x64748b, 0.45, 22)
 
     if (!isFront) {
-      // Rear Multi-Link: additional fore trailing blade + upper camber link + toe link
-      const toeLink = new THREE.Mesh(createWishboneArmGeometry(spec.side, baseArmSpan, false), suspArmMat)
+      const toeLink = new THREE.Mesh(
+        createWishboneArmGeometry(spec.side, baseArmSpan, false),
+        suspArmMat,
+      )
       toeLink.position.set(-0.09, 0.025, 0)
       armPivotGroup.add(toeLink)
     }
@@ -368,9 +467,16 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
       suspBushMat,
     )
     armPivotGroup.add(innerBush)
+
+    const outerBallJoint = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.018, 0.024, 12),
+      suspBushMat,
+    )
+    outerBallJoint.position.set(0, 0.014, spec.side * baseArmSpan)
+    armPivotGroup.add(outerBallJoint)
     cornerSuspRoot.add(armPivotGroup)
 
-    // 2B. Upper Control Arm (Front Double Wishbone / Rear Upper Camber Arm)
+    // 2B. Upper Control Arm (Double-Wishbone / Rear Camber Link)
     const uInnerZ = spec.side * 0.34
     const uInnerY = 0.42
     const uOuterZ = spec.side * 0.695
@@ -387,7 +493,7 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     addWireframeOverlay(upperArmPivotGroup, upperArmGeom, 0x64748b, 0.4, 22)
     cornerSuspRoot.add(upperArmPivotGroup)
 
-    // 2C. Helical Coilover Strut (Damper Cylinder + Chrome Piston + TubeGeometry Helical Coil)
+    // 2C. Helical Coilover Spring Wrapped Around Hydraulic Damper Tube
     const zBot = spec.side * 0.655
     const yBot = WHEEL_RADIUS_M + 0.04
     const zTop = spec.side * 0.52
@@ -405,6 +511,10 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     const damperBody = new THREE.Mesh(damperCylinderGeom, damperBodyMat)
     damperBody.position.y = baseCoiloverLen * 0.3
     oscGroup.add(damperBody)
+
+    const lowerPerch = new THREE.Mesh(perchGeom, pistonChromeMat)
+    lowerPerch.position.y = baseCoiloverLen * 0.23
+    oscGroup.add(lowerPerch)
 
     const pistonRod = new THREE.Mesh(pistonShaftGeom, pistonChromeMat)
     pistonRod.position.y = baseCoiloverLen * 0.72
@@ -427,29 +537,41 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     cornerSuspRoot.add(coiloverGroup)
     strutDynamicGroups.push({ group: oscGroup, baseY: 0 })
 
-    tagSubAssembly(armPivotGroup, {
+    tagSubPart(armPivotGroup, {
       partId: 'suspension_struts',
       partName: 'Double-Wishbone / Multi-Link Coilovers',
       category: 'chassis_brakes',
       subsystem: CHASSIS_SUBSYSTEM,
-      subComponentName: isFront ? 'Front Forged Lower Wishbone A-Arm' : 'Rear Multi-Link Control Arms',
+      subPartId: `${cornerKey}_lower_control_arm`,
+      subPartName: isFront ? 'Front Lower Wishbone Control Arm' : 'Rear Multi-Link Control Arm',
       explodeVector: new THREE.Vector3(0, 0.1, spec.side * 0.16),
     })
-    tagSubAssembly(upperArmPivotGroup, {
+    tagSubPart(upperArmPivotGroup, {
       partId: 'suspension_struts',
       partName: 'Double-Wishbone / Multi-Link Coilovers',
       category: 'chassis_brakes',
       subsystem: CHASSIS_SUBSYSTEM,
-      subComponentName: isFront ? 'Front Upper Wishbone A-Arm' : 'Rear Upper Camber Link',
+      subPartId: `${cornerKey}_upper_control_arm`,
+      subPartName: isFront ? 'Front Upper Wishbone Control Arm' : 'Rear Upper Camber Link',
       explodeVector: new THREE.Vector3(0, 0.16, spec.side * 0.14),
     })
-    tagSubAssembly(coiloverGroup, {
+    tagSubPart(coiloverGroup, {
       partId: 'suspension_struts',
       partName: 'Double-Wishbone / Multi-Link Coilovers',
       category: 'chassis_brakes',
       subsystem: CHASSIS_SUBSYSTEM,
-      subComponentName: 'Helical Coilover Spring & Hydraulic Damper',
+      subPartId: `${cornerKey}_damper_tube`,
+      subPartName: 'Hydraulic Damper Tube & Strut Top Mount',
       explodeVector: new THREE.Vector3(0, 0.2, spec.side * 0.12),
+    })
+    tagSubPart(coilMesh, {
+      partId: 'suspension_struts',
+      partName: 'Double-Wishbone / Multi-Link Coilovers',
+      category: 'chassis_brakes',
+      subsystem: CHASSIS_SUBSYSTEM,
+      subPartId: `${cornerKey}_helical_coil_spring`,
+      subPartName: 'Helical Coilover Spring',
+      explodeVector: new THREE.Vector3(0, 0.28, spec.side * 0.12),
     })
 
     registerPartGroup(
@@ -477,11 +599,7 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
       coiloverGroup,
       new THREE.Vector3(0, 0.18, spec.side * 0.06),
     )
-    appendSubLocalExplode(
-      strutBinding,
-      coilMesh,
-      new THREE.Vector3(0, 0.09, 0),
-    )
+    appendSubLocalExplode(strutBinding, coilMesh, new THREE.Vector3(0, 0.09, 0))
 
     corners.push({
       signX: spec.signX,
@@ -497,15 +615,34 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     })
   }
 
-  // Front & Rear Anti-Roll Sway Bars + Drop Links
-  const swayBarFront = buildSwayBarAssembly(swayBarMat, suspArmMat, suspBushMat)
+  // Front & Rear Stabilizer Sway Bars + Drop Links
+  const swayBarFront = buildSwayBarAssembly(swayBarMat, suspArmMat, suspBushMat, pistonChromeMat)
   swayBarFront.position.set(BASE_AXLE_HALF_X + 0.1, 0.285, 0)
   root.add(swayBarFront)
 
-  const swayBarRear = buildSwayBarAssembly(swayBarMat, suspArmMat, suspBushMat)
+  const swayBarRear = buildSwayBarAssembly(swayBarMat, suspArmMat, suspBushMat, pistonChromeMat)
   swayBarRear.position.set(-BASE_AXLE_HALF_X - 0.1, 0.295, 0)
   swayBarRear.rotation.y = Math.PI
   root.add(swayBarRear)
+
+  tagSubPart(swayBarFront, {
+    partId: 'suspension_struts',
+    partName: 'Double-Wishbone / Multi-Link Coilovers',
+    category: 'chassis_brakes',
+    subsystem: CHASSIS_SUBSYSTEM,
+    subPartId: 'front_stabilizer_sway_bar',
+    subPartName: 'Front Stabilizer Sway Bar & End Links',
+    explodeVector: new THREE.Vector3(0.08, -0.14, 0),
+  })
+  tagSubPart(swayBarRear, {
+    partId: 'suspension_struts',
+    partName: 'Double-Wishbone / Multi-Link Coilovers',
+    category: 'chassis_brakes',
+    subsystem: CHASSIS_SUBSYSTEM,
+    subPartId: 'rear_stabilizer_sway_bar',
+    subPartName: 'Rear Stabilizer Sway Bar & End Links',
+    explodeVector: new THREE.Vector3(-0.08, -0.14, 0),
+  })
 
   registerPartGroup(
     strutBinding,
@@ -515,7 +652,7 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     0,
     0,
     CHASSIS_SUBSYSTEM,
-    'Front Anti-Roll Sway Bar & Drop Links',
+    'Front Stabilizer Sway Bar & End Links',
   )
   registerPartGroup(
     strutBinding,
@@ -525,11 +662,11 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     0,
     0,
     CHASSIS_SUBSYSTEM,
-    'Rear Anti-Roll Sway Bar & Drop Links',
+    'Rear Stabilizer Sway Bar & End Links',
   )
 
   // =========================================================================
-  // 3. ELECTRIC POWER STEERING (Rack & Pinion, Pleated Boots, Articulating Tie Rods, Column)
+  // 3. ELECTRIC POWER STEERING (Rack Housing, Corrugated Boots, Tie-Rod Ends, Column)
   // =========================================================================
   const epsGroup = new THREE.Group()
   epsGroup.position.set(BASE_AXLE_HALF_X - 0.17, 0.34, 0.0)
@@ -544,6 +681,14 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
   steeringRackBody.add(rackTube)
   addWireframeOverlay(rackTube, rackGeom, 0x94a3b8, 0.5, 20)
 
+  // Rack mounting clamp saddles with elastomer bushings
+  const rackClampGeom = new THREE.BoxGeometry(0.036, 0.056, 0.036)
+  for (const cz of [-0.28, 0.28]) {
+    const clamp = new THREE.Mesh(rackClampGeom, epsBootMat)
+    clamp.position.set(0, -0.006, cz)
+    steeringRackBody.add(clamp)
+  }
+
   // Dual-pinion BLDC powerpack motor & ECU housing
   const assistGeom = new THREE.CylinderGeometry(0.038, 0.038, 0.15, 16)
   assistGeom.rotateX(Math.PI / 2)
@@ -556,18 +701,26 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
   pinionTower.rotation.z = -0.35
   steeringRackBody.add(pinionTower)
 
+  const rackBootsSub = new THREE.Group()
   const rackBootGeom = createPleatedBootGeometry(0.014, 0.028, 0.048)
+  const bootClampGeom = new THREE.TorusGeometry(0.028, 0.003, 8, 14)
   for (const side of [-1, 1] as const) {
     const boot = new THREE.Mesh(rackBootGeom, epsBootMat)
     boot.position.set(0, 0, side * 0.44)
     if (side < 0) boot.scale.z = -1
-    steeringRackBody.add(boot)
-  }
+    rackBootsSub.add(boot)
 
-  // Articulating Inner & Outer Tie Rods connecting rack bellows out to front steering knuckles
+    const clamp = new THREE.Mesh(bootClampGeom, pistonChromeMat)
+    clamp.position.set(0, 0, side * 0.43)
+    rackBootsSub.add(clamp)
+  }
+  steeringRackBody.add(rackBootsSub)
+
+  // Articulating Inner & Outer Tie Rods with Jam Nuts & Ball-Joint Ends
   const tieRodGeom = new THREE.CylinderGeometry(0.0095, 0.0095, 1.0, 10)
   tieRodGeom.rotateX(Math.PI / 2)
-  const tieEndGeom = new THREE.CylinderGeometry(0.015, 0.015, 0.026, 12)
+  const tieEndGeom = new THREE.CylinderGeometry(0.016, 0.016, 0.028, 12)
+  const tiePivots: Array<{ pivot: THREE.Group; side: number }> = []
 
   for (const corner of corners) {
     if (corner.signX <= 0) continue
@@ -586,6 +739,13 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     rodMesh.position.z = s * spanTie * 0.5
     tiePivot.add(rodMesh)
 
+    const jamNut = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.013, 0.013, 0.014, 6).rotateX(Math.PI / 2),
+      pistonChromeMat,
+    )
+    jamNut.position.z = s * (spanTie * 0.78)
+    tiePivot.add(jamNut)
+
     const ballEnd = new THREE.Mesh(tieEndGeom, epsMotorMat)
     ballEnd.position.z = s * spanTie
     tiePivot.add(ballEnd)
@@ -593,9 +753,11 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     epsGroup.add(tiePivot)
     corner.baseTieRodSpan = spanTie
     corner.tieRodPivotGroup = tiePivot
+    tiePivots.push({ pivot: tiePivot, side: s })
   }
 
   // RHD Steering Column & 3-Spoke D-Cut Wheel inside cabin bulkhead
+  const columnSubGroup = new THREE.Group()
   const colStart = new THREE.Vector3(-0.02, 0.04, 0.35)
   const colEnd = new THREE.Vector3(-0.56, 0.56, 0.38)
   const colDir = new THREE.Vector3().subVectors(colEnd, colStart)
@@ -603,14 +765,15 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
   const colMesh = new THREE.Mesh(colGeom, epsRackMat)
   colMesh.position.copy(colStart).addScaledVector(colDir, 0.5)
   colMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), colDir.clone().normalize())
-  epsGroup.add(colMesh)
+  columnSubGroup.add(colMesh)
 
   const wheelRimGeom = new THREE.TorusGeometry(0.145, 0.016, 10, 24)
   const steeringWheel = new THREE.Mesh(wheelRimGeom, epsMotorMat)
   steeringWheel.position.copy(colEnd)
   steeringWheel.rotation.y = Math.PI / 2
   steeringWheel.rotation.x = -0.35
-  epsGroup.add(steeringWheel)
+  columnSubGroup.add(steeringWheel)
+  epsGroup.add(columnSubGroup)
 
   const epsBinding = createPartBinding(
     'eps_steering_rack',
@@ -619,7 +782,47 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     false,
     epsGroup.position.clone(),
   )
-  epsBinding.solidMaterials.push(epsRackMat, epsMotorMat, epsBootMat)
+  epsBinding.solidMaterials.push(epsRackMat, epsMotorMat, epsBootMat, pistonChromeMat)
+
+  tagSubPart(steeringRackBody, {
+    partId: 'eps_steering_rack',
+    partName: 'EPS Steering Rack & Column',
+    category: 'body_safety',
+    subsystem: BODY_SUBSYSTEM,
+    subPartId: 'eps_rack_housing',
+    subPartName: 'Electric Power Steering Rack & Motor Housing',
+    explodeVector: new THREE.Vector3(0.08, -0.06, 0.0),
+  })
+  tagSubPart(rackBootsSub, {
+    partId: 'eps_steering_rack',
+    partName: 'EPS Steering Rack & Column',
+    category: 'body_safety',
+    subsystem: BODY_SUBSYSTEM,
+    subPartId: 'eps_corrugated_boots',
+    subPartName: 'EPS Corrugated Steering Rack Boots',
+    explodeVector: new THREE.Vector3(0.08, -0.04, 0.0),
+  })
+  for (const tp of tiePivots) {
+    tagSubPart(tp.pivot, {
+      partId: 'eps_steering_rack',
+      partName: 'EPS Steering Rack & Column',
+      category: 'body_safety',
+      subsystem: BODY_SUBSYSTEM,
+      subPartId: 'eps_tie_rod_ends',
+      subPartName: 'Inner Tie-Rods & Ball-Joint Ends',
+      explodeVector: new THREE.Vector3(0.04, -0.04, tp.side * 0.14),
+    })
+  }
+  tagSubPart(columnSubGroup, {
+    partId: 'eps_steering_rack',
+    partName: 'EPS Steering Rack & Column',
+    category: 'body_safety',
+    subsystem: BODY_SUBSYSTEM,
+    subPartId: 'eps_steering_column',
+    subPartName: 'Steering Column & D-Cut Steering Wheel',
+    explodeVector: new THREE.Vector3(-0.14, 0.22, 0.0),
+  })
+
   registerPartGroup(
     epsBinding,
     epsGroup,
@@ -628,8 +831,10 @@ export function buildChassisAndSuspensionAssembly(root: THREE.Group): ChassisSus
     0,
     0,
     BODY_SUBSYSTEM,
-    'Rack-and-Pinion EPS & Tie Rods',
+    'Electric Power Steering Rack & Column',
   )
+  appendSubLocalExplode(epsBinding, steeringRackBody, new THREE.Vector3(0.06, -0.08, 0.0))
+  appendSubLocalExplode(epsBinding, columnSubGroup, new THREE.Vector3(-0.14, 0.22, 0.0))
 
   return {
     cageBinding,

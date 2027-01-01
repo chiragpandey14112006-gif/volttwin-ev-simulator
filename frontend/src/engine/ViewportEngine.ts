@@ -154,6 +154,21 @@ interface CameraRigPose {
   target: THREE.Vector3
 }
 
+export type BenchSubPartChangeCallback = (subPart: {
+  subPartId: string
+  subPartName: string
+} | null) => void
+export type SectionStateChangeCallback = (state: SectionCutState) => void
+
+let activeViewportEngineInstance: ViewportEngine | null = null
+function setActiveViewportEngine(instance: ViewportEngine | null): void {
+  activeViewportEngineInstance = instance
+}
+
+export function getActiveViewportEngine(): ViewportEngine | null {
+  return activeViewportEngineInstance
+}
+
 const CAMERA_PRESETS: Record<CameraPreset, CameraRigPose> = {
   iso: {
     position: new THREE.Vector3(4.35, 2.05, 4.05),
@@ -200,10 +215,10 @@ const HEALTH_SOLID_HEX: Record<PartStatus, number> = {
 }
 
 const SURFACE_GRID_TINT: Record<RoadSurfaceId, { color: number; mix: number }> = {
-  dry_asphalt: { color: 0x38bdf8, mix: 0.08 },
-  wet_monsoon: { color: 0x0ea5e9, mix: 0.42 },
-  gravel_rough: { color: 0xd97706, mix: 0.28 },
-  snow_ice: { color: 0xe0f2fe, mix: 0.52 },
+  dry_asphalt: { color: 0x4b5563, mix: 0.06 },
+  wet_monsoon: { color: 0x3b6a8f, mix: 0.25 },
+  gravel_rough: { color: 0x786248, mix: 0.2 },
+  snow_ice: { color: 0x94a3b8, mix: 0.28 },
 }
 
 const CATEGORY_ALIASES: Record<string, DesignCategoryId> = {
@@ -248,7 +263,7 @@ const HOVER_RAYCAST_INTERVAL_MS = 28
 
 function createStudioSoftboxEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const studioScene = new THREE.Scene()
-  studioScene.background = new THREE.Color(0x090b10)
+  studioScene.background = new THREE.Color(0x0f1115)
 
   const disposables: Array<{ dispose: () => void }> = []
   const addPanel = (
@@ -266,12 +281,12 @@ function createStudioSoftboxEnvironment(renderer: THREE.WebGLRenderer): THREE.We
     disposables.push(geom, mat)
   }
 
-  // Dark anodized studio enclosure
+  // Neutral matte automotive design-studio cyclorama
   const roomGeom = new THREE.BoxGeometry(26, 16, 26)
   const roomMat = new THREE.MeshStandardMaterial({
-    color: 0x0b0e14,
-    roughness: 0.92,
-    metalness: 0.08,
+    color: 0x111317,
+    roughness: 0.94,
+    metalness: 0.06,
     side: THREE.BackSide,
   })
   const roomMesh = new THREE.Mesh(roomGeom, roomMat)
@@ -279,24 +294,24 @@ function createStudioSoftboxEnvironment(renderer: THREE.WebGLRenderer): THREE.We
   studioScene.add(roomMesh)
   disposables.push(roomGeom, roomMat)
 
-  // Matte floor bounce slab
-  addPanel([22, 0.2, 22], [0, -0.35, 0], 0x131822, 1.0)
-  // Primary overhead longitudinal studio softbox canopy (automotive roof/hood highlight ribbon)
-  addPanel([10.5, 0.14, 2.6], [0, 6.4, 0], 0xf8fafc, 5.4)
+  // Matte studio floor bounce
+  addPanel([22, 0.2, 22], [0, -0.35, 0], 0x16191f, 1.0)
+  // Large diffused overhead softbox canopy (smooth metallic paint & glass reflections)
+  addPanel([10.5, 0.14, 2.8], [0, 6.4, 0], 0xfbfcfe, 4.6)
   // Parallel overhead flank diffusers
-  addPanel([9.2, 0.12, 0.85], [0, 5.6, 2.55], 0xe2e8f0, 3.6)
-  addPanel([9.2, 0.12, 0.85], [0, 5.6, -2.55], 0xe2e8f0, 3.6)
-  // Lateral horizontal light blades for body-line & alloy wheel highlights
-  addPanel([11.5, 0.85, 0.14], [0, 1.95, 6.8], 0xedf2f7, 3.4)
-  addPanel([11.5, 0.85, 0.14], [0, 1.95, -6.8], 0xedf2f7, 3.4)
-  // Subtle warm front key card (highlights copper windings & busbars)
-  addPanel([0.14, 3.2, 6.0], [7.6, 2.7, 0.4], 0xfef3c7, 2.5)
-  // Cool telemetry cyan rear rim card
-  addPanel([0.14, 2.8, 5.8], [-7.6, 2.5, -0.4], 0x7dd3fc, 2.3)
+  addPanel([9.2, 0.12, 0.9], [0, 5.6, 2.55], 0xe5e9f0, 3.0)
+  addPanel([9.2, 0.12, 0.9], [0, 5.6, -2.55], 0xe5e9f0, 3.0)
+  // Lateral horizontal light blades for body shoulder creases & wheel spokes
+  addPanel([11.5, 0.85, 0.14], [0, 1.95, 6.8], 0xedf2f7, 2.8)
+  addPanel([11.5, 0.85, 0.14], [0, 1.95, -6.8], 0xedf2f7, 2.8)
+  // Neutral 5400K front key card
+  addPanel([0.14, 3.2, 6.0], [7.6, 2.7, 0.4], 0xfcfaf4, 2.1)
+  // Neutral-cool 6500K rear rim fill card (no neon cyan glow)
+  addPanel([0.14, 2.8, 5.8], [-7.6, 2.5, -0.4], 0xdbe4ef, 1.9)
 
   const pmrem = new THREE.PMREMGenerator(renderer)
   pmrem.compileEquirectangularShader()
-  const renderTarget = pmrem.fromScene(studioScene, 0.035)
+  const renderTarget = pmrem.fromScene(studioScene, 0.04)
   pmrem.dispose()
   for (const d of disposables) {
     d.dispose()
@@ -316,17 +331,17 @@ function createGroundContactShadowTexture(): THREE.CanvasTexture {
     ctx.save()
     ctx.translate(256, 128)
     ctx.scale(1.0, 0.48)
-    const bodyGrad = ctx.createRadialGradient(0, 0, 26, 0, 0, 224)
-    bodyGrad.addColorStop(0.0, 'rgba(3, 5, 8, 0.68)')
-    bodyGrad.addColorStop(0.55, 'rgba(4, 6, 10, 0.42)')
-    bodyGrad.addColorStop(1.0, 'rgba(4, 6, 10, 0.0)')
+    const bodyGrad = ctx.createRadialGradient(0, 0, 28, 0, 0, 224)
+    bodyGrad.addColorStop(0.0, 'rgba(2, 3, 6, 0.76)')
+    bodyGrad.addColorStop(0.55, 'rgba(3, 5, 8, 0.46)')
+    bodyGrad.addColorStop(1.0, 'rgba(3, 5, 8, 0.0)')
     ctx.fillStyle = bodyGrad
     ctx.beginPath()
     ctx.arc(0, 0, 224, 0, Math.PI * 2)
     ctx.fill()
     ctx.restore()
 
-    // Four darker tire contact patches aligned with wheelbase (4.65m x 2.30m)
+    // Four dense tire contact occlusion patches beneath each wheel
     const wheelPatches: Array<[number, number]> = [
       [394, 42],
       [394, 214],
@@ -336,14 +351,14 @@ function createGroundContactShadowTexture(): THREE.CanvasTexture {
     for (const [wx, wy] of wheelPatches) {
       ctx.save()
       ctx.translate(wx, wy)
-      ctx.scale(1.5, 0.72)
-      const wGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 32)
-      wGrad.addColorStop(0.0, 'rgba(2, 3, 5, 0.85)')
-      wGrad.addColorStop(0.6, 'rgba(2, 3, 5, 0.35)')
+      ctx.scale(1.55, 0.74)
+      const wGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 34)
+      wGrad.addColorStop(0.0, 'rgba(1, 2, 4, 0.92)')
+      wGrad.addColorStop(0.58, 'rgba(2, 3, 5, 0.44)')
       wGrad.addColorStop(1.0, 'rgba(2, 3, 5, 0.0)')
       ctx.fillStyle = wGrad
       ctx.beginPath()
-      ctx.arc(0, 0, 32, 0, Math.PI * 2)
+      ctx.arc(0, 0, 34, 0, Math.PI * 2)
       ctx.fill()
       ctx.restore()
     }
@@ -577,6 +592,8 @@ export class ViewportEngine {
   private bodyArchetypeCallbacks = new Set<BodyArchetypeChangeCallback>()
   private benchChangeCallbacks = new Set<BenchChangeCallback>()
   private benchOpenRequestCallbacks = new Set<BenchOpenRequestCallback>()
+  private benchSubPartChangeCallbacks = new Set<BenchSubPartChangeCallback>()
+  private sectionStateChangeCallbacks = new Set<SectionStateChangeCallback>()
   private contextMenuCallbacks = new Set<ViewportContextMenuCallback>()
 
   private cameraLerpActive = false
@@ -620,8 +637,9 @@ export class ViewportEngine {
 
   constructor() {
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color(0x0b0d10)
-    this.scene.environmentIntensity = 1.15
+    this.scene.background = new THREE.Color(0x101216)
+    this.scene.environmentIntensity = 1.08
+    setActiveViewportEngine(this)
 
     this.perspectiveCamera = new THREE.PerspectiveCamera(PERSPECTIVE_FOV_DEG, 16 / 9, 0.1, 100)
     this.perspectiveCamera.position.copy(CAMERA_PRESETS.iso.position)
@@ -820,9 +838,9 @@ export class ViewportEngine {
   private setupSectionReticle(): void {
     const planeGeom = new THREE.PlaneGeometry(1, 1)
     this.sectionReticleQuadMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0x60a5fa,
       transparent: true,
-      opacity: 0.055,
+      opacity: 0.04,
       depthWrite: false,
       side: THREE.DoubleSide,
     })
@@ -832,9 +850,9 @@ export class ViewportEngine {
 
     const borderGeom = new THREE.EdgesGeometry(planeGeom)
     this.sectionReticleLineMat = new THREE.LineBasicMaterial({
-      color: 0x38bdf8,
+      color: 0x60a5fa,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.62,
       depthWrite: false,
     })
     const border = new THREE.LineSegments(borderGeom, this.sectionReticleLineMat)
@@ -863,10 +881,11 @@ export class ViewportEngine {
   }
 
   private setupLighting(): void {
-    const hemi = new THREE.HemisphereLight(0xdce6f2, 0x0b0d10, 0.42)
+    const hemi = new THREE.HemisphereLight(0xe2e7ee, 0x101317, 0.48)
     this.scene.add(hemi)
 
-    const keyLight = new THREE.DirectionalLight(0xf8fafc, 2.25)
+    // Soft overhead key softbox
+    const keyLight = new THREE.DirectionalLight(0xfdfcfb, 2.15)
     keyLight.position.set(5.4, 8.6, 4.6)
     keyLight.castShadow = true
     keyLight.shadow.mapSize.set(2048, 2048)
@@ -878,31 +897,33 @@ export class ViewportEngine {
     keyLight.shadow.camera.far = 20.0
     keyLight.shadow.bias = -0.0004
     keyLight.shadow.normalBias = 0.02
-    keyLight.shadow.radius = 3.5
+    keyLight.shadow.radius = 4.0
     this.scene.add(keyLight)
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 1.15)
-    rimLight.position.set(-6.2, 4.0, -5.2)
+    // Subtle neutral rim fill
+    const rimLight = new THREE.DirectionalLight(0xdce4ee, 0.95)
+    rimLight.position.set(-6.2, 4.2, -5.0)
     this.scene.add(rimLight)
 
-    const fillLight = new THREE.DirectionalLight(0xfef3c7, 0.55)
+    // Broad studio side fill
+    const fillLight = new THREE.DirectionalLight(0xf4f1ea, 0.56)
     fillLight.position.set(-3.6, 2.4, 5.6)
     this.scene.add(fillLight)
 
-    const underFill = new THREE.DirectionalLight(0x475569, 0.5)
+    const underFill = new THREE.DirectionalLight(0x475569, 0.38)
     underFill.position.set(0.0, -3.2, 1.2)
     this.scene.add(underFill)
   }
 
   private setupFloorGrid(): void {
-    // Matte studio turntable base disc
+    // Matte automotive design-studio turntable base disc
     const turntableGeom = new THREE.CircleGeometry(14, 72)
     turntableGeom.rotateX(-Math.PI / 2)
     const turntableMat = new THREE.MeshStandardMaterial({
-      color: 0x0b0d10,
-      roughness: 0.94,
-      metalness: 0.04,
-      envMapIntensity: 0.24,
+      color: 0x101216,
+      roughness: 0.95,
+      metalness: 0.03,
+      envMapIntensity: 0.2,
     })
     const turntableMesh = new THREE.Mesh(turntableGeom, turntableMat)
     turntableMesh.position.y = -0.003
@@ -914,7 +935,7 @@ export class ViewportEngine {
     shadowGeom.rotateX(-Math.PI / 2)
     const shadowMat = new THREE.ShadowMaterial({
       color: 0x020306,
-      opacity: 0.52,
+      opacity: 0.56,
     })
     const shadowMesh = new THREE.Mesh(shadowGeom, shadowMat)
     shadowMesh.position.y = -0.002
@@ -926,7 +947,7 @@ export class ViewportEngine {
     this.contactShadowMaterial = new THREE.MeshBasicMaterial({
       map: this.contactShadowTexture,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.9,
       depthWrite: false,
     })
     const contactGeom = new THREE.PlaneGeometry(4.65, 2.3)
@@ -1020,12 +1041,12 @@ export class ViewportEngine {
     })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.12
+    renderer.toneMappingExposure = 1.06
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFShadowMap
     renderer.localClippingEnabled = true
-    renderer.setClearColor(0x0b0d10, 1)
+    renderer.setClearColor(0x101216, 1)
     renderer.autoClear = false
 
     this.studioEnvTarget?.dispose()
@@ -1049,10 +1070,10 @@ export class ViewportEngine {
     const controls = new OrbitControls(this.activeCamera, renderer.domElement)
     controls.target.copy(CAMERA_PRESETS.iso.target)
     controls.enableDamping = true
-    controls.dampingFactor = 0.055
-    controls.rotateSpeed = 0.72
+    controls.dampingFactor = 0.06
+    controls.rotateSpeed = 0.7
     controls.zoomSpeed = 0.9
-    controls.panSpeed = 0.75
+    controls.panSpeed = 0.72
     controls.minDistance = 0.85
     controls.maxDistance = 16.0
     controls.minZoom = 0.35
@@ -1885,6 +1906,15 @@ export class ViewportEngine {
       flipped: patch.flipped ?? this.sectionCutState.flipped,
     }
     this.updateSectionClipPlaneAndReticle()
+    const snapshot = { ...this.sectionCutState }
+    for (const cb of this.sectionStateChangeCallbacks) cb(snapshot)
+  }
+
+  onSectionStateChange(cb: SectionStateChangeCallback): () => void {
+    this.sectionStateChangeCallbacks.add(cb)
+    return () => {
+      this.sectionStateChangeCallbacks.delete(cb)
+    }
   }
 
   getSectionCutState(): SectionCutState {
@@ -1992,8 +2022,18 @@ export class ViewportEngine {
   }
 
   setPartBench(partId: DesignPartId | null): void {
-    if (partId === this.benchPartId) return
-    if (partId !== null && this.openingSequence.isActive()) {
+    this.setPartBenchTarget(partId)
+  }
+
+  setPartBenchTarget(targetId: string | null): void {
+    if (targetId === null) {
+      if (this.benchPartId === null) return
+    } else {
+      const currentTarget = this.bench.getActiveSubPartId() ?? this.benchPartId
+      if (targetId === currentTarget) return
+    }
+
+    if (targetId !== null && this.openingSequence.isActive()) {
       this.cancelOpeningSequence(false)
     }
 
@@ -2009,7 +2049,7 @@ export class ViewportEngine {
       for (const cb of this.calloutCallbacks) cb(null)
     }
 
-    if (partId !== null) {
+    if (targetId !== null) {
       this.syncSpecVisuals()
       if (this.benchPartId === null && this.controls) {
         this.savedVehicleCameraPose = {
@@ -2026,8 +2066,8 @@ export class ViewportEngine {
       this.rig.root.updateMatrixWorld(true)
 
       const aspect = this.width / Math.max(1, this.height)
-      const res = this.bench.enter(partId, this.rig, aspect, this.perspectiveCamera.fov)
-      this.benchPartId = partId
+      const res = this.bench.enterTarget(targetId, this.rig, aspect, this.perspectiveCamera.fov)
+      this.benchPartId = res.info.partId
       this.bench.setClippingPlanes([this.sectionClipPlane])
       this.updateSectionClipPlaneAndReticle()
 
@@ -2048,6 +2088,7 @@ export class ViewportEngine {
       this.orthoTargetHalfHeight = res.framing.orthoHalfHeight
       this.cameraLerpActive = true
 
+      for (const cb of this.benchSubPartChangeCallbacks) cb(null)
       for (const cb of this.benchChangeCallbacks) {
         cb(res.info)
       }
@@ -2076,9 +2117,29 @@ export class ViewportEngine {
       this.visualsDirty = true
       this.refreshPartVisuals()
       this.updateSectionClipPlaneAndReticle()
+      for (const cb of this.benchSubPartChangeCallbacks) cb(null)
       for (const cb of this.benchChangeCallbacks) {
         cb(null)
       }
+    }
+  }
+
+  getActiveBenchTargetId(): string | null {
+    return this.bench.getActiveSubPartId() ?? this.benchPartId
+  }
+
+  setBenchIsolatedSubPart(subPartId: string | null, soloVisibility = true): void {
+    if (this.benchPartId === null) return
+    this.bench.setIsolatedSubPart(subPartId, soloVisibility)
+    if (subPartId === null) {
+      for (const cb of this.benchSubPartChangeCallbacks) cb(null)
+    }
+  }
+
+  onBenchSubPartChange(cb: BenchSubPartChangeCallback): () => void {
+    this.benchSubPartChangeCallbacks.add(cb)
+    return () => {
+      this.benchSubPartChangeCallbacks.delete(cb)
     }
   }
 
@@ -3125,7 +3186,16 @@ export class ViewportEngine {
     }
     if (this.benchPartId !== null) {
       const dom = this.renderer?.domElement
-      if (dom) dom.style.cursor = 'grab'
+      const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
+      if (dist <= 5 && this.syncDomRectCache()) {
+        const ndcX = ((e.clientX - this.domRectLeft) / this.domRectWidth) * 2 - 1
+        const ndcY = -((e.clientY - this.domRectTop) / this.domRectHeight) * 2 + 1
+        const selected = this.bench.handlePointerClick(ndcX, ndcY, this.activeCamera, false)
+        for (const cb of this.benchSubPartChangeCallbacks) cb(selected)
+        if (dom) dom.style.cursor = selected ? 'pointer' : 'grab'
+      } else if (dom) {
+        dom.style.cursor = 'grab'
+      }
       return
     }
     const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y)
@@ -3243,7 +3313,12 @@ export class ViewportEngine {
       this.isOrbitDragging = false
     }
     if (this.benchPartId !== null) {
-      if (dom && dom.style.cursor !== 'grab') {
+      if (this.syncDomRectCache()) {
+        const ndcX = ((e.clientX - this.domRectLeft) / this.domRectWidth) * 2 - 1
+        const ndcY = -((e.clientY - this.domRectTop) / this.domRectHeight) * 2 + 1
+        const hit = this.bench.handlePointerMove(ndcX, ndcY, this.activeCamera)
+        if (dom) dom.style.cursor = hit ? 'pointer' : 'grab'
+      } else if (dom && dom.style.cursor !== 'grab') {
         dom.style.cursor = 'grab'
       }
       return
@@ -4162,9 +4237,14 @@ export class ViewportEngine {
     this.sequenceCalloutMoveCallbacks.clear()
     this.benchChangeCallbacks.clear()
     this.benchOpenRequestCallbacks.clear()
+    this.benchSubPartChangeCallbacks.clear()
+    this.sectionStateChangeCallbacks.clear()
     this.contextMenuCallbacks.clear()
     this.sectionCoordCallbacks.clear()
     this.showcaseStateCallbacks.clear()
     this.showcaseCueCallbacks.clear()
+    if (activeViewportEngineInstance === this) {
+      activeViewportEngineInstance = null
+    }
   }
 }
